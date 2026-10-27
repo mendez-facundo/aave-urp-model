@@ -40,11 +40,12 @@
 # %% [markdown]
 # ## 1. Load and validate the inputs
 #
-# Four files from `data/02_interim/` are read (the older `notebook_export_*` Markov files are not used):
+# Six files from `data/02_interim/` are read (the older `notebook_export_*` Markov files are not used):
 #
 # - `markov_segment_params_not_for_prod.csv` (notebook 02, Section 15): per scenario $\times$ profile $\times$ origin state, the counts $n_{S1..S7}$, the full row of $\mathbf{P}^{30}$, the 30-day PD with its wallet-bootstrap interval, and the row depth. Only the base rows (`min_debt_usd = 100`) are used for the main tables.
 # - `markov_wallet_cohorts_not_for_prod.csv` (notebook 02, Section 15): one row per wallet and cohort.
 # - `evt_shock_grid_not_for_prod.csv`, `evt_breakeven_not_for_prod.csv` and `notebook_export_evt_shocks_not_for_prod.csv` (notebook 03): ES price shocks by asset, level and horizon; break-even shocks with the Aave LT/LB; the ES 99% base shocks.
+# - `evt_tail_shock_nodes_not_for_prod.csv` (notebook 03, Section 22): the price shock of every asset at the tail nodes $u_j$ of each level and horizon, the input of the tail-averaged LGD variants (`*t`).
 #
 # **Validation.** From the counts the daily matrix is rebuilt: each transient row is normalised by its sum, the rows of `S1` and `S7` are the identity (absorbing by definition), and a transient row without observed transitions is also the identity (it cannot be estimated). Then $\mathbf{P}^{30}$ is recomputed and compared with the exported `p30_*` columns (absolute tolerance $10^{-10}$), and the PD (column `S7`) with `pd30_point`. For an empty row the export leaves `p30_*` and `pd30_*` empty; the rebuilt identity row gives PD $= 0$, which is **not an estimate**: the cell is flagged and the point PD is used as 0 with a degenerate interval.
 
@@ -80,6 +81,7 @@ COHORTS_PATH = INTERIM_DATA_DIR / "markov_wallet_cohorts_not_for_prod.csv"
 SHOCK_GRID_PATH = INTERIM_DATA_DIR / "evt_shock_grid_not_for_prod.csv"
 BREAKEVEN_PATH = INTERIM_DATA_DIR / "evt_breakeven_not_for_prod.csv"
 BASE_SHOCKS_PATH = INTERIM_DATA_DIR / "notebook_export_evt_shocks_not_for_prod.csv"
+TAIL_NODES_PATH = INTERIM_DATA_DIR / "evt_tail_shock_nodes_not_for_prod.csv"
 ECL_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_variants_not_for_prod.csv"
 
 SCENARIOS = ["baseline_mar2024", "stress_aug2024"]
@@ -123,6 +125,7 @@ REQUIRED_COHORT_COLUMNS = [
     "is_late_entrant", "final_state", "event_date", "exit_reason", "s7_trigger", "hf_at_s7_entry",
     "hf_at_s7_entry_prev_day", "days_s7_to_liquidation", "oot_outcome", "oot_event_date",
 ]  # fmt: skip
+REQUIRED_TAIL_NODE_COLUMNS = ["scenario", "asset", "confidence_level", "horizon_days", "method", "node", "u", "price_shock"]
 
 
 def daily_matrix_from_counts(counts: np.ndarray) -> np.ndarray:
@@ -207,9 +210,11 @@ cohorts_all = pd.read_csv(COHORTS_PATH)
 shock_grid = pd.read_csv(SHOCK_GRID_PATH)
 breakeven = pd.read_csv(BREAKEVEN_PATH)
 base_shocks = pd.read_csv(BASE_SHOCKS_PATH)
+tail_shock_nodes = pd.read_csv(TAIL_NODES_PATH)
 
 assert set(REQUIRED_SEGMENT_COLUMNS) <= set(segment_params_all.columns), "Segment export lacks required columns."
 assert set(REQUIRED_COHORT_COLUMNS) <= set(cohorts_all.columns), "Cohort export lacks required columns."
+assert set(REQUIRED_TAIL_NODE_COLUMNS) <= set(tail_shock_nodes.columns), "Tail node export lacks required columns."
 
 min_debt_levels = [float(level) for level in sorted(segment_params_all["min_debt_usd"].unique())]
 segment_params = segment_params_all.loc[np.isclose(segment_params_all["min_debt_usd"], BASE_MIN_DEBT_USD)]
@@ -626,10 +631,13 @@ plt.show()
 # | **V2** "empirical HF at entry (gap risk)" | V1 averaged over the empirical distribution of $HF_{entry}$ of the `S7` entries of the same scenario $\times$ profile calibration window |
 # | **V3** / **V3b** | V1 with ES 99.5% / ES 99.9% (1 day); 99.9% is **out of sample** for the 730-day window |
 # | **V4** ($h = 3$, $h = 5$) | V1 with the ES 99% of an $h$-day loss (Monte Carlo rows of notebook 03) |
+# | **V1t**, **V2t**, **V3t**, **V3bt**, **V4t** ($h = 3$, $h = 5$) "tail-averaged" | The same shock, HF and parameters as V1, V2, V3, V3b and V4, but the LGD is **averaged over the comonotonic tail** instead of evaluated at the mean tail shock: $\frac{1}{1-p}\int_p^1 \mathrm{LGD}_w\big(s_1(u), \dots, s_K(u)\big)\,du = ES_p(\mathrm{LGD}_w)$ |
 # | **S-depeg** | V1 with the stablecoin part of the **collateral** valued at 0.88 (USDC low of March 2023) |
 # | **S-depeg-debt** (`S_depeg_debt_up05`, `_up1`, `_up2`, `_down12`) | V1 with a move $u$ of the **debt** stablecoin (relative to USD) between the trigger and the liquidation, so that the collateral retention in debt units becomes $\text{retention}/(1+u)$: $u = +0.5\%,\ +1\%,\ +2\%$ (the debt stablecoin appreciates: an extra collateral shock) and $u = -12\%$ (the March 2023 low of USDC/DAI, in the direction that *reduces* the loss) |
 #
 # **Why V1 conditions on the liquidation event.** If the position is liquidated when $HF = 1$, then $C/D = HF_{entry}/LT_w$. A liquidation repays debt $x$ and seizes $x(1+LB)$ of collateral, which improves $C/D$ if $C/D > 1+LB$ and worsens it if $C/D < 1+LB$; the threshold does not depend on whether the liquidation is partial or total. The 1-day ES shock hits the collateral between the trigger and the liquidation. With the 30-day PD this is coherent: the PD already contains the price path up to the trigger, and a 30-day shock in the LGD would count it twice.
+#
+# **Plug-in versus tail-averaged LGD (the `*t` variants).** With $c_w = HF_{entry}/(LT_w(1+LB_w))$ and the portfolio shock $S_w = \sum_k s_k\,\text{shock}_k$, the V1 formula is a stop-loss on the shock: $\mathrm{LGD}_w = c_w\,(S_w - s^*_w)^+$ with priority $s^*_w = 1 - 1/c_w$. V0 to V4 plug the **mean** tail shock into that convex payoff; by Jensen's inequality $\mathbb{E}[(S_w - s^*_w)^+ \mid \text{tail}] \ge (\mathbb{E}[S_w \mid \text{tail}] - s^*_w)^+$, and the gap is largest exactly where V1 is zero: a mean shock just below the break-even although part of the tail lies beyond it. The `*t` variants average the LGD over the tail nodes $u_j$ of notebook 03 (Section 22), with every asset at the same quantile $u$ (comonotonic). Because the LGD is non-decreasing in $u$, the result is the ES of the loss, $ES_p(\mathrm{LGD}_w)$, and the comonotonic coupling remains the conservative bound. Two caveats: most of the tail-averaged LGD comes from quantiles beyond $u = 0.999$, an extrapolation of the GPD beyond the 730 observations (notebook 03 reports the share), and every wallet gets a positive LGD, because a GPD with $\xi > 0$ has no upper bound.
 #
 # **Why V0 is shown.** V0 is the formula of the original project. It applies the shock to the *current* position of a healthy wallet, so it asks "would a one-day crash from here wipe out the collateral?" instead of "what is lost once the wallet is liquidated?". It is shown only to document why it is (almost) zero and why it mixes PD and LGD.
 
@@ -639,6 +647,8 @@ plt.show()
 # ### 6.1 Shocks and break-even table
 #
 # The shocks are the ES **price** shocks ($1 - e^{-L}$ conditioned on the tail, `es_price_shock`) of notebook 03. Variants V1, V1nb, V2, S-depeg and the four S-depeg-debt variants use ES 99% at one day (the closed-form row, checked against the notebook-03 base export); V3 uses 99.5% and V3b 99.9% (closed form, one day); V4 uses the Monte Carlo rows of $h = 3$ and $h = 5$ days at 99%. The break-even table gives, for a wallet entirely in one asset, the shock at which a liquidation at $HF_{entry}=1$ starts to lose money: $1 - LT$ without bonus and $1 - LT(1+LB)$ with bonus. If the ES is below the break-even shock the LGD of that asset is exactly 0. The last table of this section gives the equivalent break-even for a move of the debt stablecoin.
+#
+# The tail-averaged variants (`*t`) use, for the same specification, the price shock of every asset at the tail nodes $u_j$ of notebook 03 (`tail_node_matrix`, one column per node, with the stablecoins at 0 and the LSTs at the ETH shock). The mean over the nodes must reproduce the ES price shock of the plug-in twin within `TAIL_NODE_TOLERANCE`, and the shocks must not decrease along the tail.
 
 # %%
 GROUP_ASSET = {"eth_core_usd": "ETH", "wbtc_usd": "BTC", "uni_usd": "UNI", "link_usd": "LINK", "stable_usd": None}
@@ -691,6 +701,36 @@ for scenario in SCENARIOS:
     assert vector[COLLATERAL_GROUPS.index("stable_usd")] == 0.0
     assert vector[COLLATERAL_GROUPS.index("eth_core_usd")] == asset_shocks(scenario, "ES99_h1")["ETH"]
 print("ES99 h=1 closed-form shocks equal the notebook-03 base export; stable shock = 0; LST (eth_core) shock = ETH shock.")
+
+TAIL_NODE_TOLERANCE = 1e-4  # same tolerance as notebook 03 (node mean versus ES price shock)
+
+
+def tail_node_matrix(scenario: str, spec: str) -> np.ndarray:
+    """Price shock of the five collateral groups at the tail nodes of a specification, shape (5, n_nodes); stablecoins at 0."""
+    confidence, horizon, method = SHOCK_SPECS[spec]
+    rows = tail_shock_nodes.loc[
+        (tail_shock_nodes["scenario"] == scenario)
+        & np.isclose(tail_shock_nodes["confidence_level"], confidence)
+        & (tail_shock_nodes["horizon_days"] == horizon)
+        & (tail_shock_nodes["method"] == method)
+    ]
+    by_asset = rows.pivot(index="node", columns="asset", values="price_shock").sort_index()
+    assert set(by_asset.columns) == {"ETH", "BTC", "UNI", "LINK"} and by_asset.notna().all().all(), f"{scenario}/{spec}: incomplete tail nodes."
+    n_nodes = len(by_asset)
+    return np.vstack([by_asset[GROUP_ASSET[group]].to_numpy() if GROUP_ASSET[group] else np.zeros(n_nodes) for group in COLLATERAL_GROUPS])
+
+
+tail_nodes_by_spec = {spec: {scenario: tail_node_matrix(scenario, spec) for scenario in SCENARIOS} for spec in SHOCK_SPECS}
+for spec, by_scenario in tail_nodes_by_spec.items():
+    for scenario, matrix in by_scenario.items():
+        gap = float(np.abs(matrix.mean(axis=1) - group_shock_vector(scenario, spec)).max())
+        assert gap <= TAIL_NODE_TOLERANCE, f"{scenario}/{spec}: node mean differs from the ES price shock by {gap:.2e}."
+        assert (np.diff(matrix, axis=1) >= -1e-12).all(), f"{scenario}/{spec}: tail shocks decrease along the nodes."
+        assert (matrix[COLLATERAL_GROUPS.index("stable_usd")] == 0.0).all()
+print(
+    f"Tail nodes: {matrix.shape[1]} per specification; node means equal the ES price shocks within {TAIL_NODE_TOLERANCE:g} "
+    "and the shocks are non-decreasing along the tail."
+)
 
 shock_rows = []
 for scenario in SCENARIOS:
@@ -767,6 +807,8 @@ display(stable_share.to_frame().style.format("{:.3f}"))
 # ### 6.2 LGD functions, with unit checks
 #
 # `lgd_current_position` is V0; `lgd_at_entry` is V1 (and V1nb, V3, V4, S-depeg through the shock vector, the bonus switch and the stable shock, and the S-depeg-debt variants through `debt_move`, whose default 0 leaves every other variant unchanged); `lgd_empirical_entry` is V2. All return values in $[0, 1]$. The unit checks tie the code to the break-even table: for a synthetic wallet entirely in one asset, $\mathrm{LGD}_{V1} > 0$ exactly when the ES shock exceeds `breakeven_with_bonus` (and V1nb exactly when it exceeds `breakeven_no_bonus`), and, for the debt move, exactly when $u$ exceeds the break-even debt move $u^*$ of Section 6.1.
+#
+# The tail-averaged variants use `collateral_retention_nodes` (the retention at every tail node, with all assets at the same $u$), `lgd_tail_average` (`lgd_at_entry` at every node, averaged over the nodes: V1t, V3t, V3bt, V4t) and `lgd_tail_empirical_entry` (the same, averaged over the empirical $HF_{entry}$ pool: V2t). Their unit checks, on the same synthetic one-asset wallets: V1t is positive for every symbol and never below V1 (Jensen); when every node is set to the mean shock, V1t equals V1 exactly; and with $HF_{entry} = 0.5$, where $s^* < 0$ and the LGD is linear over the whole tail, V1t equals V1 within the node tolerance.
 
 # %%
 def collateral_retention(frame: pd.DataFrame, shock_vectors: dict[str, np.ndarray]) -> np.ndarray:
@@ -799,6 +841,33 @@ def lgd_empirical_entry(entry_pool: np.ndarray, lt_w: np.ndarray, lb_w: np.ndarr
     return np.maximum(0.0, 1.0 - coverage).mean(axis=1)
 
 
+def collateral_retention_nodes(frame: pd.DataFrame, node_matrices: dict[str, np.ndarray]) -> np.ndarray:
+    """Sum_k s_k (1 - shock_k(u_j)) at every tail node u_j (comonotonic: one u for all assets), shape (n, n_nodes)."""
+    assert set(frame["scenario"]) <= set(node_matrices), "A scenario of the frame has no tail nodes."
+    shares = frame[COLLATERAL_GROUPS].to_numpy(dtype=float) / frame[["total_collateral_usd"]].to_numpy(dtype=float)
+    n_nodes = {matrix.shape[1] for matrix in node_matrices.values()}
+    assert len(n_nodes) == 1, "All scenarios must share the same number of tail nodes."
+    retention_nodes = np.empty((len(frame), n_nodes.pop()))
+    for scenario, matrix in node_matrices.items():
+        mask = (frame["scenario"] == scenario).to_numpy()
+        retention_nodes[mask] = shares[mask] @ (1.0 - matrix)
+    return retention_nodes
+
+
+def lgd_tail_average(hf_entry: np.ndarray, lt_w: np.ndarray, lb_w: np.ndarray, retention_nodes: np.ndarray) -> np.ndarray:
+    """``*t`` variants: ``lgd_at_entry`` at every tail node, averaged over the nodes (= ES_p of the LGD)."""
+    return lgd_at_entry(hf_entry[:, None], lt_w[:, None], lb_w[:, None], retention_nodes).mean(axis=1)
+
+
+def lgd_tail_empirical_entry(entry_pool: np.ndarray, lt_w: np.ndarray, lb_w: np.ndarray, retention_nodes: np.ndarray) -> np.ndarray:
+    """V2t: the tail-averaged LGD averaged over an empirical sample of HF_entry values (equal weights)."""
+    values, counts = np.unique(entry_pool, return_counts=True)
+    total = np.zeros(len(lt_w))
+    for value, count in zip(values, counts):
+        total += count * lgd_tail_average(np.full(len(lt_w), value), lt_w, lb_w, retention_nodes)
+    return total / counts.sum()
+
+
 unit_rows = []
 for _, row in breakeven.iterrows():
     shock = asset_shocks(row["scenario"], "ES99_h1")[row["asset"]]
@@ -825,6 +894,23 @@ for _, row in debt_breakeven.iterrows():
     for variant, move in DEBT_MOVES.items():
         assert (lgd_at_entry(*args, debt_move=move)[0] > 0) == bool(row[f"{variant}: LGD > 0"]), f"{variant}: sign mismatch with u*."
 print("Unit checks passed: debt_move = 0 is the identity; single-asset V1 is 0 below u* and > 0 above it; LGD is non-decreasing in the debt move.")
+
+# tail-averaged LGD: Jensen (V1t >= V1), collapse to V1 when every node equals the mean shock, and the linear region
+ASSET_GROUP = {asset: group for group, asset in GROUP_ASSET.items() if asset}
+for record, (_, row) in zip(unit_rows, breakeven.iterrows()):
+    nodes = tail_nodes_by_spec["ES99_h1"][row["scenario"]][COLLATERAL_GROUPS.index(ASSET_GROUP[row["asset"]])]
+    one = (np.array([1.0]), np.array([row["lt"]]), np.array([row["lb"]]))
+    slack = TAIL_NODE_TOLERANCE / (row["lt"] * (1.0 + row["lb"]))
+    lgd_tail = lgd_tail_average(*one, (1.0 - nodes)[None, :])[0]
+    assert lgd_tail > 0.0, f"{row['scenario']}/{row['aave_symbol']}: the tail-averaged LGD must be positive (unbounded GPD tail)."
+    assert lgd_tail >= record["LGD V1"] - slack, f"{row['scenario']}/{row['aave_symbol']}: V1t below V1 (Jensen)."
+    collapsed = np.full((1, len(nodes)), 1.0 - nodes.mean())
+    assert abs(lgd_tail_average(*one, collapsed)[0] - lgd_at_entry(*one, np.array([1.0 - nodes.mean()]))[0]) < 1e-12, "Collapsed nodes must give V1."
+    low_hf = (np.array([0.5]), np.array([row["lt"]]), np.array([row["lb"]]))  # s* < 0: the LGD is linear over the whole tail
+    gap_linear = abs(lgd_tail_average(*low_hf, (1.0 - nodes)[None, :])[0] - lgd_at_entry(*low_hf, np.array([1.0 - record["ES99 shock"]]))[0])
+    assert gap_linear <= 0.5 * slack + 1e-12, f"{row['scenario']}/{row['aave_symbol']}: V1t differs from V1 in the linear region ({gap_linear:.2e})."
+    record["LGD V1t"] = lgd_tail
+print("Unit checks passed: single-asset V1t > 0 and V1t >= V1; collapsed nodes give V1; in the linear region (HF_entry = 0.5) V1t = V1 within the node tolerance.")
 display(pd.DataFrame(unit_rows).set_index(["scenario", "asset"]).style.format("{:.4f}"))
 
 # %% [markdown]
@@ -926,11 +1012,12 @@ display(share_same_interval.rename("share").to_frame().style.format("{:.1%}"))
 # %% [markdown]
 # ### 6.4 LGD of every wallet under every variant
 #
-# Wallets in `S2`-`S6` take $HF_{entry} = 1$ (V1-family) or the empirical sample (V2). Wallets already in `S7` at $t$ take their own entry, $HF_{entry} = \min(1, HF_{observed})$, in every variant of the V1 family (including V2: the entry has already happened, so no distribution is needed); V0 uses the current $C_w, D_w$ as for everybody. The four S-depeg-debt variants are V1 with $HF_{entry} = 1$, ES 99% ($h = 1$), the real $LT_w$ and $LB_w$ and only the debt move $u$ of Section 6.1 changed (`debt_move` in `lgd_at_entry`). Assertions: $0 \le \mathrm{LGD}_w \le 1$, no missing value, and for the debt moves $\mathrm{LGD}_{down12} \le \mathrm{LGD}_{V1} \le \mathrm{LGD}_{up05} \le \mathrm{LGD}_{up1} \le \mathrm{LGD}_{up2}$. A memo after the assertions shows how fragile V2 is to the treatment of the wallets that were already in `S7` on day 1.
+# Wallets in `S2`-`S6` take $HF_{entry} = 1$ (V1-family) or the empirical sample (V2). Wallets already in `S7` at $t$ take their own entry, $HF_{entry} = \min(1, HF_{observed})$, in every variant of the V1 family (including V2: the entry has already happened, so no distribution is needed); V0 uses the current $C_w, D_w$ as for everybody. The four S-depeg-debt variants are V1 with $HF_{entry} = 1$, ES 99% ($h = 1$), the real $LT_w$ and $LB_w$ and only the debt move $u$ of Section 6.1 changed (`debt_move` in `lgd_at_entry`). The tail-averaged variants (`V1t`, `V2t`, `V3t`, `V3bt`, `V4t_h3`, `V4t_h5`) use the same $HF_{entry}$, $LT_w$, $LB_w$ and specification as their plug-in twin, with the LGD averaged over the tail nodes. Assertions: $0 \le \mathrm{LGD}_w \le 1$, no missing value, for the debt moves $\mathrm{LGD}_{down12} \le \mathrm{LGD}_{V1} \le \mathrm{LGD}_{up05} \le \mathrm{LGD}_{up1} \le \mathrm{LGD}_{up2}$, and every `*t` variant at least as large as its plug-in twin (Jensen), with the same orderings in the level, the horizon and $HF_{entry}$. A memo after the assertions shows how fragile V2 is to the treatment of the wallets that were already in `S7` on day 1.
 
 # %%
 DEBT_VARIANTS = list(DEBT_MOVES)  # S_depeg_debt_up05, _up1, _up2, _down12 (order of DEBT_MOVES)
-VARIANT_ORDER = ["V0", "V1nb", "V1", "V2", "V3", "V3b", "V4_h3", "V4_h5", "S_depeg"] + DEBT_VARIANTS
+TAIL_VARIANTS = {"V1t": "V1", "V2t": "V2", "V3t": "V3", "V3bt": "V3b", "V4t_h3": "V4_h3", "V4t_h5": "V4_h5"}  # tail-averaged -> plug-in twin
+VARIANT_ORDER = ["V0", "V1nb", "V1", "V2", "V3", "V3b", "V4_h3", "V4_h5"] + list(TAIL_VARIANTS) + ["S_depeg"] + DEBT_VARIANTS
 VARIANT_DESCRIPTION = {
     "V0": "original formula, current position, ES99 h=1, no bonus",
     "V1nb": "V1 without liquidation bonus",
@@ -940,6 +1027,12 @@ VARIANT_DESCRIPTION = {
     "V3b": "V1 with ES 99.9% h=1 (OUT OF SAMPLE)",
     "V4_h3": "V1 with ES99 of a 3-day loss (Monte Carlo)",
     "V4_h5": "V1 with ES99 of a 5-day loss (Monte Carlo)",
+    "V1t": "V1 with the LGD averaged over the comonotonic tail (ES99 of the loss, h=1)",
+    "V2t": "V2 with the LGD averaged over the comonotonic tail",
+    "V3t": "V3 with the LGD averaged over the comonotonic tail (ES 99.5%, h=1)",
+    "V3bt": "V3b with the LGD averaged over the comonotonic tail (ES 99.9%, h=1, OUT OF SAMPLE)",
+    "V4t_h3": "V4_h3 with the LGD averaged over the comonotonic tail (3-day loss, Monte Carlo quantiles)",
+    "V4t_h5": "V4_h5 with the LGD averaged over the comonotonic tail (5-day loss, Monte Carlo quantiles)",
     "S_depeg": "V1 with stablecoin collateral valued at 0.88",
     "S_depeg_debt_up05": "V1 with the debt stablecoin up 0.5% vs USD (retention / 1.005)",
     "S_depeg_debt_up1": "V1 with the debt stablecoin up 1% vs USD (retention / 1.01)",
@@ -990,6 +1083,20 @@ lgd["S_depeg"] = lgd_at_entry(hf_entry_v1, lt_w, lb_w, retention["depeg"])
 for variant, move in DEBT_MOVES.items():
     lgd[variant] = lgd_at_entry(hf_entry_v1, lt_w, lb_w, retention["ES99_h1"], debt_move=move)
 
+# ---- tail-averaged LGD (the *t variants): the same specification, LGD averaged over the tail nodes ----------
+TAIL_VARIANT_SPEC = {"V1t": "ES99_h1", "V2t": "ES99_h1", "V3t": "ES995_h1", "V3bt": "ES999_h1", "V4t_h3": "ES99_h3", "V4t_h5": "ES99_h5"}
+for spec in sorted(set(TAIL_VARIANT_SPEC.values())):
+    retention_nodes = collateral_retention_nodes(valuation, tail_nodes_by_spec[spec])
+    assert np.allclose(retention_nodes.mean(axis=1), retention[spec], rtol=0.0, atol=TAIL_NODE_TOLERANCE), f"{spec}: node retention != retention."
+    for variant in [v for v, s in TAIL_VARIANT_SPEC.items() if s == spec and v != "V2t"]:
+        lgd[variant] = lgd_tail_average(hf_entry_v1, lt_w, lb_w, retention_nodes)
+    if spec == TAIL_VARIANT_SPEC["V2t"]:
+        lgd["V2t"] = lgd["V1t"].copy()  # S7 at valuation keeps its own entry
+        for segment in SEGMENTS:
+            mask = ((valuation["scenario"] == segment[0]) & (valuation["profile"] == segment[1]) & ~is_s7).to_numpy()
+            lgd["V2t"][mask] = lgd_tail_empirical_entry(entry_pools[segment], lt_w[mask], lb_w[mask], retention_nodes[mask])
+    del retention_nodes
+
 for variant in VARIANT_ORDER:
     values = lgd[variant]
     assert values.shape == (len(valuation),) and np.isfinite(values).all(), f"{variant}: invalid LGD."
@@ -1003,9 +1110,16 @@ assert (lgd["V2"] >= lgd["V1"] - 1e-15).all(), "HF_entry <= 1 in the pool: V2 ca
 assert (lgd["S_depeg_debt_down12"] <= lgd["V1"] + 1e-15).all(), "A fall of the debt stablecoin must not increase the LGD."
 assert (lgd["V1"] <= lgd["S_depeg_debt_up05"] + 1e-15).all(), "A rise of the debt stablecoin must not reduce the LGD."
 assert (lgd["S_depeg_debt_up05"] <= lgd["S_depeg_debt_up1"] + 1e-15).all() and (lgd["S_depeg_debt_up1"] <= lgd["S_depeg_debt_up2"] + 1e-15).all()
+# tail-averaged variants: Jensen against the plug-in twin, and the same orderings (slack = node tolerance x 1 / (LT (1 + LB)))
+node_slack = TAIL_NODE_TOLERANCE / (lt_w * (1.0 + lb_w))
+for tail_variant, twin in TAIL_VARIANTS.items():
+    assert (lgd[tail_variant] >= lgd[twin] - node_slack).all(), f"{tail_variant} below {twin}: Jensen's inequality fails."
+assert (lgd["V2t"] >= lgd["V1t"] - 1e-15).all(), "HF_entry <= 1 in the pool: V2t cannot be below V1t."
+assert (lgd["V3t"] >= lgd["V1t"] - node_slack).all() and (lgd["V3bt"] >= lgd["V3t"] - node_slack).all(), "A deeper tail must not reduce the LGD."
+assert (lgd["V4t_h3"] >= lgd["V1t"] - node_slack).all() and (lgd["V4t_h5"] >= lgd["V4t_h3"] - node_slack).all(), "A longer horizon must not reduce the LGD."
 print(
     "LGD assertions passed for all variants: finite, 0 <= LGD <= 1, and the expected orderings V1nb <= V1 <= V2, V1 <= V3 <= V3b, V1 <= V4_h3 <= V4_h5, V1 <= S_depeg, "
-    "S_depeg_debt_down12 <= V1 <= S_depeg_debt_up05 <= up1 <= up2."
+    "S_depeg_debt_down12 <= V1 <= S_depeg_debt_up05 <= up1 <= up2; every *t variant >= its plug-in twin (Jensen), V1t <= V2t, V1t <= V3t <= V3bt, V1t <= V4t_h3 <= V4t_h5."
 )
 
 # ---- memo: V2 if the persistent under-water positions of day 1 were treated as S7 entries -----------------
@@ -1170,7 +1284,7 @@ print("\nAssertions passed: ECL = EAD x PD x LGD in every state row; 0 <= ECL_w 
 # %% [markdown]
 # ## 8. Variant comparison
 #
-# Total ECL and ECL/EAD (in basis points of the EAD of the corresponding portfolio) per scenario $\times$ profile for every variant. Two portfolios are shown: the **forward-looking `S2-S6`** portfolio (the wallets whose liquidation within 30 days is still uncertain) and **`ALL`**, which adds the line of wallets already in `S7` at $t$. The last table is the reference premium implied by the `S2-S6` figure, $\mathrm{URP} \approx (\mathrm{ECL}/\mathrm{EAD}) \times 365/30$ in basis points per year. **It is a reference only**: the URP is not calibrated here. The four debt-side de-peg variants (`S_depeg_debt_up05`, `_up1`, `_up2`, `_down12`) close every table: read them against V1 with the break-even debt move $u^*$ of Section 6.1 in mind: an upward move raises the LGD of the wallets whose V1 is already positive and switches on those whose own $u^*$ (which depends on their collateral mix) is below the move, while the downward move can only lower the LGD.
+# Total ECL and ECL/EAD (in basis points of the EAD of the corresponding portfolio) per scenario $\times$ profile for every variant. Two portfolios are shown: the **forward-looking `S2-S6`** portfolio (the wallets whose liquidation within 30 days is still uncertain) and **`ALL`**, which adds the line of wallets already in `S7` at $t$. The last table is the reference premium implied by the `S2-S6` figure, $\mathrm{URP} \approx (\mathrm{ECL}/\mathrm{EAD}) \times 365/30$ in basis points per year. **It is a reference only**: the URP is not calibrated here. The six tail-averaged variants (`V1t` to `V4t_h5`) follow their plug-in twins, so that each pair can be read side by side. The four debt-side de-peg variants (`S_depeg_debt_up05`, `_up1`, `_up2`, `_down12`) close every table: read them against V1 with the break-even debt move $u^*$ of Section 6.1 in mind: an upward move raises the LGD of the wallets whose V1 is already positive and switches on those whose own $u^*$ (which depends on their collateral mix) is below the move, while the downward move can only lower the LGD.
 
 # %%
 def comparison_matrix(metric: str, line: str, scale: float = 1.0) -> pd.DataFrame:
@@ -1205,14 +1319,14 @@ for ax, segment in zip(axes.ravel(), SEGMENTS):
     values = bp_s2s6[segment_name(segment)]
     ax.barh(
         VARIANT_ORDER[::-1], values.to_numpy()[::-1],
-        color=["#c0392b" if v == "V3b" else ("#8e6bbf" if v in DEBT_VARIANTS else "#2e86c1") for v in VARIANT_ORDER[::-1]],
+        color=["#c0392b" if v in ("V3b", "V3bt") else ("#8e6bbf" if v in DEBT_VARIANTS else ("#27ae60" if v in TAIL_VARIANTS else "#2e86c1")) for v in VARIANT_ORDER[::-1]],
     )  # fmt: skip
     ax.set_title(segment_name(segment))
     ax.set_xlabel("ECL/EAD of S2-S6 (bp)")
     ax.set_xlim(left=0, right=max(float(values.max()) * 1.05, 1.0))
     if float(values.max()) == 0.0:
         ax.text(0.5, 0.5, "all variants are 0\n(PD = 0 in every state)", transform=ax.transAxes, ha="center", va="center", fontsize=11)
-fig.suptitle("ECL/EAD by LGD variant (V3b is out of sample; purple = debt-stablecoin move)", y=1.0)
+fig.suptitle("ECL/EAD by LGD variant (red: out of sample; green: tail-averaged LGD; purple: debt-stablecoin move)", y=1.0)
 plt.tight_layout()
 plt.show()
 
@@ -1244,6 +1358,9 @@ for profile in PROFILES:
     states_ok = int((stress_pd > base_pd).sum())
     base_ecl, stress_ecl = segment_value("V1", "S2-S6", "ecl_over_ead", ("baseline_mar2024", profile)), segment_value("V1", "S2-S6", "ecl_over_ead", ("stress_aug2024", profile))
     print(f"   profile {profile}: PD30 higher in stress for {states_ok}/5 states -> {verdict(states_ok == 5)};  ECL/EAD V1 S2-S6: baseline {1e4 * base_ecl:.3f} bp, stress {1e4 * stress_ecl:.3f} bp -> {verdict(stress_ecl > base_ecl)}")  # fmt: skip
+    base_tail, stress_tail = segment_value("V1t", "S2-S6", "ecl_over_ead", ("baseline_mar2024", profile)), segment_value("V1t", "S2-S6", "ecl_over_ead", ("stress_aug2024", profile))
+    base_lgd_tail, stress_lgd_tail = segment_value("V1t", "S2-S6", "lgd_mean", ("baseline_mar2024", profile)), segment_value("V1t", "S2-S6", "lgd_mean", ("stress_aug2024", profile))
+    print(f"   profile {profile}: ECL/EAD V1t S2-S6: baseline {1e4 * base_tail:.3f} bp, stress {1e4 * stress_tail:.3f} bp -> {verdict(stress_tail > base_tail)};  LGD V1t: baseline {base_lgd_tail:.2%}, stress {stress_lgd_tail:.2%}")  # fmt: skip
 
 print("\n2. Profile B > profile A?")
 for scenario in SCENARIOS:
@@ -1296,16 +1413,17 @@ print(breakeven_check.loc[:, ["scenario", "aave_symbol", "ES99 h=1 shock", "brea
 # %% [markdown]
 # **Reading of the checklist.** The printed answers are the facts; this is how they read for the discussion.
 #
-# 1. **Stress > baseline holds for the PD, not always for the ECL.** The 30-day PD is higher in stress for every state and both profiles. The ECL/EAD of V1, V2 and S-depeg is *lower* in stress than in the baseline for profile A (zero against about 0.5-0.7 bp; V0 and V1nb are zero in both): the ES 99% of ETH is 13.9% in the baseline window but only 12.1% in the stress window, which puts it below the WETH break-even shock with bonus (12.85%) in stress and above it in the baseline. This is the pending question of `docs/decisions.md` (the stress ES is lower because the two 730-day windows overlap by about 19 months and the baseline window additionally contains March-August 2022, with its sell-off, which the stress window does not); the sign is restored as soon as the shock is raised (V3, V3b, V4).
+# 1. **Stress > baseline holds for the PD, not always for the ECL.** The 30-day PD is higher in stress for every state and both profiles. The ECL/EAD of V1, V2 and S-depeg is *lower* in stress than in the baseline for profile A (zero against about 0.5-0.7 bp; V0 and V1nb are zero in both): the ES 99% of ETH is 13.9% in the baseline window but only 12.1% in the stress window, which puts it below the WETH break-even shock with bonus (12.85%) in stress and above it in the baseline. This is the pending question of `docs/decisions.md` (the stress ES is lower because the two 730-day windows overlap by about 19 months and the baseline window additionally contains March-August 2022, with its sell-off, which the stress window does not); the sign is restored as soon as the shock is raised (V3, V3b, V4) or the LGD is averaged over the tail (V1t, item 6).
 # 2. **Profile B > A holds for the PD in stress, not for the ECL.** In stress the PD of B is higher in the five states. But B holds LINK and UNI, whose lower LT leave a break-even margin of 15%-27%, above almost every ES of the grid, so its LGD is zero in most variants and its ECL/EAD is below that of A in V3b and V4. The "riskier collateral" of B shows in the PD, not in the LGD. In the baseline the comparison cannot be made: the B matrix has no `S7` transition and its `S6` row is empty (PD $= 0$ in every state), which is a rare-event problem of the sample, not evidence of safety. A credibility (Buhlmann-type) or Bayesian smoothing of the B matrix towards the pooled A+B matrix is an option to discuss with the tutor; it is **not implemented**.
 # 3. **Magnitudes.** In the baseline the expected 30-day liquidation incidence of the valuation cohort (about 0.6% in profile A) is of the same size as the in-window incidence of the day-1 cohort. In stress it is about 10% against 3.6%: the valuation portfolio of the crash day is concentrated in the risky states (about 39% of the wallets of profile A in `S4`-`S6`), and the in-sample backtest above showed that the stress chain over-predicts by about a factor of two, so the stress PD should be read as an upper figure. The ECL/EAD of the base candidate V1 is about 0.5 bp for the baseline (about 6 bp per year as a reference premium) and zero in stress; the more severe variants give 3-13 bp (V3), 7-57 bp (V4, $h=3$) and 11-107 bp (V4, $h=5$) for profile A.
 # 4. **Which variants give a non-zero LGD.** V0 and V1nb are exactly zero for every wallet in `S2`-`S6` (no loss without the bonus, and V0 cannot be positive when $HF > 1$). V1 is positive only where the ES of the collateral exceeds the break-even with bonus: WETH-type collateral in the baseline (13.9% against 12.85%), which is 72% of the wallets of profile A; wstETH-heavy wallets (break-even 14.1%) and everything in stress stay at zero. V2 adds the gap risk observed in the baseline (HF slightly under 1 when the liquidation arrives); V3, V3b and V4 enlarge the shock and are positive almost everywhere in profile A; S-depeg is almost indistinguishable from V1 because stablecoins are a negligible part of the collateral of these portfolios. The four S-depeg-debt variants move the same V1 formula along the debt-stablecoin axis: an upward move behaves like an extra collateral shock and a downward move (the March 2023 case) can only lower the loss; where each one switches the LGD on is given by the break-even debt move $u^*$ of Section 6.1.
 # 5. **Sensitivity of V2.** The memo of Section 6.4 shows that V2 is fragile: five wallets that were already in `S7` on day 1 (four of them with a Health Factor close to 0: persistent bad debt that was never liquidated) would add tens of basis points in stress if they were counted as entries. They are excluded by construction (they are not transitions), but this has to be discussed before V2 is considered.
+# 6. **Tail-averaged LGD (`*t`).** Averaging the LGD over the tail, instead of plugging in the mean tail shock, matters exactly where V1 sits near the break-even, and changes almost nothing where the whole tail is beyond it. V1t gives about 1.8 bp in the baseline and 12.5 bp in stress for profile A (an EAD-weighted LGD of about 1.8% and 0.9%), and about 2.6 bp in stress B: the ECL ranks the scenarios as the PD does, and the LGD is no longer zero, without changing the confidence level or the horizon. The severity alone still does not separate the scenarios (the LGD of V1t is lower in stress than in the baseline), which is the ES question of item 1. V3t roughly doubles V3 in stress A (about 25 against 13 bp). V3bt and V4t are within a few basis points of their twins in profile A, where almost the whole tail is beyond the break-even, and higher in stress B (about 27 against 14 bp for V3bt; 22 against 15 bp and 60 against 46 bp for V4t). Every `*t` variant gives a positive LGD to every wallet, and most of the V1t LGD comes from quantiles beyond the sample (notebook 03, Section 22): it rests on the extrapolated GPD shape.
 
 # %% [markdown]
 # ## 10. Export of the ECL variants (not for production)
 #
-# One long table is written to `data/02_interim/ecl_variants_not_for_prod.csv` with columns `scenario, profile, variant, state, n, ead, pd30, lgd_mean, ecl, ecl_over_ead`. `state` takes the values `S2` to `S6`, `S7` (already in a liquidation event at $t$, PD = 1), and the subtotal lines `S2-S6` and `ALL`. In state rows $\text{ecl} = \text{ead} \times \text{pd30} \times \text{lgd\_mean}$ exactly; in `S2-S6` and `ALL` `pd30` and `lgd_mean` are EAD-weighted averages and `ecl` is the exact sum. `variant` is one of `V0, V1nb, V1, V2, V3, V3b, V4_h3, V4_h5, S_depeg, S_depeg_debt_up05, S_depeg_debt_up1, S_depeg_debt_up2, S_depeg_debt_down12`; **`V3b` is out of sample** (99.9% on a 730-day window) and **every variant is exploratory**.
+# One long table is written to `data/02_interim/ecl_variants_not_for_prod.csv` with columns `scenario, profile, variant, state, n, ead, pd30, lgd_mean, ecl, ecl_over_ead`. `state` takes the values `S2` to `S6`, `S7` (already in a liquidation event at $t$, PD = 1), and the subtotal lines `S2-S6` and `ALL`. In state rows $\text{ecl} = \text{ead} \times \text{pd30} \times \text{lgd\_mean}$ exactly; in `S2-S6` and `ALL` `pd30` and `lgd_mean` are EAD-weighted averages and `ecl` is the exact sum. `variant` is one of `V0, V1nb, V1, V2, V3, V3b, V4_h3, V4_h5, V1t, V2t, V3t, V3bt, V4t_h3, V4t_h5, S_depeg, S_depeg_debt_up05, S_depeg_debt_up1, S_depeg_debt_up2, S_depeg_debt_down12`; **`V3b` and `V3bt` are out of sample** (99.9% on a 730-day window) and **every variant is exploratory**.
 #
 # **Checks before writing:** no missing identifiers, `0 <= lgd_mean <= 1`, `0 <= ecl <= ead`, `n` adds up to the valuation cohort of each segment, the subtotals equal the sum of their states. **After writing:** the file is read back, compared exactly with the table in memory, and the V1 totals are recomputed from the file and from the wallet-level arrays.
 
