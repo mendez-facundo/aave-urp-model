@@ -43,13 +43,14 @@
 # 3. **Censoring** applies only to wallets whose outcome is not observed: still transient on $t$ (`censored_window_end`) or out of the profile filter with debt $> 0$ for good (`censored_filter_exit`). The trajectory is cut at the last observation, without `S1`. Transitions across days on which the wallet is not observed are never counted.
 # 4. **Minimum debt.** A user-day enters the panel only with `total_debt_usd >= MIN_DEBT_USD` (USD 100); a USD 1,000 minimum is reported as a sensitivity (Section 14).
 # 5. **Profiles.** A: at least 85% of the collateral in ETH and ETH liquid staking tokens. B: at least 85% in UNI + LINK. Debt 100% in USD stablecoins; the yield-bearing wrappers sDAI and sUSDe count as stable collateral. A wallet's profile is the set of daily labels it shows inside $[t-30, t]$; hybrid wallets (A on some days, B on others) are dropped.
+# 6. **Auxiliary credibility classes.** The two profiles A and B are the segments of the thesis; three further classes of the same kind (`WBTC`, `AAVE` and `GOV`, the latter the tokens MKR, LDO, CRV, SNX, ENS, BAL, 1INCH, FXS, KNC, STG and RPL) exist only to estimate the structure shared across collateral classes in the Bühlmann-Straub credibility part (pre-registered in `docs/decisions.md`, 2026-10-31). They follow the rules of A and B (at least 85% of the collateral in the class, stablecoin debt only, USD 100 minimum debt, the rest of the collateral only in stablecoins, ETH core or WBTC) and are built **apart** from the A and B panel: a wallet that is ever A or B in the loaded window, or that falls in more than one auxiliary class, is left out. Nothing of A and B changes: their panel, chains, matrices and exports are the same objects as before (Sections 6.1 and 9.2).
 #
 # **Outputs (Section 15, written to `data/02_interim/`, or to `data/sample/02_interim/` in a sample run).**
 #
 # - `markov_segment_params_not_for_prod.csv`: per scenario, profile and origin state, the counts $n_{S1..S7}$, the full row of $\mathbf{P}^{30}$, the 30-day PD with its wallet-bootstrap interval and the row depth. Consumed by notebook 04 (PD side of the ECL).
 # - `markov_wallet_cohorts_not_for_prod.csv`: one row per wallet and cohort. The `valuation` cohort (wallets observed on $t$: state and EAD) feeds notebook 04; the `day1` cohort feeds its in-sample backtest; `s7_trigger`, `hf_at_s7_entry`, `lt_w` and `lb_w` are for the LGD module, and the `oot_*` columns for the later out-of-time backtest.
 #
-# **Layout.** Part A, inputs (Sections 1-2). Part B, panel (3-6). Part C, states and trajectories (7-9). Part D, estimation of $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$ and the PD (10-11). Part E, robustness and calibration window (12-14): sub-window comparison and out-of-sample selection of the window length (12), Health Factor cut points (13), minimum debt (14). Part F, export and summary (15-16).
+# **Layout.** Part A, inputs (Sections 1-2). Part B, panel (3-6; 6.1 builds the auxiliary-class panel). Part C, states and trajectories (7-9; 9.2 runs the auxiliary-class chains and reports the class sizes). Part D, estimation of $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$ and the PD (10-11; the end of 11.2 exposes the per-class transitions and per-wallet counts for the credibility part, and 11.3 audits the data sufficiency of every origin state: events, rule of three, interval width, concentration and the sample size a $\pm 50\%$ interval would need). Part E, robustness and calibration window (12-14): sub-window comparison and out-of-sample selection of the window length (12), Health Factor cut points (13), minimum debt (14). Part F, export and summary (15-16).
 #
 # **Development.** The raw folder is configurable through `RAW_DATA_DIR` (default `../data/01_raw`; set the environment variable `MARKOV_RAW_DATA_DIR=../data/sample` to develop on the small sample). A run on the sample writes its exports under `data/sample/02_interim/` so that it can never be mistaken for a full run.
 
@@ -143,6 +144,8 @@ PARAM_SYMBOLS = ["WETH", "wstETH", "rETH", "cbETH", "WBTC", "UNI", "LINK", "USDC
 ETH_CORE = {"WETH", "wstETH", "rETH", "cbETH", "weETH", "osETH", "ETHx"}  # WETH and ETH liquid staking tokens
 WBTC_SET = {"WBTC"}
 PROFILE_B_CORE = {"UNI", "LINK"}
+AAVE_SET = {"AAVE"}  # auxiliary credibility class AAVE (Section 4)
+GOV_SET = {"MKR", "LDO", "CRV", "SNX", "ENS", "BAL", "1INCH", "FXS", "KNC", "STG", "RPL"}  # auxiliary credibility class GOV
 STABLE_SYMBOLS = {"USDC", "USDT", "DAI", "FRAX", "LUSD", "GHO", "PYUSD", "crvUSD", "USDe"}  # USD stablecoins (debt rule)
 STABLE_WRAPPERS = {"sDAI", "sUSDe"}  # yield-bearing wrappers of USD stablecoins: stable collateral, valued at the oracle price
 STABLE_COLLATERAL = STABLE_SYMBOLS | STABLE_WRAPPERS
@@ -152,12 +155,14 @@ SYMBOL_GROUP = {
     "UNI": "uni",
     "LINK": "link",
     **{symbol: "stable" for symbol in STABLE_COLLATERAL},
+    **{symbol: "aave" for symbol in AAVE_SET},
+    **{symbol: "gov" for symbol in GOV_SET},
 }
-GROUPS = ["eth_core", "wbtc", "uni", "link", "stable", "other"]
+GROUPS = ["eth_core", "wbtc", "uni", "link", "stable", "aave", "gov", "other"]  # "other": every reserve outside the named groups
 DUST_USD = 1e-4  # numerical floor of the valuation (Section 3), unrelated to DUST_DEBT_USD
 AUDIT_SAMPLE_ROWS = 5000
 AUDIT_SEED = 20240315
-DOMINANCE_THRESHOLD = 0.85  # share of the collateral that defines profile A / B
+DOMINANCE_THRESHOLD = 0.85  # share of the collateral that defines profile A / B and the auxiliary credibility classes
 STABLE_DEBT_TOLERANCE = 1e-8  # relative tolerance of the "debt is 100% stablecoin" rule
 
 # --- Panel (Sections 5-6) ---------------------------------------------------------------------------
@@ -186,6 +191,11 @@ S7_STATE_IDX = STATE_INDEX["S7"]
 SCENARIO_PRINT_ORDER = [key for key, _ in SCENARIO_KEYS]
 PROFILE_KEYS = ["A", "B"]
 PROFILE_PRINT_ORDER = PROFILE_KEYS
+AUX_CLASSES = ["WBTC", "AAVE", "GOV"]  # auxiliary credibility classes (Sections 4, 6.1 and 9.2)
+CREDIBILITY_CLASSES = PROFILE_KEYS + AUX_CLASSES  # the five pre-registered classes, in this order
+MIN_CLASS_WALLETS_ON_T = 50  # pre-registered minimum: wallets observed on t, per class and scenario (asserted on full runs only)
+AAVE_GOV_MERGE_MODE = "auto"  # pre-registered rule "AAVE below the minimum -> merged into GOV": "auto" applies it on full runs; "always" / "never" override
+assert AAVE_GOV_MERGE_MODE in ("auto", "always", "never")
 PROFILE_TITLES = {
     "A": "Profile A (ETH dominance)",
     "B": "Profile B (UNI+LINK dominance)",
@@ -197,6 +207,12 @@ N_BOOTSTRAP = 500
 BOOTSTRAP_SEED = 20240315
 CI_PERCENTILES = (2.5, 97.5)
 HORIZON_DAYS = 30
+
+# --- Data sufficiency by origin state (Section 11.3) ----------------------------------------------------
+RULE_OF_THREE = 3.0  # 95% upper bound of a probability with no event in n trials: 3 / n
+SUFFICIENCY_TOP_WALLETS = 5  # concentration of the worsening / S7 transitions in the top wallets
+SUFFICIENCY_REL_HALFWIDTH = 0.5  # target relative half-width of the 95% interval of p(i -> S7)
+Z_95 = 1.96
 
 # --- Calibration window: sub-windows and out-of-sample selection (Section 12) -----------------------------
 HALF_WINDOW_DAYS = 15  # Section 12.1: days 1-15 versus days 16-30 of [t - 30, t]
@@ -668,6 +684,8 @@ def value_scenario_positions(scenario_key: str) -> pd.DataFrame:
         uni_usd=("uni_usd", "sum"),
         link_usd=("link_usd", "sum"),
         stable_usd=("stable_usd", "sum"),
+        aave_usd=("aave_usd", "sum"),
+        gov_usd=("gov_usd", "sum"),
         other_usd=("other_usd", "sum"),
         has_unpriced=("unpriced", "any"),
     ).reset_index()
@@ -692,7 +710,7 @@ positions_by_scenario.clear()  # the row-level positions are not needed after th
 # %% [markdown]
 # ## 4. Aggregation, profile classification and Health Factor
 #
-# Positions are summed to the `(user_id, date)` level, keeping the collateral USD by asset group: ETH core (`eth_core_usd`: WETH and the ETH liquid staking tokens present in the data), `wbtc_usd`, `uni_usd`, `link_usd`, `stable_usd` and `other_usd` (any other reserve).
+# Positions are summed to the `(user_id, date)` level, keeping the collateral USD by asset group: ETH core (`eth_core_usd`: WETH and the ETH liquid staking tokens present in the data), `wbtc_usd`, `uni_usd`, `link_usd`, `stable_usd`, `aave_usd` (`AAVE_SET`), `gov_usd` (`GOV_SET`) and `other_usd` (any other reserve). `aave_usd` and `gov_usd` used to be part of `other_usd`: A and B treat `aave_usd + gov_usd + other_usd` exactly as they treated `other_usd`, so their flags do not change.
 #
 # **Debt rule:** 100% of `total_debt_usd` must be in USD stablecoins (`STABLE_SYMBOLS`: USDC, USDT, DAI, FRAX, LUSD, GHO, PYUSD, crvUSD, USDe).
 #
@@ -701,6 +719,8 @@ positions_by_scenario.clear()  # the row-level positions are not needed after th
 # **Profile B (UNI+LINK high-risk dominance):** at least 85% of `total_collateral_usd` in `UNI` + `LINK`. The residual (at most 15%) may only be stablecoins, WETH, ETH liquid staking tokens or WBTC.
 #
 # Only reserves enabled as collateral count. For the remainder rule and for `stable_usd`, **stable collateral** includes the yield-bearing wrappers of USD stablecoins present in the data (`STABLE_WRAPPERS`: sDAI, sUSDe), valued at their own oracle price. A wrapper is collateral only: it is not in the debt list, so a wallet that borrowed it would fail the debt rule (Aave does not list them as borrowable). The minimum debt of the panel is applied in Section 5.
+#
+# **Auxiliary credibility classes (column `credibility_class`).** Next to the profile flags, which are untouched, every user-day gets one label out of `A`, `B`, `WBTC`, `AAVE`, `GOV` or empty, with the rules of the panel: debt 100% in USD stablecoins (and positive collateral, all positions priced); at least 85% of the collateral in the class; the rest of the collateral only in the allowed groups. `A` and `B` are the profile flags themselves; `WBTC` (`wbtc_usd`) may carry only stablecoins and ETH core besides WBTC; `AAVE` (`aave_usd`) and `GOV` (`gov_usd`) may carry stablecoins, ETH core and WBTC. With an 85% threshold at most one label applies to a user-day. The minimum debt is applied in Section 5 for A and B and in Section 6.1 for the auxiliary classes.
 #
 # **Health Factor.** For every user-day with debt:
 #
@@ -712,7 +732,7 @@ positions_by_scenario.clear()  # the row-level positions are not needed after th
 
 # %%
 def classify_dominance(users: pd.DataFrame) -> pd.DataFrame:
-    """Add shares, profile flags, Health Factor and weighted LT / LB to the (user, day) table."""
+    """Add shares, profile flags, credibility class, Health Factor and weighted LT / LB to the (user, day) table."""
     out = users.copy()
     total = out["total_collateral_usd"]
     has_collateral = total > 0
@@ -720,13 +740,26 @@ def classify_dominance(users: pd.DataFrame) -> pd.DataFrame:
 
     out["eth_share"] = (out["eth_core_usd"] / collateral).fillna(0.0)
     out["high_risk_share"] = ((out["uni_usd"] + out["link_usd"]) / collateral).fillna(0.0)
-    a_disallowed = (out["other_usd"] + out["uni_usd"] + out["link_usd"]) > 0
-    b_disallowed = out["other_usd"] > 0
+    for group in ("wbtc", "aave", "gov"):
+        out[f"{group}_share"] = (out[f"{group}_usd"] / collateral).fillna(0.0)
+    # "uncovered" = every reserve outside the named groups, as `other_usd` was before AAVE and GOV were split out of it.
+    uncovered_usd = out["aave_usd"] + out["gov_usd"] + out["other_usd"]
+    a_disallowed = (uncovered_usd + out["uni_usd"] + out["link_usd"]) > 0
+    b_disallowed = uncovered_usd > 0
 
     debt_ok = (out["total_debt_usd"] > 0) & (out["stable_debt_usd"] >= out["total_debt_usd"] * (1.0 - STABLE_DEBT_TOLERANCE))
     base = debt_ok & has_collateral & ~out["has_unpriced"]
     out["is_profile_a"] = base & ~a_disallowed & (out["eth_share"] >= DOMINANCE_THRESHOLD)
     out["is_profile_b"] = base & ~b_disallowed & (out["high_risk_share"] >= DOMINANCE_THRESHOLD)
+
+    # Auxiliary credibility classes: same base rule, 85% of the collateral in the class, the rest only in the allowed groups.
+    named_outside = out["uni_usd"] + out["link_usd"] + out["other_usd"]  # never allowed next to an auxiliary class
+    is_wbtc = base & ~((uncovered_usd + out["uni_usd"] + out["link_usd"]) > 0) & (out["wbtc_share"] >= DOMINANCE_THRESHOLD)
+    is_aave = base & ~((out["gov_usd"] + named_outside) > 0) & (out["aave_share"] >= DOMINANCE_THRESHOLD)
+    is_gov = base & ~((out["aave_usd"] + named_outside) > 0) & (out["gov_share"] >= DOMINANCE_THRESHOLD)
+    class_flags = np.column_stack([out["is_profile_a"], out["is_profile_b"], is_wbtc, is_aave, is_gov])
+    assert class_flags.sum(axis=1).max() <= 1, "A user-day falls in more than one credibility class."
+    out["credibility_class"] = np.select(class_flags.T, CREDIBILITY_CLASSES, default="")
 
     debt = out["total_debt_usd"]
     out["health_factor"] = np.where(debt > 0, out["thr_weighted_collateral_usd"] / debt.where(debt > 0), np.inf)
@@ -873,6 +906,71 @@ print(
     "Pure wallets by profile:",
     pure_panel.loc[pure_panel["day"] <= T_IDX].drop_duplicates("wid").groupby(["scenario", "profile"]).size().to_dict(),
 )
+
+# %% [markdown]
+# ### 6.1 Auxiliary credibility classes: panel
+#
+# The credibility part (pre-registered in `docs/decisions.md`, 2026-10-31) needs three more classes of the same kind as A and B: `WBTC`, `AAVE` and `GOV` (`credibility_class`, Section 4). `auxiliary_class_panel` builds their panel **apart** from `hf_panel_df` and `pure_panel`, which are not touched:
+#
+# 1. **User-days.** Those of an auxiliary class with at least `MIN_DEBT_USD` of debt, on every loaded day $[t-60, t+30]$.
+# 2. **Wallets left out**, counted in this order: wallets that are A or B on **any** loaded day (the A and B panel of `hf_panel_full`), so that A and B stay as they are and the classes are disjoint; and wallets that fall in **more than one auxiliary class** on any loaded day. The table reports, per scenario and class, the candidate wallets and how many are left out for each reason.
+# 3. **Label.** `profile` carries the class, so that `run_chain` (Section 8) and the transition tables treat each class like a profile. Days on which a kept wallet is in no class are not in the panel: such a wallet leaves the filter and is censored or re-enters, exactly as an A or B wallet does.
+#
+# `aux_panel_full` holds every loaded day and `aux_panel_df` the production days $[t-30, t+30]$, like `hf_panel_full` and `hf_panel_df`.
+
+# %%
+def auxiliary_class_panel(users: pd.DataFrame, min_debt_usd: float = MIN_DEBT_USD) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """User-days of the auxiliary classes of wallets that are never A or B and in a single auxiliary class.
+
+    Works over every day of ``users`` (the loaded window). Returns the panel (``PANEL_COLUMNS`` plus
+    ``credibility_class``; ``profile`` is the class) and the table of candidate and excluded wallets.
+    """
+    qualifying = users["total_debt_usd"] >= min_debt_usd
+    label = users["credibility_class"]
+    ab_wallets = pd.Index(users.loc[qualifying & label.isin(PROFILE_KEYS), "wid"].unique())
+    aux = users.loc[qualifying & label.isin(AUX_CLASSES)]
+
+    classes_per_wallet = aux.groupby("wid")["credibility_class"].nunique()
+    pairs = aux[["scenario", "wid", "credibility_class"]].drop_duplicates()
+    ever_ab = pairs["wid"].isin(ab_wallets).to_numpy()
+    several = (pairs["wid"].map(classes_per_wallet) > 1).to_numpy()
+    pairs["status"] = np.select([ever_ab, several], ["excluded_ever_A_or_B", "excluded_several_classes"], default="kept")
+    report = (
+        pairs.groupby(["scenario", "credibility_class", "status"])
+        .size()
+        .unstack("status", fill_value=0)
+        .reindex(columns=["excluded_ever_A_or_B", "excluded_several_classes", "kept"], fill_value=0)
+    )
+    report.insert(0, "candidate_wallets", report.sum(axis=1))
+    report = report.reindex(
+        pd.MultiIndex.from_product([SCENARIO_PRINT_ORDER, AUX_CLASSES], names=["scenario", "credibility_class"]), fill_value=0
+    )
+
+    kept_wallets = pairs.loc[pairs["status"] == "kept", "wid"].unique()
+    panel = aux.loc[aux["wid"].isin(kept_wallets)].copy()
+    panel["profile"] = panel["credibility_class"]
+    return panel[PANEL_COLUMNS + ["credibility_class"]].reset_index(drop=True), report
+
+
+assert set(hf_panel_full["wid"]) == set(user_day.loc[user_day["credibility_class"].isin(PROFILE_KEYS) & (user_day["total_debt_usd"] >= MIN_DEBT_USD), "wid"]), (
+    "The A and B wallets of the class labels differ from the A and B panel."
+)
+aux_panel_full, aux_exclusions = auxiliary_class_panel(user_day)  # every loaded day (history included)
+aux_panel_df = production_window(aux_panel_full)  # the production days [t - 30, t + 30]
+
+assert not set(aux_panel_full["wid"]) & set(hf_panel_full["wid"]), "An auxiliary-class wallet is also A or B."
+assert aux_panel_full.groupby("wid")["credibility_class"].nunique().max() == 1, "An auxiliary-class wallet is in several classes."
+assert np.isfinite(aux_panel_df["health_factor"]).all() and (aux_panel_df["total_collateral_usd"] > 0).all()
+assert (aux_panel_df["total_debt_usd"] >= MIN_DEBT_USD).all() and aux_panel_df["key"].is_unique
+
+print("Auxiliary-class wallets (any loaded day): candidates and exclusions by scenario and class")
+display(aux_exclusions)
+for scenario_key, scenario_label in SCENARIO_KEYS:
+    block = aux_panel_df.loc[aux_panel_df["scenario"] == scenario_key]
+    print(
+        f"[{scenario_key}] auxiliary panel (production days): user-days {len(block):,}  wallets {block['wid'].nunique():,}  "
+        f"by class: {block.drop_duplicates('wid')['credibility_class'].value_counts().reindex(AUX_CLASSES, fill_value=0).to_dict()}"
+    )
 
 # %% [markdown]
 # # Part C. States and trajectories
@@ -1526,6 +1624,92 @@ print(
 )
 
 # %% [markdown]
+# ### 9.2 Auxiliary credibility classes: chains and class sizes
+#
+# The auxiliary panel of Section 6.1 goes through the **same machinery** as the pure A and B panel: `run_chain` with the production window $[t-30, t]$ (Sections 7-8: the same `S7` and `S1` rules, the same spells, the same censoring, the same rule of transitions between consecutive observed days). A chain acts wallet by wallet, so the three classes run together in one call and `profile` tells them apart. The A and B chain of Section 8 (`chain`, `markov_transitions_df`) is not recomputed.
+#
+# **Class sizes (pre-registered minimum).** For every class and scenario the table reports the wallets observed on $t$ (`wallets_on_t`), the wallets observed in $[t-30, t]$, the calibration transitions and the arrivals in `S7`. The pre-registered minimum is `MIN_CLASS_WALLETS_ON_T` = 50 wallets on $t$ per class and scenario: it is **asserted on full runs only**; the development sample has about 30 wallets per auxiliary class, so a sample run prints a warning instead.
+#
+# **AAVE into GOV.** The pre-registered rule says that AAVE is merged into GOV if it does not reach the minimum. `AAVE_GOV_MERGE_MODE = "auto"` applies it on a full run when AAVE is under the minimum in either scenario (one class structure for both scenarios); on a sample run `"auto"` keeps the five classes so that they can be exercised, and `"always"` / `"never"` override it. The merge only relabels the AAVE transitions as `GOV` (the chains do not depend on the label), and `ACTIVE_CLASSES` lists the classes left. The size table is always shown before the merge.
+
+# %%
+aux_chain = run_chain(aux_panel_df)  # production window [t - 30, t], as the A and B chain
+aux_wallet_summary = aux_chain["summary"]
+aux_transitions_df = aux_chain["transitions"]
+assert set(aux_transitions_df["profile"]) <= set(AUX_CLASSES)
+assert not aux_transitions_df["state"].isin(ABSORBING_STATES).any(), "Transition out of an absorbing state."
+assert ((aux_transitions_df["next_date"] - aux_transitions_df["date"]).dt.days == 1).all(), "Transition with delta > 1 day."
+aux_first_landing = aux_wallet_summary["landing"].reindex(aux_transitions_df["sid"]).to_numpy()
+assert (np.isnan(aux_first_landing) | (aux_transitions_df["day"].to_numpy() < aux_first_landing)).all(), "Transition after the first absorption."
+
+
+def class_size_table() -> pd.DataFrame:
+    """Wallets on t, wallets in the window, transitions and S7 arrivals of every class and scenario (A and B included)."""
+    rows = []
+    for scenario_key, scenario_label in SCENARIO_KEYS:
+        for credibility_class in CREDIBILITY_CLASSES:
+            if credibility_class in PROFILE_KEYS:
+                panel, transitions = pure_panel, markov_transitions_df
+            else:
+                panel, transitions = aux_panel_df, aux_transitions_df
+            in_class = panel["scenario"].eq(scenario_key) & panel["profile"].eq(credibility_class)
+            own = transitions.loc[transitions["scenario"].eq(scenario_key) & transitions["profile"].eq(credibility_class)]
+            rows.append(
+                {
+                    "scenario": scenario_label,
+                    "credibility_class": credibility_class,
+                    "wallets_on_t": int(panel.loc[in_class & (panel["day"] == T_IDX), "wid"].nunique()),
+                    "wallets_in_window": int(panel.loc[in_class & (panel["day"] <= T_IDX), "wid"].nunique()),
+                    "transitions": len(own),
+                    "s7_arrivals": int((own["next_state"] == "S7").sum()),
+                }
+            )
+    return pd.DataFrame(rows).set_index(["scenario", "credibility_class"])
+
+
+class_sizes = class_size_table()
+print("Class sizes in the calibration window [t-30, t] (before any merge):")
+display(class_sizes)
+
+# A and B: the table agrees with the spells of Section 9.
+for scenario_key, scenario_label in SCENARIO_KEYS:
+    for profile in PROFILE_KEYS:
+        assert class_sizes.loc[(scenario_label, profile), "wallets_in_window"] == exit_table.loc[(scenario_key, profile), "wallets"]
+        assert class_sizes.loc[(scenario_label, profile), "transitions"] == int(
+            (markov_transitions_df["scenario"].eq(scenario_key) & markov_transitions_df["profile"].eq(profile)).sum()
+        )
+
+# Pre-registered minimum and AAVE -> GOV rule.
+wallets_on_t = class_sizes["wallets_on_t"].unstack("scenario").reindex(index=CREDIBILITY_CLASSES, columns=list(SCENARIO_LABEL.values()))
+aave_below_minimum = bool((wallets_on_t.loc["AAVE"] < MIN_CLASS_WALLETS_ON_T).any())
+AAVE_MERGED_INTO_GOV = {"always": True, "never": False, "auto": aave_below_minimum and not IS_SAMPLE_RUN}[AAVE_GOV_MERGE_MODE]
+ACTIVE_CLASSES = [name for name in CREDIBILITY_CLASSES if not (AAVE_MERGED_INTO_GOV and name == "AAVE")]
+CLASS_RELABEL = {"AAVE": "GOV"} if AAVE_MERGED_INTO_GOV else {}
+aux_class_transitions_df = aux_transitions_df.assign(profile=aux_transitions_df["profile"].replace(CLASS_RELABEL))
+
+effective_on_t = wallets_on_t.copy()
+if AAVE_MERGED_INTO_GOV:
+    effective_on_t.loc["GOV"] = effective_on_t.loc["GOV"] + effective_on_t.loc["AAVE"]  # disjoint wallets
+    effective_on_t = effective_on_t.drop(index="AAVE")
+too_small = {
+    (credibility_class, scenario_label): int(effective_on_t.loc[credibility_class, scenario_label])
+    for credibility_class in effective_on_t.index
+    for scenario_label in effective_on_t.columns
+    if effective_on_t.loc[credibility_class, scenario_label] < MIN_CLASS_WALLETS_ON_T
+}
+print(
+    f"Minimum {MIN_CLASS_WALLETS_ON_T} wallets on t per class and scenario; AAVE below it in some scenario: {aave_below_minimum}; "
+    f"AAVE merged into GOV: {AAVE_MERGED_INTO_GOV} (mode '{AAVE_GOV_MERGE_MODE}'); active classes: {ACTIVE_CLASSES}"
+)
+if too_small:
+    for (credibility_class, scenario_label), size in too_small.items():
+        print(f"  WARNING: {credibility_class} has {size} wallets on t in {scenario_label} (< {MIN_CLASS_WALLETS_ON_T}).")
+    if IS_SAMPLE_RUN:
+        print("  Sample run: the minimum is not asserted (the sample has about 30 wallets per auxiliary class).")
+if not IS_SAMPLE_RUN:
+    assert not too_small, f"Pre-registered minimum of {MIN_CLASS_WALLETS_ON_T} wallets on t not met: {too_small}"
+
+# %% [markdown]
 # # Part D. Estimation
 #
 # From the calibration transitions `markov_transitions_df` (always split by market regime, `baseline_mar2024` and `stress_aug2024`, and collateral profile, A and B): the count matrices $\mathbf{N}$ and the row-stochastic daily matrices $\mathbf{P}$ (Section 10), and the 30-day projection $\mathbf{P}^{30}$, the PD $[\mathbf{P}^{30}]_{i,S7}$ and its wallet-level bootstrap intervals (Section 11).
@@ -1757,7 +1941,8 @@ def wallet_bootstrap_s7_ci(
     n_bootstrap: int = N_BOOTSTRAP,
     seed: int = BOOTSTRAP_SEED,
     horizon_days: int = HORIZON_DAYS,
-) -> pd.DataFrame:
+    return_replicates: bool = False,
+) -> pd.DataFrame | tuple[pd.DataFrame, np.ndarray]:
     """Wallet-level (cluster) bootstrap of the transition probabilities into S7.
 
     user_ids are resampled with replacement through multinomial weights, so
@@ -1765,13 +1950,18 @@ def wallet_bootstrap_s7_ci(
     Returns point estimates and percentile intervals for the one-step
     probability P[i, S7] and the horizon PD [P^horizon_days][i, S7]. An empty
     subset returns a table of NaN.
+
+    With ``return_replicates = True`` (opt-in; the table is the same) it returns ``(table, replicates)``,
+    where ``replicates`` has shape (n_bootstrap, N_STATES) and holds the horizon PD of every replicate and
+    origin state (NaN for an empty subset); Section 11.3 uses it to count the replicates with PD = 0.
     """
     if subset.empty:
         empty_columns = [
             "row_depth_N", "n_valid_draws", "pd_daily_point", "pd_daily_ci_low", "pd_daily_ci_high",
             "pd_daily_boot_se", f"pd_{horizon_days}d_point", f"pd_{horizon_days}d_ci_low", f"pd_{horizon_days}d_ci_high",
         ]  # fmt: skip
-        return pd.DataFrame(np.nan, index=pd.Index(STATE_ORDER, name="current_state"), columns=empty_columns)
+        empty_table = pd.DataFrame(np.nan, index=pd.Index(STATE_ORDER, name="current_state"), columns=empty_columns)
+        return (empty_table, np.full((n_bootstrap, N_STATES), np.nan)) if return_replicates else empty_table
 
     wallet_counts = wallet_count_matrix(subset)
     n_wallets = wallet_counts.shape[0]
@@ -1795,7 +1985,7 @@ def wallet_bootstrap_s7_ci(
         daily_se = np.nanstd(boot_pd_daily, axis=0, ddof=1)
     horizon_low, horizon_high = np.percentile(boot_pd_horizon, [low_q, high_q], axis=0)
 
-    return pd.DataFrame(
+    table = pd.DataFrame(
         {
             "row_depth_N": point_counts.sum(axis=1).astype(int),
             "n_valid_draws": np.isfinite(boot_pd_daily).sum(axis=0),
@@ -1809,6 +1999,7 @@ def wallet_bootstrap_s7_ci(
         },
         index=pd.Index(STATE_ORDER, name="current_state"),
     )
+    return (table, boot_pd_horizon) if return_replicates else table
 
 
 bootstrap_s7_ci: dict[tuple[str, str], pd.DataFrame] = {}
@@ -1832,6 +2023,213 @@ for scenario_key, scenario_label in SCENARIO_KEYS:
             f"CI={CI_PERCENTILES[0]}%-{CI_PERCENTILES[1]}%)"
         )
         display(ci_table.round(6))
+
+# %% [markdown]
+# #### Per-class transitions and per-wallet counts (input of the credibility part)
+#
+# The credibility part works on all the classes together. The next cell exposes, for every scenario and every class of `ACTIVE_CLASSES` (the five of `CREDIBILITY_CLASSES`, or four when AAVE is merged into GOV, Section 9.2):
+#
+# - `CLASS_TRANSITIONS[(scenario_label, class)]`: the calibration transitions of the class, with the same columns as `subset_transitions`. For A and B they are exactly the tables of Sections 10-11 (`subset_transitions(markov_transitions_df, ...)`); for the auxiliary classes they come from the chains of Section 9.2.
+# - `CLASS_WALLET_COUNTS[(scenario_label, class)]`: `wallet_count_matrix` of those transitions, shape (wallets, 49) with the cells in row-major (origin, target) order, wallets in order of first appearance, as the bootstrap of this section uses them.
+#
+# The keys follow `empirical_N` and `bootstrap_s7_ci` (the scenario label of Section 1). The cell checks that the summed per-wallet counts are the count matrix $\mathbf{N}$ of Section 10 for A and B and the one `build_empirical_transition_matrices` gives for the other classes.
+
+# %%
+CLASS_TRANSITIONS: dict[tuple[str, str], pd.DataFrame] = {}
+CLASS_WALLET_COUNTS: dict[tuple[str, str], np.ndarray] = {}
+for scenario_key, scenario_label in SCENARIO_KEYS:
+    for credibility_class in ACTIVE_CLASSES:
+        source = markov_transitions_df if credibility_class in PROFILE_KEYS else aux_class_transitions_df
+        subset = subset_transitions(source, scenario_key, credibility_class)
+        wallet_counts = wallet_count_matrix(subset) if not subset.empty else np.zeros((0, N_STATES * N_STATES))
+        CLASS_TRANSITIONS[(scenario_label, credibility_class)] = subset
+        CLASS_WALLET_COUNTS[(scenario_label, credibility_class)] = wallet_counts
+
+        summed = wallet_counts.sum(axis=0).reshape(N_STATES, N_STATES)
+        expected = build_empirical_transition_matrices(subset)[0].to_numpy()
+        assert np.array_equal(summed, expected), f"{scenario_label} | {credibility_class}: wallet counts differ from N."
+        if credibility_class in PROFILE_KEYS:
+            assert np.array_equal(summed, empirical_N[(scenario_label, credibility_class)].to_numpy())
+
+print(f"Per-class objects: {len(CLASS_TRANSITIONS)} (scenario, class) pairs for the classes {ACTIVE_CLASSES}")
+print("Transitions and wallets with a transition by (scenario, class):")
+display(
+    pd.DataFrame(
+        {
+            "transitions": {key: len(table) for key, table in CLASS_TRANSITIONS.items()},
+            "wallets_with_transition": {key: counts.shape[0] for key, counts in CLASS_WALLET_COUNTS.items()},
+        }
+    ).rename_axis(["scenario", "credibility_class"])
+)
+
+# %% [markdown]
+# ### 11.3 Data sufficiency by origin state
+#
+# Before any smoothing, how much information does each origin state carry? For every segment (the four A and B segments; the auxiliary classes only as context) and every origin state S2-S6 the section reports:
+#
+# - **Events.** Transitions $n$, distinct wallets, transitions into S6 and into S7, the daily frequencies $\hat p(i \to S7)$ and $\hat p(i \to \text{worse})$ (any state after $i$ in the S2-S7 order; a repayment is not worse), and, for a cell with no event, the **rule-of-three** 95% upper bound $3/n$.
+# - **Interval of the PD.** $\text{PD}_{30}$ with its 95% wallet-bootstrap interval of Section 11.2, the interval width and the share of bootstrap replicates with $\text{PD}_{30} = 0$ (`wallet_bootstrap_s7_ci(..., return_replicates=True)` returns the replicates; its table is the one of 11.2, asserted). A replicate in which the origin state is never visited has an identity row, hence $\text{PD}_{30} = 0$, as in 11.2.
+# - **Concentration.** The share of the worsening transitions and of the S7 transitions of the row that come from the five wallets with the most of them: a high share means the row depends on a handful of wallets.
+# - **Required sample size.** The $n$ that gives a 95% interval of $\pm 50\%$ (relative) for $p = p(i \to S7)$: $n^{*} = (1.96 / 0.5)^2 \, (1 - p) / p$, using $p = 3/n$ when the cell has no S7 event, and its ratio to the $n$ available. It assumes independent transitions, so it is a lower bound: the transitions of a wallet are serially dependent and the wallet bootstrap interval is wider.
+
+# %%
+def top_wallet_share(by_wallet: np.ndarray, top: int = SUFFICIENCY_TOP_WALLETS) -> float:
+    """Share of the total that comes from the ``top`` wallets with the largest value (NaN if the total is 0)."""
+    total = by_wallet.sum()
+    return float(np.sort(by_wallet)[::-1][:top].sum() / total) if total > 0 else np.nan
+
+
+def origin_state_sufficiency(wallet_counts: np.ndarray, ci_table: pd.DataFrame, boot_pd_horizon: np.ndarray) -> pd.DataFrame:
+    """Data sufficiency of every transient origin state of one segment (events, interval, concentration, required n).
+
+    ``wallet_counts`` is the per-wallet count matrix (wallets, 49), ``ci_table`` the table of ``wallet_bootstrap_s7_ci``
+    and ``boot_pd_horizon`` its replicates of the horizon PD (replicates, 7).
+    """
+    counts = wallet_counts.reshape(-1, N_STATES, N_STATES)  # (wallet, origin, target)
+    top = SUFFICIENCY_TOP_WALLETS
+    rows = {}
+    for origin in TRANSIENT_STATES:
+        i = STATE_INDEX[origin]
+        from_origin = counts[:, i, :]
+        n = float(from_origin.sum())
+        worse_by_wallet = from_origin[:, i + 1 :].sum(axis=1)  # the states after the origin (S1 is column 0)
+        s7_by_wallet = from_origin[:, S7_STATE_IDX]
+        n_worse, n_s7 = float(worse_by_wallet.sum()), float(s7_by_wallet.sum())
+        has_rows = n > 0
+        p_s7 = n_s7 / n if has_rows else np.nan
+        p_worse = n_worse / n if has_rows else np.nan
+        p_basis = "none" if not has_rows else ("observed" if n_s7 > 0 else "rule of three")
+        p_used = p_s7 if n_s7 > 0 else (RULE_OF_THREE / n if has_rows else np.nan)
+        n_required = (Z_95 / SUFFICIENCY_REL_HALFWIDTH) ** 2 * (1.0 - p_used) / p_used if has_rows and p_used < 1.0 else np.nan
+        low, high = ci_table.loc[origin, f"pd_{HORIZON_DAYS}d_ci_low"], ci_table.loc[origin, f"pd_{HORIZON_DAYS}d_ci_high"]
+        rows[origin] = {
+            "n": int(n),
+            "wallets": int((from_origin.sum(axis=1) > 0).sum()),
+            "to_s6": int(from_origin[:, STATE_INDEX["S6"]].sum()),
+            "to_s7": int(n_s7),
+            "to_worse": int(n_worse),
+            "p_s7": p_s7,
+            "p_worse": p_worse,
+            "s7_upper_rule3": RULE_OF_THREE / n if has_rows and n_s7 == 0 else np.nan,
+            "worse_upper_rule3": RULE_OF_THREE / n if has_rows and n_worse == 0 else np.nan,
+            "pd30": ci_table.loc[origin, f"pd_{HORIZON_DAYS}d_point"] if has_rows else np.nan,  # a row without transitions is not estimated
+            "pd30_ci_low": low if has_rows else np.nan,
+            "pd30_ci_high": high if has_rows else np.nan,
+            "pd30_ci_width": high - low if has_rows else np.nan,
+            "share_pd30_zero": float((boot_pd_horizon[:, i] == 0.0).mean()) if has_rows else np.nan,
+            f"top{top}_share_worse": top_wallet_share(worse_by_wallet),
+            f"top{top}_share_s7": top_wallet_share(s7_by_wallet),
+            "p_basis": p_basis,
+            "n_required": float(np.ceil(n_required)) if np.isfinite(n_required) else np.nan,
+            "n_over_required": n / n_required if np.isfinite(n_required) and n_required > 0 else np.nan,
+        }
+    return pd.DataFrame.from_dict(rows, orient="index").rename_axis("origin_state")
+
+
+sufficiency_parts = {}
+for scenario_key, scenario_label in SCENARIO_KEYS:
+    for credibility_class in ACTIVE_CLASSES:
+        key = (scenario_label, credibility_class)
+        ci_table, boot_pd_horizon = wallet_bootstrap_s7_ci(CLASS_TRANSITIONS[key], return_replicates=True)
+        if credibility_class in PROFILE_KEYS:
+            pd.testing.assert_frame_equal(ci_table, bootstrap_s7_ci[key])  # the opt-in return leaves the table of 11.2 unchanged
+        sufficiency_parts[key] = origin_state_sufficiency(CLASS_WALLET_COUNTS[key], ci_table, boot_pd_horizon)
+data_sufficiency = pd.concat(sufficiency_parts, names=["scenario", "credibility_class"])
+
+TOP = SUFFICIENCY_TOP_WALLETS
+SUFFICIENCY_VIEWS = {
+    "events and rule of three": ["n", "wallets", "to_s6", "to_s7", "to_worse", "p_s7", "p_worse", "s7_upper_rule3", "worse_upper_rule3"],
+    "PD30 and its wallet-bootstrap interval": ["pd30", "pd30_ci_low", "pd30_ci_high", "pd30_ci_width", "share_pd30_zero"],
+    "concentration and required sample size": [f"top{TOP}_share_worse", f"top{TOP}_share_s7", "p_basis", "n_required", "n_over_required"],
+}
+
+
+def show_sufficiency(classes: list[str], title: str) -> None:
+    """Display the three views of the sufficiency table for the given classes."""
+    block = data_sufficiency.loc[data_sufficiency.index.get_level_values("credibility_class").isin(classes)]
+    print(f"\n=== {title} ===")
+    for view_title, columns in SUFFICIENCY_VIEWS.items():
+        print(f"-- {view_title}")
+        display(block[columns].round(6))
+
+
+show_sufficiency(PROFILE_KEYS, "Data sufficiency by origin state: the four A and B segments")
+show_sufficiency([name for name in ACTIVE_CLASSES if name not in PROFILE_KEYS], "Context: auxiliary credibility classes")
+
+# Sanity checks: counts add up to the transition tables, probabilities are probabilities.
+for (scenario_label, credibility_class), block in sufficiency_parts.items():
+    assert block["n"].sum() == len(CLASS_TRANSITIONS[(scenario_label, credibility_class)])
+    assert (block["to_s7"] <= block["to_worse"]).all() and (block["to_worse"] <= block["n"]).all()
+    assert block["p_s7"].dropna().between(0, 1).all() and block["share_pd30_zero"].dropna().between(0, 1).all()
+    assert (block["wallets"] <= CLASS_WALLET_COUNTS[(scenario_label, credibility_class)].shape[0]).all()
+
+# --- one compact figure: transitions available versus required, by segment -------------------------------
+SERIES_BLUE, SERIES_ORANGE = "#2a78d6", "#eb6834"  # categorical slots 1 and 2 of the reference palette
+positions = np.arange(len(TRANSIENT_STATES))
+bar_width = 0.38
+fig, axes = plt.subplots(len(SCENARIO_KEYS), len(PROFILE_KEYS), figsize=(12, 7.5), sharey=True)
+for row_idx, (scenario_key, scenario_label) in enumerate(SCENARIO_KEYS):
+    for col_idx, profile in enumerate(PROFILE_KEYS):
+        ax = axes[row_idx, col_idx]
+        block = data_sufficiency.loc[(scenario_label, profile)].reindex(TRANSIENT_STATES)
+        for position, available in zip(positions, block["n"]):
+            if available > 0:
+                ax.bar(position - bar_width / 2, available, bar_width, color=SERIES_BLUE)
+        for position, required, basis in zip(positions, block["n_required"], block["p_basis"]):
+            if np.isfinite(required):
+                zero_event = basis == "rule of three"
+                ax.bar(
+                    position + bar_width / 2, required, bar_width, color=SERIES_ORANGE,
+                    hatch="////" if zero_event else None, edgecolor="white" if zero_event else SERIES_ORANGE, linewidth=0.5,
+                )  # fmt: skip
+        ratios = [f"{ratio:.2f}x" if np.isfinite(ratio) else "n/a" for ratio in block["n_over_required"]]
+        ax.set_xticks(positions)
+        ax.set_xticklabels([f"{state}\n{ratio}" for state, ratio in zip(TRANSIENT_STATES, ratios)])
+        ax.set_yscale("log")
+        ax.set_ylim(bottom=0.7)
+        ax.grid(axis="x", visible=False)
+        ax.set_title(f"{scenario_label}  |  {PROFILE_TITLES[profile]}", fontsize=11)
+        if col_idx == 0:
+            ax.set_ylabel("transitions (log scale)")
+        if row_idx == len(SCENARIO_KEYS) - 1:
+            ax.set_xlabel("origin state  /  second line: n available / n required")
+legend_handles = [
+    plt.Rectangle((0, 0), 1, 1, color=SERIES_BLUE),
+    plt.Rectangle((0, 0), 1, 1, color=SERIES_ORANGE),
+    plt.Rectangle((0, 0), 1, 1, facecolor=SERIES_ORANGE, edgecolor="white", hatch="////"),
+]
+fig.legend(
+    legend_handles,
+    ["n available (transitions)", r"n required, $\pm 50\%$ interval of p(i$\to$S7)", "n required with p = 3/n (no S7 event)"],
+    loc="lower center", ncol=3, fontsize=9, frameon=True,
+)  # fmt: skip
+fig.suptitle(r"Data sufficiency by origin state: transitions available versus required for a $\pm 50\%$ interval", fontsize=13)
+plt.tight_layout(rect=(0, 0.05, 1, 0.97))
+plt.show()
+
+# --- short printed reading of the table -----------------------------------------------------------------
+print("\nReading of the table (A and B segments):")
+for scenario_key, scenario_label in SCENARIO_KEYS:
+    for profile in PROFILE_KEYS:
+        block = data_sufficiency.loc[(scenario_label, profile)]
+        observed = block.loc[block["n"] > 0]
+        zero_rows = list(observed.index[observed["to_s7"] == 0])
+        short_rows = list(observed.index[observed["n_over_required"] < 1.0])
+        concentrated = list(observed.index[observed[f"top{TOP}_share_s7"] >= 0.5])
+        print(
+            f"  {scenario_label} | {profile}: S7 transitions {int(observed['to_s7'].sum())} in {int(observed['n'].sum()):,}; "
+            f"rows with no S7 event {zero_rows or 'none'}; rows with n below n required {short_rows or 'none'}; "
+            f"top-{TOP} wallets hold >= 50% of the S7 transitions in {concentrated or 'none'}; "
+            f"widest PD30 interval {observed['pd30_ci_width'].max():.3f}"
+        )
+
+# %% [markdown]
+# **Reading of 11.3.** The table asks of every row S2-S6 whether the data can say what the PD of that row is, before any model is imposed.
+#
+# - **Zero-event rows.** A row with no S7 transition has $\hat p(i \to S7) = 0$, but the rule of three says the data cannot rule out a daily probability as large as $3/n$, so the direct one-step PD it implies is an artefact of the sample, not an estimate. The $\text{PD}_{30}$ of such a row can still be positive through the other states (for example S5 to S6 to S7), and the share of bootstrap replicates with $\text{PD}_{30} = 0$ tells how much of it is anchored in the data: a share close to 1 means that the point estimate and the interval are the zero of the sample. In the full run baseline B has no S7 arrival in the calibration window, so every one-step S7 cell of that segment is of this kind; the sample run of this notebook is stratified and says nothing about the real frequencies.
+# - **Rows with events.** Even with events, $n^{*}$ shows how far a row is from a $\pm 50\%$ interval: the rarer the S7 transition, the larger $n^{*}$ (it grows like $1/p$), and a row can have thousands of transitions and still be far from $n^{*}$. A ratio $n / n^{*}$ below 1 marks the rows that the credibility part is expected to shrink towards the collective; a ratio above 1 marks rows whose own data are already enough for that precision (without the clustering of wallets, which makes $n^{*}$ a lower bound).
+# - **Concentration.** A high top-5 share of the worsening or S7 transitions means that the row depends on a few wallets: its bootstrap interval is then driven by whether those wallets are resampled, and the daily transitions of the same wallet are not independent evidence. A small number of distinct wallets behind a row has the same effect.
+# - **Use.** The context rows by class show where the auxiliary classes bring data that A and B lack and where they do not, which is the question the Bühlmann-Straub weights of the credibility part answer.
 
 # %% [markdown]
 # # Part E. Robustness and calibration window
@@ -2886,7 +3284,8 @@ display(
 #
 # - **Panel and trajectories (Parts B-C).** The pure A and B wallets of each scenario, their daily states and the exit reason of every spell (`S1_repay`, `S7_hf`, `S7_liquidation_call`, `censored_filter_exit`, `censored_window_end`). Sections 9 and 9.1 report the sample sizes, the informative-censoring check and the `S7` outcomes that $\mathbf{N}$ does not see.
 # - **Matrices (Section 10).** Four daily matrices $\mathbf{P}$ (baseline and stress, profiles A and B) with their count matrices $\mathbf{N}$. The `S1` and `S7` rows are the identity by definition; an origin state with fewer than `MIN_ROW_DEPTH` transitions is flagged as thin, and one without transitions has no estimate.
-# - **PD (Section 11).** $\text{PD}_i = [\mathbf{P}^{30}]_{i,S7}$ by origin state with the 95% wallet-bootstrap interval. Read the thin rows together with their interval.
+# - **PD (Section 11).** $\text{PD}_i = [\mathbf{P}^{30}]_{i,S7}$ by origin state with the 95% wallet-bootstrap interval. Read the thin rows together with their interval. Section 11.3 audits the data behind every row (events, rule of three, share of bootstrap replicates with PD = 0, concentration in the top wallets, transitions needed for a $\pm 50\%$ interval).
+# - **Auxiliary credibility classes (Sections 6.1, 9.2 and the end of 11.2).** The WBTC, AAVE and GOV classes (panel, chains, class sizes against the pre-registered minimum of 50 wallets on $t$, and the AAVE-into-GOV rule) and the objects `CLASS_TRANSITIONS` and `CLASS_WALLET_COUNTS` for the five classes. They do not enter the exports of Section 15, which are unchanged.
 # - **Calibration window (Section 12).** The sub-window comparison (days 1-15 versus 16-30, and rolling 10-day windows) shows whether the PD by state moves inside the 30-day window. The out-of-sample selection compares the window lengths of `WINDOW_GRID` by the one-day-ahead log score over the origins $t-30, \dots, t-1$ and applies the 1-SE rule to pick one $W^*$; Section 12.3 shows its impact on the PD. `CALIBRATION_DAYS` stays 30 until the author and the tutor decide, and the 30 extra days of history are used only for this selection.
 # - **Robustness (Part E).** Section 13 shows how the PD moves when the intermediate cut points are shifted by $\pm 0.05$ and Section 14 when the minimum debt rises to USD 1,000: they tell whether those choices matter for the thesis.
 # - **Exports (Section 15).** `markov_segment_params_not_for_prod.csv` and `markov_wallet_cohorts_not_for_prod.csv`, checked by an exact round trip. A sample run writes under `data/sample/02_interim/` and its figures are not estimates (the sample is stratified, not representative).
