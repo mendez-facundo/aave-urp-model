@@ -32,12 +32,16 @@
 # 5. Goodness of fit: **Q-Q plot** and **Anderson-Darling** $A^2$ test with a parametric-bootstrap p-value.
 # 6. Closed-form $VaR_{0.99}$ and $ES_{0.99}$, plus a **bootstrap 95% confidence interval** for $ES_{0.99}$.
 # 7. One consolidated parameter table per scenario ($u^*$, $\xi$, $\sigma$, $ES_{0.99}$).
-# 8. Extensions on the fitted tail: $ES_p$ at $p \in \{0.99, 0.995, 0.999\}$ (Section 16), the ES of the $h$-day loss by Monte Carlo (Section 17), and the **break-even price shocks** implied by the real Aave parameters (Sections 18-19).
-# 9. The **tail-averaged LGD** (Section 22): the LGD of a liquidated position averaged over the tail instead of evaluated at the mean tail shock, and the tail shock nodes that notebook 04 needs to compute it for whole portfolios.
+# 8. The **break-even price shocks** implied by the real Aave parameters (Section 16) and their comparison with the $ES_{0.99}$ price shock at the one-day horizon (Section 17).
+# 9. The **tail-averaged LGD** (Section 18): the LGD of a liquidated position averaged over the tail instead of evaluated at the mean tail shock ($p = 0.99$, $h = 1$).
+# 10. **Appendix: discarded alternatives** (Sections 19-22), kept as sensitivities and not as LGD candidates: $ES_p$ at $p \in \{0.995, 0.999\}$, the ES of the $h$-day loss by Monte Carlo ($h$ = 2, 3, 5), and the break-even comparison and the tail-averaged LGD at those levels and horizons.
+# 11. **Exports** (Section 23): the manual test dumps, among them the tail shock nodes that notebook 04 needs to compute the tail-averaged LGD for whole portfolios.
+#
+# The main flow (Sections 1-18) covers what the thesis keeps; the appendix (Sections 19-22) holds the discarded alternatives; every file write is in the last section.
 #
 # Unless stated otherwise, all risk measures are expressed in **daily log-loss units** (e.g. $0.10$ means a daily log-return of $-0.10$).
 #
-# This notebook is strictly for **exploratory analysis and stochastic validation**: it reads the raw price extracts and the Aave reserve parameters, and keeps every result in memory. The only files it writes are the manual test dumps of Sections 20-22 (`*_not_for_prod.csv`). Their folder is `../data/02_interim` unless the environment variable `EVT_INTERIM_DATA_DIR` says otherwise (set `EVT_INTERIM_DATA_DIR=../data/sample/02_interim` for a development run, so that it can never be mistaken for a full run).
+# This notebook is strictly for **exploratory analysis and stochastic validation**: it reads the raw price extracts and the Aave reserve parameters, and keeps every result in memory. The only files it writes are the manual test dumps of Section 23 (`*_not_for_prod.csv`). Their folder is `../data/02_interim` unless the environment variable `EVT_INTERIM_DATA_DIR` says otherwise (set `EVT_INTERIM_DATA_DIR=../data/sample/02_interim` for a development run, so that it can never be mistaken for a full run).
 
 # %% [markdown]
 # ## 1. Imports and configuration
@@ -1176,293 +1180,7 @@ display(comparison_df.style.format(precision=4).set_caption("Side-by-side tail p
 # - **Threshold-selection uncertainty** is not propagated into the ES interval.
 
 # %% [markdown]
-# ## 16. Expected Shortfall at higher confidence levels ($p$ = 0.99, 0.995, 0.999)
-#
-# Sections 11-12 report $ES_{0.99}$. With the fitted model unchanged ($u^*$, $\hat\xi$, $\hat\sigma$, $\zeta_u$), this section reports, for $p \in \{0.99, 0.995, 0.999\}$, the daily $VaR_p$, the daily $ES_p$ (log-loss units) and the arithmetic price shock $\mathbb{E}[1 - e^{-X} \mid X > VaR_p]$, reusing `gpd_value_at_risk`, `gpd_expected_shortfall` and `gpd_expected_price_drop` of Section 11.
-#
-# The 95% interval of $ES_p$ is the bootstrap of Section 12 (`bootstrap_expected_shortfall`, same $B$ = `N_BOOTSTRAP_ES`, same random stream `es_bootstrap`). The $B$ replicates $(\xi^*_b, \sigma^*_b)$ stored in `bootstrap_replicates` are re-evaluated with the closed-form $ES_p$ at each level; this is identical to calling `bootstrap_expected_shortfall` again with the same stream for each $p$ (the resamples and refits do not depend on $p$), without repeating the MLE refits. The replicates are therefore paired across levels, and the $p = 0.99$ rows must reproduce Sections 11-12 exactly; the cell below checks it. The interval refers to `es` (log-loss units), not to the price shock.
-#
-# **$p = 0.999$ is an out-of-sample extrapolation.** The return period of a $p$-level daily loss is $1/(1-p)$ days: 100 days for $p$ = 0.99, 200 for 0.995 and **1,000 for 0.999, which exceeds the 730 observations of each window** (the expected number of sample days beyond $VaR_{0.999}$ is 0.73). The figure rests entirely on the GPD shape $\hat\xi$ extrapolated beyond the data and cannot be checked against history. The bootstrap interval only captures the sampling error of $(\hat\xi, \hat\sigma)$ **given** that the GPD form holds, so it understates the model risk at this level. The column `out_of_sample` is `True` when the return period exceeds the number of observations, and the rows are shaded.
-
-# %%
-ES_LEVELS: tuple[float, ...] = (0.99, 0.995, 0.999)
-if CONFIDENCE_LEVEL not in ES_LEVELS:
-    raise ValueError(f"ES_LEVELS {ES_LEVELS} must include CONFIDENCE_LEVEL = {CONFIDENCE_LEVEL}")
-
-
-def return_period_days(p: float, horizon_days: int = 1) -> float:
-    """Mean number of days between two exceedances of VaR_p of the h-day loss, h / (1 - p)."""
-    return horizon_days / (1.0 - p)
-
-
-def is_out_of_sample(p: float, n_obs: int, horizon_days: int = 1) -> bool:
-    """Flag a risk level whose return period exceeds the number of daily observations of the window."""
-    return return_period_days(p, horizon_days) > n_obs
-
-
-def bootstrap_es_at_level(model: TailModel, replicates: pd.DataFrame, p: float) -> pd.Series:
-    """ES_p of every bootstrap replicate of Section 12; failed fits and replicates with xi* >= 1 stay NaN."""
-    es_at_level = pd.Series(np.nan, index=replicates.index, name="es")
-    for b in replicates.index[replicates["es"].notna()]:
-        es_at_level[b] = gpd_expected_shortfall(
-            model.selection.threshold, replicates.at[b, "xi"], replicates.at[b, "sigma"], model.zeta_u, p
-        )
-    return es_at_level
-
-
-ci_alpha = 1.0 - CI_LEVEL
-multilevel_rows: list[dict[str, object]] = []
-for scenario_key in SCENARIOS:
-    for asset in ASSETS:
-        model = tail_models[scenario_key][asset]
-        for level in ES_LEVELS:
-            params = (model.selection.threshold, model.fit.xi, model.fit.sigma, model.zeta_u, level)
-            valid_es = bootstrap_es_at_level(model, bootstrap_replicates[scenario_key][asset], level).dropna()
-            if valid_es.size < 0.95 * N_BOOTSTRAP_ES:
-                logger.warning(
-                    "[%s] %s p=%s: only %d/%d valid ES bootstrap replicates",
-                    scenario_key, asset, level, valid_es.size, N_BOOTSTRAP_ES,
-                )
-            multilevel_rows.append(
-                {
-                    "scenario": scenario_key,
-                    "asset": asset,
-                    "confidence_level": level,
-                    "var": gpd_value_at_risk(*params),
-                    "es": gpd_expected_shortfall(*params),
-                    "es_ci_low": valid_es.quantile(ci_alpha / 2),
-                    "es_ci_high": valid_es.quantile(1.0 - ci_alpha / 2),
-                    "es_price_drop": gpd_expected_price_drop(*params),
-                    "return_period_days": return_period_days(level),
-                    "n_obs": model.n_obs,
-                    "out_of_sample": is_out_of_sample(level, model.n_obs),
-                }
-            )
-
-multilevel_df = pd.DataFrame(multilevel_rows).set_index(["scenario", "asset", "confidence_level"])
-
-# The p = 0.99 rows must reproduce Sections 11-12 (same model, same bootstrap stream).
-for scenario_key in SCENARIOS:
-    for asset in ASSETS:
-        reference = pd.concat(
-            [
-                risk_df.loc[(scenario_key, asset), ["var", "es", "es_price_drop"]],
-                bootstrap_summary_df.loc[(scenario_key, asset), ["es_ci_low", "es_ci_high"]],
-            ]
-        ).astype(float)
-        current = multilevel_df.loc[(scenario_key, asset, CONFIDENCE_LEVEL), reference.index].astype(float)
-        if not np.allclose(current, reference, rtol=1e-12, atol=0.0):
-            raise ValueError(f"[{scenario_key}] {asset}: p = {CONFIDENCE_LEVEL} row differs from Sections 11-12")
-print(f"p = {CONFIDENCE_LEVEL} rows reproduce Sections 11-12 (VaR, ES, price drop and bootstrap CI) for all scenarios and assets")
-
-out_of_sample_levels = sorted(
-    multilevel_df.index.get_level_values("confidence_level")[multilevel_df["out_of_sample"].to_numpy()].unique()
-)
-logger.warning(
-    "%d/%d (scenario, asset, p) rows are out-of-sample extrapolations (return period > n_obs): p = %s",
-    int(multilevel_df["out_of_sample"].sum()), len(multilevel_df), out_of_sample_levels,
-)
-
-
-def shade_out_of_sample(frame: pd.DataFrame) -> pd.DataFrame:
-    """Row-wise CSS that shades the out-of-sample rows of a Styler."""
-    css = np.where(frame["out_of_sample"].to_numpy()[:, None], "background-color: #fde0dd", "")
-    return pd.DataFrame(np.broadcast_to(css, frame.shape), index=frame.index, columns=frame.columns)
-
-
-display(
-    multilevel_df.style.format(precision=4)
-    .format({"es_price_drop": "{:.2%}", "return_period_days": "{:,.0f}"})
-    .apply(shade_out_of_sample, axis=None)
-    .set_caption(
-        f"GPD-POT VaR_p, ES_p (daily log-loss) and ES price shock; {CI_LEVEL:.0%} bootstrap CI of ES (B = {N_BOOTSTRAP_ES}); "
-        "shaded: out-of-sample extrapolation"
-    )
-)
-
-
-# %% [markdown]
-# ## 17. Expected Shortfall of the $h$-day loss (Monte Carlo)
-#
-# The collateral can keep falling between the liquidation trigger and the moment the position is closed. The loss over $h$ days is the sum of the daily log-losses, $X^{(h)} = \sum_{i=1}^{h} X_{t+i}$, and the matching arithmetic price shock is $1 - e^{-X^{(h)}}$. The sum of $h$ GPD-tailed variables has no closed form, so $VaR_p^{(h)}$, $ES_p^{(h)} = \mathbb{E}[X^{(h)} \mid X^{(h)} > VaR_p^{(h)}]$ and $\mathbb{E}[1 - e^{-X^{(h)}} \mid X^{(h)} > VaR_p^{(h)}]$ are obtained by simulation from the fitted daily model, for $h \in \{1, 2, 3, 5\}$ and $p \in \{0.99, 0.995\}$.
-#
-# **Daily model (semi-parametric, consistent with $\zeta_u$).** Each daily loss is drawn independently from the distribution that the POT estimator of Section 11 describes:
-#
-# - with probability $1 - \zeta_u$: a uniform draw from the **empirical** losses $X \le u^*$ (the body, which includes the days with gains);
-# - with probability $\zeta_u$: $u^* + Y$ with $Y \sim GPD(\hat\xi, \hat\sigma)$ (the tail).
-#
-# For $h = 1$ and $1 - p < \zeta_u$, the $p$-quantile and the tail mean of this mixture are the closed forms of Section 11, so the simulation must reproduce them up to Monte Carlo error. The second cell below checks it (all $|z| < $ `MC_CHECK_MAX_Z`).
-#
-# **Simulation.** `N_MC_PATHS` paths of 5 daily losses per (scenario, asset) with a fixed seed (stream `horizon_mc` of `make_rng`); the sums for $h$ = 1, 2, 3, 5 are partial sums of the same paths (common random numbers, so the differences between horizons are not blurred by sampling noise). The Monte Carlo standard error of $ES$ uses $ES = VaR + \mathbb{E}[(X - VaR)^+]/(1-p)$: it is the sample standard deviation of $VaR + (X - VaR)^+/(1-p)$ divided by $\sqrt{N}$, which accounts for the estimation of the VaR. Both columns `*_mc_se` quantify only the simulation error, not the estimation error of $(\hat\xi, \hat\sigma)$ (that is the bootstrap of Section 16 for $h = 1$).
-#
-# **The i.i.d. assumption understates multi-day risk.** As in the rest of the notebook, the daily losses are independent. Real crypto returns show **volatility clustering**: a large loss is followed by large losses more often than an i.i.d. draw would suggest, which fattens the tail of the $h$-day sum. The simulated $ES^{(h)}$ for $h > 1$ should therefore be read as a lower reference, not as a conservative figure; the conditional GARCH-EVT alternative is pending (`docs/decisions.md`). In addition, the body is resampled from the same window, so its sample drift (a negative mean loss in a rising market) slightly lowers the $h$-day sums.
-#
-# The return period of the $h$-day loss is $h/(1-p)$ days, and the `out_of_sample` flag uses the same rule as Section 16 (return period > number of daily observations): for $p = 0.995$, $h = 5$ the return period is 1,000 days.
-#
-# While the paths are in memory, the loop also keeps the empirical quantiles of the $h$-day price shock at the tail nodes $u_j$ of Section 22 (`mc_tail_nodes`, for $h > 1$). They are the input of the tail-averaged LGD for multi-day horizons.
-
-# %%
-HORIZONS_DAYS: tuple[int, ...] = (1, 2, 3, 5)
-HORIZON_LEVELS: tuple[float, ...] = (0.99, 0.995)
-N_MC_PATHS: int = 1_000_000
-MC_CHECK_MAX_Z: float = 4.0
-N_TAIL_NODES: int = 1000
-
-if N_MC_PATHS < 200_000:
-    raise ValueError(f"N_MC_PATHS = {N_MC_PATHS} is too small for stable ES estimates at p = {max(HORIZON_LEVELS)}")
-
-
-def tail_nodes(p: float, n_nodes: int = N_TAIL_NODES) -> np.ndarray:
-    """Midpoint nodes u_j = p + (1 - p)(j - 1/2) / n_nodes of the tail (p, 1), j = 1, ..., n_nodes."""
-    if not 0.0 < p < 1.0:
-        raise ValueError(f"p must lie in (0, 1), got {p}")
-    return p + (1.0 - p) * (np.arange(n_nodes) + 0.5) / n_nodes
-
-
-
-def simulate_daily_losses(
-    model: TailModel, loss: pd.Series, n_paths: int, n_days: int, rng: np.random.Generator
-) -> np.ndarray:
-    """Draw i.i.d. daily losses from the empirical body below u* plus the fitted GPD tail above u*.
-
-    Args:
-        model: Fitted tail model; supplies u*, (xi, sigma) and zeta_u.
-        loss: Daily log-losses of the window, whose values <= u* form the empirical body.
-        n_paths: Number of simulated paths.
-        n_days: Number of consecutive days per path.
-        rng: Random generator.
-
-    Returns:
-        Array of shape (n_paths, n_days).
-
-    Raises:
-        ValueError: If the body and the exceedances do not add up to the sample size.
-    """
-    values = loss.to_numpy()
-    threshold = model.selection.threshold
-    body = values[values <= threshold]
-    if body.size + model.fit.n_exceedances != values.size:
-        raise ValueError(f"[{model.scenario}] {model.asset}: body and exceedances do not partition the sample")
-
-    draws = rng.choice(body, size=(n_paths, n_days), replace=True)
-    is_tail = rng.random((n_paths, n_days)) < model.zeta_u
-    draws[is_tail] = threshold + genpareto.rvs(
-        model.fit.xi, loc=0.0, scale=model.fit.sigma, size=int(is_tail.sum()), random_state=rng
-    )
-    return draws
-
-
-def expected_shortfall_with_se(values: np.ndarray, p: float) -> tuple[float, float, float]:
-    """Sample VaR_p, ES_p = E[X | X > VaR_p] and the Monte Carlo standard error of ES_p."""
-    value_at_risk = float(np.quantile(values, p))
-    expected_shortfall = float(values[values > value_at_risk].mean())
-    ru_terms = value_at_risk + np.maximum(values - value_at_risk, 0.0) / (1.0 - p)
-    return value_at_risk, expected_shortfall, float(ru_terms.std(ddof=1) / np.sqrt(values.size))
-
-
-horizon_rows: list[dict[str, object]] = []
-mc_tail_nodes: dict[tuple[str, str, float, int], np.ndarray] = {}
-for scenario_key in SCENARIOS:
-    for asset in ASSETS:
-        model = tail_models[scenario_key][asset]
-        daily_losses = simulate_daily_losses(
-            model, losses[scenario_key][asset], N_MC_PATHS, max(HORIZONS_DAYS), make_rng(scenario_key, asset, "horizon_mc")
-        )
-        cumulative_losses = daily_losses.cumsum(axis=1)
-        for horizon in HORIZONS_DAYS:
-            horizon_loss = cumulative_losses[:, horizon - 1]
-            horizon_price_shock = -np.expm1(-horizon_loss)  # 1 - exp(-X^(h))
-            for level in HORIZON_LEVELS:
-                value_at_risk, es_log, es_log_se = expected_shortfall_with_se(horizon_loss, level)
-                _, es_shock, es_shock_se = expected_shortfall_with_se(horizon_price_shock, level)
-                if horizon > 1:
-                    mc_tail_nodes[(scenario_key, asset, level, horizon)] = np.quantile(horizon_price_shock, tail_nodes(level))
-                horizon_rows.append(
-                    {
-                        "scenario": scenario_key,
-                        "asset": asset,
-                        "confidence_level": level,
-                        "horizon_days": horizon,
-                        "var_log_loss": value_at_risk,
-                        "es_log_loss": es_log,
-                        "es_log_loss_mc_se": es_log_se,
-                        "es_price_shock": es_shock,
-                        "es_price_shock_mc_se": es_shock_se,
-                        "n_paths": N_MC_PATHS,
-                        "return_period_days": return_period_days(level, horizon),
-                        "out_of_sample": is_out_of_sample(level, model.n_obs, horizon),
-                    }
-                )
-        del daily_losses, cumulative_losses
-
-horizon_df = pd.DataFrame(horizon_rows).set_index(["scenario", "asset", "confidence_level", "horizon_days"]).sort_index()
-if min(HORIZONS_DAYS) != 1:
-    raise ValueError("HORIZONS_DAYS must include h = 1, the base of es_ratio_vs_h1 and of the closed-form check")
-horizon_df["es_ratio_vs_h1"] = horizon_df.groupby(level=["scenario", "asset", "confidence_level"])["es_log_loss"].transform(
-    lambda es: es / es.iloc[0]  # rows are sorted by horizon, so iloc[0] is h = 1
-)
-print(f"Monte Carlo: {N_MC_PATHS:,} paths x {max(HORIZONS_DAYS)} days per (scenario, asset); {len(horizon_df)} result rows")
-
-
-# %%
-# Check: h = 1 must reproduce the closed forms of Sections 11 and 16 within Monte Carlo error.
-consistency_rows: list[dict[str, object]] = []
-for scenario_key in SCENARIOS:
-    for asset in ASSETS:
-        for level in HORIZON_LEVELS:
-            simulated = horizon_df.loc[(scenario_key, asset, level, 1)]
-            closed_form = multilevel_df.loc[(scenario_key, asset, level)]
-            consistency_rows.append(
-                {
-                    "scenario": scenario_key,
-                    "asset": asset,
-                    "confidence_level": level,
-                    "var_closed_form": closed_form["var"],
-                    "var_mc": simulated["var_log_loss"],
-                    "es_closed_form": closed_form["es"],
-                    "es_mc": simulated["es_log_loss"],
-                    "es_z": (simulated["es_log_loss"] - closed_form["es"]) / simulated["es_log_loss_mc_se"],
-                    "shock_closed_form": closed_form["es_price_drop"],
-                    "shock_mc": simulated["es_price_shock"],
-                    "shock_z": (simulated["es_price_shock"] - closed_form["es_price_drop"]) / simulated["es_price_shock_mc_se"],
-                }
-            )
-
-consistency_df = pd.DataFrame(consistency_rows).set_index(["scenario", "asset", "confidence_level"])
-max_abs_z = float(consistency_df[["es_z", "shock_z"]].abs().to_numpy().max())
-display(
-    consistency_df.style.format(precision=4)
-    .format({"shock_closed_form": "{:.3%}", "shock_mc": "{:.3%}", "es_z": "{:+.2f}", "shock_z": "{:+.2f}"})
-    .set_caption("Check: h = 1 Monte Carlo versus closed form (z = difference / Monte Carlo standard error)")
-)
-if max_abs_z > MC_CHECK_MAX_Z:
-    raise ValueError(f"h = 1 Monte Carlo does not reproduce the closed form: max |z| = {max_abs_z:.2f} > {MC_CHECK_MAX_Z}")
-print(f"h = 1 Monte Carlo reproduces the closed form for all {len(consistency_df)} cases: max |z| = {max_abs_z:.2f} <= {MC_CHECK_MAX_Z}")
-
-
-# %%
-RESULT_ROW_ORDER = pd.MultiIndex.from_product([SCENARIOS, ASSETS], names=["scenario", "asset"])
-for level in HORIZON_LEVELS:
-    at_level = horizon_df.xs(level, level="confidence_level")
-    display(
-        at_level["es_price_shock"].unstack("horizon_days").reindex(RESULT_ROW_ORDER)
-        .style.format("{:.2%}")
-        .set_caption(f"ES price shock of the h-day loss, p = {level} (columns: horizon h in days)")
-    )
-    display(
-        at_level["es_log_loss"].unstack("horizon_days").reindex(RESULT_ROW_ORDER)
-        .style.format(precision=4)
-        .set_caption(f"ES of the h-day log-loss, p = {level} (columns: horizon h in days)")
-    )
-    display(
-        at_level["es_ratio_vs_h1"].unstack("horizon_days").reindex(RESULT_ROW_ORDER)
-        .style.format(precision=2)
-        .set_caption(f"ES(h) / ES(1), p = {level} (square-root-of-time reference: " + ", ".join(f"h={h}: {np.sqrt(h):.2f}" for h in HORIZONS_DAYS) + ")")
-    )
-
-
-# %% [markdown]
-# ## 18. Break-even price shocks from the Aave parameters
+# ## 16. Break-even price shocks from the Aave parameters
 #
 # Consider a position liquidated at the instant its Health Factor reaches 1, i.e. $HF = C \cdot LT / D = 1$ and $C / D = 1 / LT$, where $C$ is the collateral value and $D$ the debt (stablecoins, so $D$ is constant in debt units). After a collateral price shock $s$ the protocol bears a loss only if the seized collateral cannot cover the repaid debt plus the liquidation bonus:
 #
@@ -1552,77 +1270,67 @@ display(
 
 
 # %% [markdown]
-# ## 19. ES price shocks versus break-even shocks
+# ## 17. ES price shock versus break-even shocks ($p$ = 0.99, $h$ = 1)
 #
-# The ES price shocks of Sections 16-17 are compared with the break-evens of Section 18 for every collateral symbol, using the closed form for $h = 1$ ($p$ = 0.99, 0.995, 0.999) and the Monte Carlo for $h = 2, 3, 5$ ($p$ = 0.99, 0.995). The tables mark the cells where the **ES price shock exceeds the break-even**, i.e. where the tail scenario that the ES describes would leave a loss for the protocol on a position liquidated at $HF = 1$:
+# The $ES_{0.99}$ price shock of Section 11 (closed form, $h = 1$) is compared with the break-evens of Section 16 for every collateral symbol. The tables mark the cells where the **ES price shock exceeds the break-even**, i.e. where the tail scenario that the ES describes would leave a loss for the protocol on a position liquidated at $HF = 1$:
 #
 # - **red**: the shock exceeds the break-even **without bonus** (the collateral is worth less than the debt, and the loss also holds for $LB$ = 0); it exceeds the break-even with bonus as well;
 # - **orange**: the shock exceeds only the break-even **with bonus** (the loss is caused by the liquidation bonus);
 # - **no colour**: no loss in the ES scenario.
 #
-# `breakeven_comparison_df` also carries `lgd_hf1`, the LGD of `docs/decisions.md` evaluated at $HF_{entry} = 1$ and the ES price shock. The ES price shock is an average over the tail beyond $VaR_p$, so a cell without colour does not rule out a loss for the worst days of that tail, and a coloured cell does not mean every day beyond $VaR_p$ produces a loss. The Monte Carlo rows inherit the i.i.d. limitation of Section 17, and the $p$ = 0.999 column is an extrapolation (Section 16).
+# `breakeven_comparison_df` also carries `lgd_hf1`, the LGD of `docs/decisions.md` evaluated at $HF_{entry} = 1$ and the ES price shock (LGD1: the mean tail shock $\mathbb{E}[1 - e^{-X} \mid X > VaR_{0.99}]$ evaluated in the LGD formula). The ES price shock is an average over the tail beyond $VaR_{0.99}$, so a cell without colour does not rule out a loss for the worst days of that tail, and a coloured cell does not mean every day beyond $VaR_{0.99}$ produces a loss. Section 18 averages the LGD over the tail instead of evaluating it at the mean shock. The higher confidence levels and the multi-day horizons are compared with the break-evens in the appendix (Section 21).
 
 # %%
-SHOCK_GRID_COLUMNS: list[str] = [
-    "scenario", "asset", "confidence_level", "horizon_days", "method",
-    "es_log_loss", "es_price_shock", "ci_low", "ci_high", "out_of_sample_flag",
-]
-METHOD_ORDER: dict[str, int] = {"closed_form": 0, "monte_carlo": 1}
-
-
-def build_shock_grid() -> pd.DataFrame:
-    """Stack the closed-form (h = 1) and Monte Carlo (h >= 1) ES results into one long grid.
-
-    ``ci_low`` / ``ci_high`` are the bootstrap percentile interval of ``es_log_loss`` of Section 16 and are NaN
-    for the Monte Carlo rows.
-    """
-    closed_form = (
-        multilevel_df.reset_index()
-        .assign(horizon_days=1, method="closed_form")
-        .rename(
-            columns={
-                "es": "es_log_loss", "es_price_drop": "es_price_shock",
-                "es_ci_low": "ci_low", "es_ci_high": "ci_high", "out_of_sample": "out_of_sample_flag",
-            }
-        )
-    )
-    monte_carlo = (
-        horizon_df.reset_index()
-        .assign(method="monte_carlo", ci_low=np.nan, ci_high=np.nan)
-        .rename(columns={"out_of_sample": "out_of_sample_flag"})
-    )
-    grid = pd.concat([closed_form[SHOCK_GRID_COLUMNS], monte_carlo[SHOCK_GRID_COLUMNS]], ignore_index=True)
-    order = grid.assign(
-        _scenario=grid["scenario"].map(SCENARIOS.index),
-        _asset=grid["asset"].map(ASSETS.index),
-        _method=grid["method"].map(METHOD_ORDER),
-    ).sort_values(["_scenario", "_asset", "_method", "confidence_level", "horizon_days"], kind="stable")
-    return order[SHOCK_GRID_COLUMNS].reset_index(drop=True)
-
-
-shock_grid_df = build_shock_grid()
-
-is_compared = (shock_grid_df["method"] == "closed_form") | (shock_grid_df["horizon_days"] > 1)
-breakeven_comparison_df = shock_grid_df.loc[is_compared].merge(
-    breakeven_df.reset_index(), on=["scenario", "asset"], how="inner"
-)
-breakeven_comparison_df["exceeds_no_bonus"] = breakeven_comparison_df["es_price_shock"] > breakeven_comparison_df["breakeven_no_bonus"]
-breakeven_comparison_df["exceeds_with_bonus"] = breakeven_comparison_df["es_price_shock"] > breakeven_comparison_df["breakeven_with_bonus"]
-breakeven_comparison_df["lgd_hf1"] = np.maximum(
-    0.0,
-    1.0 - (1.0 - breakeven_comparison_df["es_price_shock"])
-    / (breakeven_comparison_df["lt"] * (1.0 + breakeven_comparison_df["lb"])),
-)
-if (breakeven_comparison_df["exceeds_no_bonus"] & ~breakeven_comparison_df["exceeds_with_bonus"]).any():
-    raise ValueError("A shock above the no-bonus break-even must also exceed the with-bonus break-even")
-
 COLOR_NO_BONUS: str = "background-color: #f4a6a6"
 COLOR_WITH_BONUS: str = "background-color: #fbd9a3"
 
 
-def comparison_wide_table(scenario_key: str) -> pd.DataFrame:
+def build_headline_shocks() -> pd.DataFrame:
+    """ES_0.99 price shock of every (scenario, asset) at h = 1 (closed form of Sections 11-12), in the layout of the shock grid.
+
+    The long layout is that of the shock grid of the appendix (Section 21), so that both tables go through the same comparison.
+    """
+    table = (
+        risk_df[["es", "es_price_drop"]]
+        .join(bootstrap_summary_df[["es_ci_low", "es_ci_high"]])
+        .reset_index()
+        .assign(confidence_level=CONFIDENCE_LEVEL, horizon_days=1, method="closed_form")
+        .rename(columns={"es": "es_log_loss", "es_price_drop": "es_price_shock", "es_ci_low": "ci_low", "es_ci_high": "ci_high"})
+    )
+    return table[["scenario", "asset", "confidence_level", "horizon_days", "method", "es_log_loss", "es_price_shock", "ci_low", "ci_high"]]
+
+
+def compare_with_breakeven(shocks: pd.DataFrame) -> pd.DataFrame:
+    """Merge ES price shocks with the break-evens of Section 16 and flag the shocks that exceed them.
+
+    Args:
+        shocks: Long table of ES price shocks with the columns ``scenario``, ``asset`` and ``es_price_shock``.
+
+    Returns:
+        One row per shock and Aave symbol of the asset, with the break-even parameters, the flags ``exceeds_no_bonus`` and
+        ``exceeds_with_bonus`` and ``lgd_hf1``, the LGD of ``docs/decisions.md`` at HF_entry = 1 and the ES price shock.
+
+    Raises:
+        ValueError: If a shock exceeds the break-even without bonus but not the one with bonus.
+    """
+    comparison = shocks.merge(breakeven_df.reset_index(), on=["scenario", "asset"], how="inner")
+    comparison["exceeds_no_bonus"] = comparison["es_price_shock"] > comparison["breakeven_no_bonus"]
+    comparison["exceeds_with_bonus"] = comparison["es_price_shock"] > comparison["breakeven_with_bonus"]
+    comparison["lgd_hf1"] = np.maximum(
+        0.0,
+        1.0 - (1.0 - comparison["es_price_shock"]) / (comparison["lt"] * (1.0 + comparison["lb"])),
+    )
+    if (comparison["exceeds_no_bonus"] & ~comparison["exceeds_with_bonus"]).any():
+        raise ValueError("A shock above the no-bonus break-even must also exceed the with-bonus break-even")
+    return comparison
+
+
+breakeven_comparison_df = compare_with_breakeven(build_headline_shocks())
+
+
+def comparison_wide_table(scenario_key: str, comparison: pd.DataFrame) -> pd.DataFrame:
     """Break-even parameters and ES price shocks of one scenario, one row per Aave symbol."""
-    rows = breakeven_comparison_df[breakeven_comparison_df["scenario"] == scenario_key]
+    rows = comparison[comparison["scenario"] == scenario_key]
     shocks = rows.pivot(index="aave_symbol", columns=["confidence_level", "horizon_days"], values="es_price_shock")
     shocks = shocks.reindex(list(AAVE_SYMBOL_TO_ASSET))
     shocks.columns = pd.MultiIndex.from_tuples([(f"ES p = {p:.1%}", f"h = {h}") for p, h in shocks.columns])
@@ -1657,7 +1365,641 @@ def style_comparison(table: pd.DataFrame, scenario_key: str) -> "pd.io.formats.s
 
 
 for scenario_key in SCENARIOS:
-    display(style_comparison(comparison_wide_table(scenario_key), scenario_key))
+    display(style_comparison(comparison_wide_table(scenario_key, breakeven_comparison_df), scenario_key))
+
+
+# %% [markdown]
+# ## 18. Tail-averaged LGD (the second Jensen) at $p$ = 0.99, $h$ = 1
+#
+# **The LGD is a stop-loss on the price shock.** For a position liquidated at $HF_{entry}$ with collateral shares $s_k$ (summing to 1) and price shocks $S_k$, the LGD of `docs/decisions.md` can be rewritten with $c = HF_{entry} / (LT\,(1 + LB))$, the portfolio shock $S = \sum_k s_k S_k$ and the break-even $s^* = 1 - 1/c$:
+#
+# $$
+# \mathrm{LGD} = \max\Big(0,\ 1 - c\,\textstyle\sum_k s_k (1 - S_k)\Big) = c\,(S - s^*)^+ ,
+# $$
+#
+# the payoff of a stop-loss contract on $S$ with priority $s^*$ (at $HF_{entry} = 1$ and one asset, $s^* = 1 - LT(1 + LB)$, the break-even of Section 16).
+#
+# **Two Jensen inequalities.** Section 11 already handles the first one: the GPD lives in log-losses and $1 - e^{-x}$ is concave, so the price shock is computed as $\mathbb{E}[1 - e^{-X} \mid X > VaR_p]$ and not as $1 - e^{-ES_p}$. The second one goes the other way: $(S - s^*)^+$ is **convex**, so evaluating the LGD at the mean tail shock (the plug-in LGD of notebook 04, variant V1) underestimates the mean LGD over the same tail,
+#
+# $$
+# \mathbb{E}\big[\mathrm{LGD}(S) \mid \text{tail}\big] \;\ge\; \mathrm{LGD}\big(\mathbb{E}[S \mid \text{tail}]\big).
+# $$
+#
+# The gap is not of second order: when the mean shock sits below $s^*$ the plug-in LGD is exactly 0, although a part of the tail lies beyond $s^*$. It vanishes only when the whole tail is beyond $s^*$, where the LGD is linear.
+#
+# **Tail-averaged LGD.** With comonotonic shocks every asset sits at the same quantile $u$, so the average over the tail is a one-dimensional integral,
+#
+# $$
+# \overline{\mathrm{LGD}}_p = \frac{1}{1 - p} \int_p^1 \mathrm{LGD}\big(s_1(u), \dots, s_K(u)\big)\, du, \qquad s_k(u) = 1 - e^{-F_k^{-1}(u)} .
+# $$
+#
+# Because the LGD is non-decreasing in $u$, $VaR_u(\mathrm{LGD}) = \mathrm{LGD}(VaR_u)$, and the quantile representation of the ES gives $\overline{\mathrm{LGD}}_p = ES_p(\mathrm{LGD})$: the **ES of the loss**, instead of the loss at the mean shock. The comonotonic coupling is still the conservative bound: the ES preserves the increasing convex order, and the comonotonic sum dominates every other dependence structure with the same marginals in that order (Dhaene et al., 2002).
+#
+# **Discretisation.** The integral is evaluated on the `N_TAIL_NODES` midpoint nodes $u_j = p + (1 - p)(j - \tfrac{1}{2})/N$ of the tail $(p, 1)$ (with 1,000 nodes the error of the mean price shock is about $2 \cdot 10^{-5}$); they are the closed-form quantiles of Section 11 (the appendix extends them to $h > 1$ with the Monte Carlo quantiles of Section 20). For a single asset at $HF_{entry} = 1$ there is also a semi-closed form: with $x^* = -\ln(LT(1+LB))$ and $x_0 = \max(VaR_p, x^*)$, threshold stability gives $X - x_0 \mid X > x_0 \sim GPD(\xi, \sigma + \xi(x_0 - u^*))$ and
+#
+# $$
+# \mathbb{E}[\mathrm{LGD} \mid X > VaR_p] = \mathbb{P}(X > x_0 \mid X > VaR_p)\,\Big(1 - \frac{e^{-x_0}\,\mathbb{E}[e^{-Z}]}{LT(1+LB)}\Big), \qquad Z \sim GPD(\xi, \sigma + \xi(x_0 - u^*)),
+# $$
+#
+# which the node average must reproduce (checked below).
+#
+# **Outputs.**
+#
+# - The single-asset table: the plug-in `lgd_hf1` of Section 17 against the tail-averaged `lgd_tail_hf1`, the share of the tail beyond the break-even, and `share_from_out_of_sample`, the part of `lgd_tail_hf1` that comes from nodes whose return period $h/(1-u)$ exceeds the number of daily observations. Most of the tail-averaged LGD comes from the far tail, so it rests on the extrapolated $\hat\xi$: the ES itself averages the same quantiles, but there the far tail weighs less.
+# - A bootstrap 95% interval of both LGDs at $p = 0.99$, $h = 1$, from the $(\xi^*_b, \sigma^*_b)$ replicates of Section 12 ($u^*$ and $\zeta_u$ fixed, evaluated on the nodes), with the share of replicates in which the plug-in LGD is exactly 0. The plug-in LGD jumps between 0 and a positive value inside the sampling uncertainty; the tail average does not.
+# - Two figures for WETH: the stop-loss (hockey stick) against the distribution of the ETH price shock over the tail, and the bootstrap distributions.
+# - The same table at the other levels and horizons, and the full tail node table, are in the appendix (Section 22).
+
+# %%
+TAIL_NODE_TOLERANCE: float = 1e-4
+FIGURE_SYMBOL: str = "WETH"
+N_TAIL_NODES: int = 1000
+
+
+def tail_nodes(p: float, n_nodes: int = N_TAIL_NODES) -> np.ndarray:
+    """Midpoint nodes u_j = p + (1 - p)(j - 1/2) / n_nodes of the tail (p, 1), j = 1, ..., n_nodes."""
+    if not 0.0 < p < 1.0:
+        raise ValueError(f"p must lie in (0, 1), got {p}")
+    return p + (1.0 - p) * (np.arange(n_nodes) + 0.5) / n_nodes
+
+
+def gpd_tail_quantile(threshold: float, xi: float, sigma: float, zeta_u: float, u: np.ndarray) -> np.ndarray:
+    """Vectorised POT tail quantile F^{-1}(u) (the VaR_u of Section 11) for 1 - zeta_u < u < 1.
+
+    Raises:
+        ValueError: If zeta_u is not in (0, 1) or some u does not lie beyond the threshold.
+    """
+    if not 0.0 < zeta_u < 1.0:
+        raise ValueError(f"zeta_u must lie in (0, 1), got {zeta_u}")
+    tail_ratio = (1.0 - np.asarray(u, dtype=float)) / zeta_u
+    if np.any((tail_ratio <= 0.0) | (tail_ratio >= 1.0)):
+        raise ValueError(f"u must lie in (1 - zeta_u, 1) = ({1.0 - zeta_u:.4f}, 1)")
+    if abs(xi) < XI_ZERO_TOL:
+        return threshold - sigma * np.log(tail_ratio)
+    return threshold + sigma / xi * (tail_ratio ** (-xi) - 1.0)
+
+
+def lgd_single_asset_hf1(price_shock: float | np.ndarray, lt: float, lb: float) -> np.ndarray:
+    """LGD of a one-asset position liquidated at HF = 1: max(0, 1 - (1 - s) / (LT (1 + LB)))."""
+    return np.maximum(0.0, 1.0 - (1.0 - np.asarray(price_shock, dtype=float)) / (lt * (1.0 + lb)))
+
+
+def gpd_expected_lgd_hf1(
+    threshold: float, xi: float, sigma: float, zeta_u: float, p: float, lt: float, lb: float
+) -> tuple[float, float]:
+    """Semi-closed E[LGD(1 - exp(-X)) | X > VaR_p] of a one-asset position at HF = 1.
+
+    Returns:
+        The tail-averaged LGD and the share of the tail beyond the break-even, P(X > x* | X > VaR_p).
+    """
+    value_at_risk = gpd_value_at_risk(threshold, xi, sigma, zeta_u, p)
+    coverage = lt * (1.0 + lb)
+    start = max(value_at_risk, -np.log(coverage))
+    beyond_var_scale = sigma + xi * (value_at_risk - threshold)
+    if abs(xi) < XI_ZERO_TOL:
+        share_above = float(np.exp(-(start - value_at_risk) / beyond_var_scale))
+    else:
+        share_above = float((1.0 + xi * (start - value_at_risk) / beyond_var_scale) ** (-1.0 / xi))
+    start_scale = sigma + xi * (start - threshold)
+    discount_factor = genpareto.expect(lambda z: np.exp(-z), args=(xi,), loc=0.0, scale=start_scale)
+    return float(share_above * (1.0 - np.exp(-start) * discount_factor / coverage)), share_above
+
+
+# The vectorised quantile must reproduce the scalar VaR of Section 11 at p = CONFIDENCE_LEVEL (the appendix checks the other levels).
+for scenario_key in SCENARIOS:
+    for asset in ASSETS:
+        model = tail_models[scenario_key][asset]
+        params = (model.selection.threshold, model.fit.xi, model.fit.sigma, model.zeta_u)
+        vectorised = gpd_tail_quantile(*params, np.array([CONFIDENCE_LEVEL]))[0]
+        if not np.isclose(vectorised, gpd_value_at_risk(*params, CONFIDENCE_LEVEL), rtol=1e-12, atol=0.0):
+            raise ValueError(f"[{scenario_key}] {asset}: gpd_tail_quantile differs from gpd_value_at_risk at p = {CONFIDENCE_LEVEL}")
+
+
+def closed_form_tail_shocks(model: TailModel, level: float) -> np.ndarray:
+    """Price shock 1 - exp(-F^{-1}(u_j)) at the tail nodes u_j of level p for h = 1 (closed-form quantiles of Section 11)."""
+    return -np.expm1(-gpd_tail_quantile(model.selection.threshold, model.fit.xi, model.fit.sigma, model.zeta_u, tail_nodes(level)))
+
+
+tail_node_lookup: dict[tuple, np.ndarray] = {
+    (scenario_key, asset, CONFIDENCE_LEVEL, 1, "closed_form"): closed_form_tail_shocks(tail_models[scenario_key][asset], CONFIDENCE_LEVEL)
+    for scenario_key in SCENARIOS
+    for asset in ASSETS
+}
+print(f"Tail nodes: {len(tail_node_lookup)} (scenario, asset) series x {N_TAIL_NODES} nodes at p = {CONFIDENCE_LEVEL}, h = 1")
+
+
+# %%
+def single_asset_lgd_table(comparison: pd.DataFrame, node_lookup: dict[tuple, np.ndarray]) -> pd.DataFrame:
+    """Plug-in versus tail-averaged LGD at HF = 1 for every collateral symbol, level and horizon of a break-even comparison.
+
+    Args:
+        comparison: Comparison table of Section 17 (the appendix passes the one of Section 21, with all levels and horizons).
+        node_lookup: Price shocks at the tail nodes of every (scenario, asset, level, horizon, method) of ``comparison``.
+    """
+    rows: list[dict[str, object]] = []
+    for _, row in comparison.iterrows():
+        key = (row["scenario"], row["asset"], row["confidence_level"], row["horizon_days"], row["method"])
+        lgd_nodes = lgd_single_asset_hf1(node_lookup[key], row["lt"], row["lb"])
+        lgd_tail = float(lgd_nodes.mean())
+        share_above = float((lgd_nodes > 0.0).mean())
+        if row["method"] == "closed_form":
+            model = tail_models[row["scenario"]][row["asset"]]
+            semi_closed, share_above = gpd_expected_lgd_hf1(
+                model.selection.threshold, model.fit.xi, model.fit.sigma, model.zeta_u, row["confidence_level"], row["lt"], row["lb"]
+            )
+            if abs(semi_closed - lgd_tail) > TAIL_NODE_TOLERANCE:
+                raise ValueError(f"{key} {row['aave_symbol']}: node average {lgd_tail:.6f} differs from the semi-closed form {semi_closed:.6f}")
+            lgd_tail = semi_closed
+        if lgd_tail < row["lgd_hf1"] - TAIL_NODE_TOLERANCE / (row["lt"] * (1.0 + row["lb"])):
+            raise ValueError(f"{key} {row['aave_symbol']}: tail-averaged LGD below the plug-in LGD (Jensen)")
+        out_of_sample = row["horizon_days"] / (1.0 - tail_nodes(row["confidence_level"])) > losses[row["scenario"]][row["asset"]].size
+        rows.append(
+            {
+                "scenario": row["scenario"], "aave_symbol": row["aave_symbol"], "confidence_level": row["confidence_level"],
+                "horizon_days": row["horizon_days"], "method": row["method"], "es_price_shock": row["es_price_shock"],
+                "breakeven_with_bonus": row["breakeven_with_bonus"], "tail_share_above_breakeven": share_above,
+                "lgd_hf1": row["lgd_hf1"], "lgd_tail_hf1": lgd_tail,
+                "share_from_out_of_sample": float(lgd_nodes[out_of_sample].sum() / lgd_nodes.sum()) if lgd_nodes.sum() > 0 else np.nan,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+lgd_tail_df = single_asset_lgd_table(breakeven_comparison_df, tail_node_lookup)
+print(
+    f"Single-asset LGD at HF = 1: node averages reproduce the semi-closed form within {TAIL_NODE_TOLERANCE:g} "
+    "and the tail-averaged LGD is never below the plug-in LGD."
+)
+headline_lgd = lgd_tail_df[
+    (lgd_tail_df["method"] == "closed_form") & np.isclose(lgd_tail_df["confidence_level"], CONFIDENCE_LEVEL)
+].set_index(["scenario", "aave_symbol"])
+display(
+    headline_lgd.drop(columns=["confidence_level", "horizon_days", "method"])
+    .style.format("{:.2%}")
+    .set_caption(f"Plug-in versus tail-averaged LGD at HF = 1, ES {CONFIDENCE_LEVEL} price shock, h = 1")
+)
+
+
+# %%
+def bootstrap_lgd_hf1(model: TailModel, replicates: pd.DataFrame, lt: float, lb: float, p: float) -> pd.DataFrame:
+    """Plug-in and tail-averaged LGD at HF = 1 of every valid bootstrap replicate of Section 12 (u* and zeta_u fixed).
+
+    Both are evaluated on the tail nodes, so the plug-in LGD uses the node mean of the price shock.
+    """
+    valid = replicates.dropna(subset=["es"])
+    u = tail_nodes(p)
+    rows: list[tuple[float, float]] = []
+    for xi_b, sigma_b in zip(valid["xi"], valid["sigma"]):
+        shocks = -np.expm1(-gpd_tail_quantile(model.selection.threshold, xi_b, sigma_b, model.zeta_u, u))
+        rows.append((float(lgd_single_asset_hf1(shocks.mean(), lt, lb)), float(lgd_single_asset_hf1(shocks, lt, lb).mean())))
+    return pd.DataFrame(rows, columns=["lgd_hf1", "lgd_tail_hf1"], index=valid.index)
+
+
+ci_alpha = 1.0 - CI_LEVEL
+lgd_bootstrap: dict[tuple[str, str], pd.DataFrame] = {}
+lgd_ci_rows: list[dict[str, object]] = []
+for (scenario_key, asset, symbol), row in breakeven_df.iterrows():
+    replicates_lgd = bootstrap_lgd_hf1(
+        tail_models[scenario_key][asset], bootstrap_replicates[scenario_key][asset], row["lt"], row["lb"], CONFIDENCE_LEVEL
+    )
+    lgd_bootstrap[(scenario_key, symbol)] = replicates_lgd
+    point = headline_lgd.loc[(scenario_key, symbol)]
+    lgd_ci_rows.append(
+        {
+            "scenario": scenario_key, "aave_symbol": symbol,
+            "lgd_hf1": point["lgd_hf1"],
+            "lgd_hf1_ci_low": replicates_lgd["lgd_hf1"].quantile(ci_alpha / 2),
+            "lgd_hf1_ci_high": replicates_lgd["lgd_hf1"].quantile(1.0 - ci_alpha / 2),
+            "share_replicates_lgd_hf1_zero": float((replicates_lgd["lgd_hf1"] == 0.0).mean()),
+            "lgd_tail_hf1": point["lgd_tail_hf1"],
+            "lgd_tail_hf1_ci_low": replicates_lgd["lgd_tail_hf1"].quantile(ci_alpha / 2),
+            "lgd_tail_hf1_ci_high": replicates_lgd["lgd_tail_hf1"].quantile(1.0 - ci_alpha / 2),
+            "n_replicates": len(replicates_lgd),
+        }
+    )
+
+lgd_ci_df = pd.DataFrame(lgd_ci_rows).set_index(["scenario", "aave_symbol"])
+display(
+    lgd_ci_df.style.format({column: ("{:,.0f}" if column == "n_replicates" else "{:.2%}") for column in lgd_ci_df.columns})
+    .set_caption(f"Bootstrap {CI_LEVEL:.0%} interval of the plug-in and tail-averaged LGD at HF = 1 (ES {CONFIDENCE_LEVEL}, h = 1, B = {N_BOOTSTRAP_ES})")
+)
+
+
+# %%
+def plot_lgd_hockey_stick(symbol: str) -> None:
+    """Stop-loss LGD of a one-asset position at HF = 1 against the price-shock distribution over the ES tail."""
+    asset = AAVE_SYMBOL_TO_ASSET[symbol]
+    fig, axes = plt.subplots(1, len(SCENARIOS), figsize=(14, 5.2), sharey=True)
+    for ax, scenario_key in zip(axes, SCENARIOS):
+        model = tail_models[scenario_key][asset]
+        parameters = breakeven_df.loc[(scenario_key, asset, symbol)]
+        lgd_row = headline_lgd.loc[(scenario_key, symbol)]
+        color = SCENARIO_COLORS[scenario_key]
+
+        value_at_risk = gpd_value_at_risk(model.selection.threshold, model.fit.xi, model.fit.sigma, model.zeta_u, CONFIDENCE_LEVEL)
+        beyond_var_scale = model.fit.sigma + model.fit.xi * (value_at_risk - model.selection.threshold)
+        shock_grid = np.linspace(0.05, 0.30, 1001)
+        tail_grid = shock_grid[shock_grid > -np.expm1(-value_at_risk)]
+        density = genpareto.pdf(-np.log1p(-tail_grid) - value_at_risk, model.fit.xi, loc=0.0, scale=beyond_var_scale) / (1.0 - tail_grid)
+
+        density_ax = ax.twinx()
+        density_ax.fill_between(tail_grid, density, color=color, alpha=0.15, label=f"ETH price shock over the worst {1 - CONFIDENCE_LEVEL:.0%} of days")
+        beyond = tail_grid >= parameters["breakeven_with_bonus"]
+        density_ax.fill_between(
+            tail_grid[beyond], density[beyond], color=color, alpha=0.40,
+            label=f"beyond the break-even: {lgd_row['tail_share_above_breakeven']:.0%} of the tail",
+        )
+        density_ax.set_ylim(0.0, 1.8 * density.max())  # keeps the density below the legend
+        density_ax.set_yticks([])
+
+        ax.set_zorder(density_ax.get_zorder() + 1)
+        ax.patch.set_visible(False)
+        ax.plot(shock_grid, 100 * lgd_single_asset_hf1(shock_grid, parameters["lt"], parameters["lb"]), color="black", lw=2, label=f"LGD at HF = 1 ({symbol})")
+        ax.axvline(parameters["breakeven_with_bonus"], color="dimgrey", ls=":", lw=1.4, label=f"break-even with bonus = {parameters['breakeven_with_bonus']:.2%}")
+        ax.axvline(lgd_row["es_price_shock"], color=color, ls="--", lw=1.3, label=f"mean tail shock = {lgd_row['es_price_shock']:.2%}")
+        ax.axhline(100 * lgd_row["lgd_hf1"], color=color, ls="--", lw=1.0, label=f"LGD at the mean shock = {lgd_row['lgd_hf1']:.2%}")
+        ax.axhline(100 * lgd_row["lgd_tail_hf1"], color=color, ls="-", lw=1.8, label=f"mean LGD over the tail = {lgd_row['lgd_tail_hf1']:.2%}")
+
+        ax.set(title=f"{scenario_key} scenario", xlabel="Collateral price shock s", xlim=(shock_grid[0], shock_grid[-1]), ylim=(0.0, 20.0))
+        ax.xaxis.set_major_formatter(PercentFormatter(1.0, decimals=0))
+        handles, labels = ax.get_legend_handles_labels()
+        density_handles, density_labels = density_ax.get_legend_handles_labels()
+        ax.legend(handles + density_handles, labels + density_labels, fontsize=8, loc="upper left")
+    axes[0].set_ylabel("LGD (%)")
+    fig.suptitle(f"Second Jensen: LGD at the mean tail shock versus mean LGD over the tail ({symbol}, ES {CONFIDENCE_LEVEL}, h = 1)", fontsize=13, y=1.02)
+    fig.tight_layout()
+    plt.show()
+
+
+plot_lgd_hockey_stick(FIGURE_SYMBOL)
+
+
+# %%
+def plot_lgd_bootstrap(symbol: str) -> None:
+    """Bootstrap distributions of the plug-in and tail-averaged LGD at HF = 1, one panel per scenario."""
+    fig, axes = plt.subplots(1, len(SCENARIOS), figsize=(14, 4.5))
+    for ax, scenario_key in zip(axes, SCENARIOS):
+        replicates_lgd = 100 * lgd_bootstrap[(scenario_key, symbol)]
+        summary = lgd_ci_df.loc[(scenario_key, symbol)]
+        color = SCENARIO_COLORS[scenario_key]
+        bins = np.linspace(0.0, max(float(np.quantile(replicates_lgd.to_numpy(), 0.99)), 0.5), 41)
+        ax.hist(
+            replicates_lgd["lgd_hf1"].clip(upper=bins[-1]), bins=bins, color="grey", alpha=0.55,
+            label=f"LGD at the mean shock ({summary['share_replicates_lgd_hf1_zero']:.0%} of the replicates are 0)",
+        )
+        ax.hist(replicates_lgd["lgd_tail_hf1"].clip(upper=bins[-1]), bins=bins, color=color, alpha=0.55, label="mean LGD over the tail")
+        ax.axvline(100 * summary["lgd_tail_hf1"], color=color, lw=1.6)
+        for bound in ("lgd_tail_hf1_ci_low", "lgd_tail_hf1_ci_high"):
+            ax.axvline(100 * summary[bound], color=color, ls="--", lw=1.1)
+        ax.set(
+            title=(
+                f"{scenario_key}: mean LGD over the tail {summary['lgd_tail_hf1']:.2%} "
+                f"[{summary['lgd_tail_hf1_ci_low']:.2%}; {summary['lgd_tail_hf1_ci_high']:.2%}]"
+            ),
+            xlabel="LGD at HF = 1 (%)", ylabel="Bootstrap replicates",
+        )
+        ax.legend(fontsize=8)
+    fig.suptitle(f"Bootstrap of the plug-in and tail-averaged LGD ({symbol}, ES {CONFIDENCE_LEVEL}, h = 1, B = {N_BOOTSTRAP_ES})", fontsize=13, y=1.03)
+    fig.tight_layout()
+    plt.show()
+
+
+plot_lgd_bootstrap(FIGURE_SYMBOL)
+
+
+# %% [markdown]
+# ## Appendix: discarded alternatives (higher confidence levels and multi-day horizons)
+#
+# These sections keep the sensitivities that are not carried forward: the ES at $p = 0.995$ and $0.999$ (Section 19), the Monte Carlo ES of the $h$-day loss (Section 20) and the break-even and tail-averaged LGD comparisons at those levels and horizons (Sections 21-22). They are not LGD candidates. The main LGD alternatives are LGD1 (the price shock $\mathbb{E}[1 - e^{-X} \mid X > VaR_{0.99}]$ evaluated in the LGD formula; Sections 16-17) and LGD6 (the tail-averaged LGD; Section 18); LGD7 (GARCH-EVT) will be added in a later section. The appendix also builds the full shock grid and tail node table that Section 23 exports.
+
+# %% [markdown]
+# ### 19. Expected Shortfall at higher confidence levels ($p$ = 0.99, 0.995, 0.999)
+#
+# Sections 11-12 report $ES_{0.99}$. With the fitted model unchanged ($u^*$, $\hat\xi$, $\hat\sigma$, $\zeta_u$), this section reports, for $p \in \{0.99, 0.995, 0.999\}$, the daily $VaR_p$, the daily $ES_p$ (log-loss units) and the arithmetic price shock $\mathbb{E}[1 - e^{-X} \mid X > VaR_p]$, reusing `gpd_value_at_risk`, `gpd_expected_shortfall` and `gpd_expected_price_drop` of Section 11.
+#
+# The 95% interval of $ES_p$ is the bootstrap of Section 12 (`bootstrap_expected_shortfall`, same $B$ = `N_BOOTSTRAP_ES`, same random stream `es_bootstrap`). The $B$ replicates $(\xi^*_b, \sigma^*_b)$ stored in `bootstrap_replicates` are re-evaluated with the closed-form $ES_p$ at each level; this is identical to calling `bootstrap_expected_shortfall` again with the same stream for each $p$ (the resamples and refits do not depend on $p$), without repeating the MLE refits. The replicates are therefore paired across levels, and the $p = 0.99$ rows must reproduce Sections 11-12 exactly; the cell below checks it. The interval refers to `es` (log-loss units), not to the price shock.
+#
+# **$p = 0.999$ is an out-of-sample extrapolation.** The return period of a $p$-level daily loss is $1/(1-p)$ days: 100 days for $p$ = 0.99, 200 for 0.995 and **1,000 for 0.999, which exceeds the 730 observations of each window** (the expected number of sample days beyond $VaR_{0.999}$ is 0.73). The figure rests entirely on the GPD shape $\hat\xi$ extrapolated beyond the data and cannot be checked against history. The bootstrap interval only captures the sampling error of $(\hat\xi, \hat\sigma)$ **given** that the GPD form holds, so it understates the model risk at this level. The column `out_of_sample` is `True` when the return period exceeds the number of observations, and the rows are shaded.
+
+# %%
+ES_LEVELS: tuple[float, ...] = (0.99, 0.995, 0.999)
+if CONFIDENCE_LEVEL not in ES_LEVELS:
+    raise ValueError(f"ES_LEVELS {ES_LEVELS} must include CONFIDENCE_LEVEL = {CONFIDENCE_LEVEL}")
+
+
+def return_period_days(p: float, horizon_days: int = 1) -> float:
+    """Mean number of days between two exceedances of VaR_p of the h-day loss, h / (1 - p)."""
+    return horizon_days / (1.0 - p)
+
+
+def is_out_of_sample(p: float, n_obs: int, horizon_days: int = 1) -> bool:
+    """Flag a risk level whose return period exceeds the number of daily observations of the window."""
+    return return_period_days(p, horizon_days) > n_obs
+
+
+def bootstrap_es_at_level(model: TailModel, replicates: pd.DataFrame, p: float) -> pd.Series:
+    """ES_p of every bootstrap replicate of Section 12; failed fits and replicates with xi* >= 1 stay NaN."""
+    es_at_level = pd.Series(np.nan, index=replicates.index, name="es")
+    for b in replicates.index[replicates["es"].notna()]:
+        es_at_level[b] = gpd_expected_shortfall(
+            model.selection.threshold, replicates.at[b, "xi"], replicates.at[b, "sigma"], model.zeta_u, p
+        )
+    return es_at_level
+
+
+multilevel_rows: list[dict[str, object]] = []
+for scenario_key in SCENARIOS:
+    for asset in ASSETS:
+        model = tail_models[scenario_key][asset]
+        for level in ES_LEVELS:
+            params = (model.selection.threshold, model.fit.xi, model.fit.sigma, model.zeta_u, level)
+            valid_es = bootstrap_es_at_level(model, bootstrap_replicates[scenario_key][asset], level).dropna()
+            if valid_es.size < 0.95 * N_BOOTSTRAP_ES:
+                logger.warning(
+                    "[%s] %s p=%s: only %d/%d valid ES bootstrap replicates",
+                    scenario_key, asset, level, valid_es.size, N_BOOTSTRAP_ES,
+                )
+            multilevel_rows.append(
+                {
+                    "scenario": scenario_key,
+                    "asset": asset,
+                    "confidence_level": level,
+                    "var": gpd_value_at_risk(*params),
+                    "es": gpd_expected_shortfall(*params),
+                    "es_ci_low": valid_es.quantile(ci_alpha / 2),
+                    "es_ci_high": valid_es.quantile(1.0 - ci_alpha / 2),
+                    "es_price_drop": gpd_expected_price_drop(*params),
+                    "return_period_days": return_period_days(level),
+                    "n_obs": model.n_obs,
+                    "out_of_sample": is_out_of_sample(level, model.n_obs),
+                }
+            )
+
+multilevel_df = pd.DataFrame(multilevel_rows).set_index(["scenario", "asset", "confidence_level"])
+
+# The p = 0.99 rows must reproduce Sections 11-12 (same model, same bootstrap stream).
+for scenario_key in SCENARIOS:
+    for asset in ASSETS:
+        reference = pd.concat(
+            [
+                risk_df.loc[(scenario_key, asset), ["var", "es", "es_price_drop"]],
+                bootstrap_summary_df.loc[(scenario_key, asset), ["es_ci_low", "es_ci_high"]],
+            ]
+        ).astype(float)
+        current = multilevel_df.loc[(scenario_key, asset, CONFIDENCE_LEVEL), reference.index].astype(float)
+        if not np.allclose(current, reference, rtol=1e-12, atol=0.0):
+            raise ValueError(f"[{scenario_key}] {asset}: p = {CONFIDENCE_LEVEL} row differs from Sections 11-12")
+print(f"p = {CONFIDENCE_LEVEL} rows reproduce Sections 11-12 (VaR, ES, price drop and bootstrap CI) for all scenarios and assets")
+
+out_of_sample_levels = sorted(
+    multilevel_df.index.get_level_values("confidence_level")[multilevel_df["out_of_sample"].to_numpy()].unique()
+)
+logger.warning(
+    "%d/%d (scenario, asset, p) rows are out-of-sample extrapolations (return period > n_obs): p = %s",
+    int(multilevel_df["out_of_sample"].sum()), len(multilevel_df), out_of_sample_levels,
+)
+
+
+def shade_out_of_sample(frame: pd.DataFrame) -> pd.DataFrame:
+    """Row-wise CSS that shades the out-of-sample rows of a Styler."""
+    css = np.where(frame["out_of_sample"].to_numpy()[:, None], "background-color: #fde0dd", "")
+    return pd.DataFrame(np.broadcast_to(css, frame.shape), index=frame.index, columns=frame.columns)
+
+
+display(
+    multilevel_df.style.format(precision=4)
+    .format({"es_price_drop": "{:.2%}", "return_period_days": "{:,.0f}"})
+    .apply(shade_out_of_sample, axis=None)
+    .set_caption(
+        f"GPD-POT VaR_p, ES_p (daily log-loss) and ES price shock; {CI_LEVEL:.0%} bootstrap CI of ES (B = {N_BOOTSTRAP_ES}); "
+        "shaded: out-of-sample extrapolation"
+    )
+)
+
+
+# %% [markdown]
+# ### 20. Expected Shortfall of the $h$-day loss (Monte Carlo)
+#
+# The collateral can keep falling between the liquidation trigger and the moment the position is closed. The loss over $h$ days is the sum of the daily log-losses, $X^{(h)} = \sum_{i=1}^{h} X_{t+i}$, and the matching arithmetic price shock is $1 - e^{-X^{(h)}}$. The sum of $h$ GPD-tailed variables has no closed form, so $VaR_p^{(h)}$, $ES_p^{(h)} = \mathbb{E}[X^{(h)} \mid X^{(h)} > VaR_p^{(h)}]$ and $\mathbb{E}[1 - e^{-X^{(h)}} \mid X^{(h)} > VaR_p^{(h)}]$ are obtained by simulation from the fitted daily model, for $h \in \{1, 2, 3, 5\}$ and $p \in \{0.99, 0.995\}$.
+#
+# **Daily model (semi-parametric, consistent with $\zeta_u$).** Each daily loss is drawn independently from the distribution that the POT estimator of Section 11 describes:
+#
+# - with probability $1 - \zeta_u$: a uniform draw from the **empirical** losses $X \le u^*$ (the body, which includes the days with gains);
+# - with probability $\zeta_u$: $u^* + Y$ with $Y \sim GPD(\hat\xi, \hat\sigma)$ (the tail).
+#
+# For $h = 1$ and $1 - p < \zeta_u$, the $p$-quantile and the tail mean of this mixture are the closed forms of Section 11, so the simulation must reproduce them up to Monte Carlo error. The second cell below checks it (all $|z| < $ `MC_CHECK_MAX_Z`).
+#
+# **Simulation.** `N_MC_PATHS` paths of 5 daily losses per (scenario, asset) with a fixed seed (stream `horizon_mc` of `make_rng`); the sums for $h$ = 1, 2, 3, 5 are partial sums of the same paths (common random numbers, so the differences between horizons are not blurred by sampling noise). The Monte Carlo standard error of $ES$ uses $ES = VaR + \mathbb{E}[(X - VaR)^+]/(1-p)$: it is the sample standard deviation of $VaR + (X - VaR)^+/(1-p)$ divided by $\sqrt{N}$, which accounts for the estimation of the VaR. Both columns `*_mc_se` quantify only the simulation error, not the estimation error of $(\hat\xi, \hat\sigma)$ (that is the bootstrap of Section 19 for $h = 1$).
+#
+# **The i.i.d. assumption understates multi-day risk.** As in the rest of the notebook, the daily losses are independent. Real crypto returns show **volatility clustering**: a large loss is followed by large losses more often than an i.i.d. draw would suggest, which fattens the tail of the $h$-day sum. The simulated $ES^{(h)}$ for $h > 1$ should therefore be read as a lower reference, not as a conservative figure; the conditional GARCH-EVT alternative is pending (`docs/decisions.md`). In addition, the body is resampled from the same window, so its sample drift (a negative mean loss in a rising market) slightly lowers the $h$-day sums.
+#
+# The return period of the $h$-day loss is $h/(1-p)$ days, and the `out_of_sample` flag uses the same rule as Section 19 (return period > number of daily observations): for $p = 0.995$, $h = 5$ the return period is 1,000 days.
+#
+# While the paths are in memory, the loop also keeps the empirical quantiles of the $h$-day price shock at the tail nodes $u_j$ of Section 18 (`mc_tail_nodes`, for $h > 1$). They are the input of the tail-averaged LGD for multi-day horizons.
+
+# %%
+HORIZONS_DAYS: tuple[int, ...] = (1, 2, 3, 5)
+HORIZON_LEVELS: tuple[float, ...] = (0.99, 0.995)
+N_MC_PATHS: int = 1_000_000
+MC_CHECK_MAX_Z: float = 4.0
+
+if N_MC_PATHS < 200_000:
+    raise ValueError(f"N_MC_PATHS = {N_MC_PATHS} is too small for stable ES estimates at p = {max(HORIZON_LEVELS)}")
+
+
+def simulate_daily_losses(
+    model: TailModel, loss: pd.Series, n_paths: int, n_days: int, rng: np.random.Generator
+) -> np.ndarray:
+    """Draw i.i.d. daily losses from the empirical body below u* plus the fitted GPD tail above u*.
+
+    Args:
+        model: Fitted tail model; supplies u*, (xi, sigma) and zeta_u.
+        loss: Daily log-losses of the window, whose values <= u* form the empirical body.
+        n_paths: Number of simulated paths.
+        n_days: Number of consecutive days per path.
+        rng: Random generator.
+
+    Returns:
+        Array of shape (n_paths, n_days).
+
+    Raises:
+        ValueError: If the body and the exceedances do not add up to the sample size.
+    """
+    values = loss.to_numpy()
+    threshold = model.selection.threshold
+    body = values[values <= threshold]
+    if body.size + model.fit.n_exceedances != values.size:
+        raise ValueError(f"[{model.scenario}] {model.asset}: body and exceedances do not partition the sample")
+
+    draws = rng.choice(body, size=(n_paths, n_days), replace=True)
+    is_tail = rng.random((n_paths, n_days)) < model.zeta_u
+    draws[is_tail] = threshold + genpareto.rvs(
+        model.fit.xi, loc=0.0, scale=model.fit.sigma, size=int(is_tail.sum()), random_state=rng
+    )
+    return draws
+
+
+def expected_shortfall_with_se(values: np.ndarray, p: float) -> tuple[float, float, float]:
+    """Sample VaR_p, ES_p = E[X | X > VaR_p] and the Monte Carlo standard error of ES_p."""
+    value_at_risk = float(np.quantile(values, p))
+    expected_shortfall = float(values[values > value_at_risk].mean())
+    ru_terms = value_at_risk + np.maximum(values - value_at_risk, 0.0) / (1.0 - p)
+    return value_at_risk, expected_shortfall, float(ru_terms.std(ddof=1) / np.sqrt(values.size))
+
+
+horizon_rows: list[dict[str, object]] = []
+mc_tail_nodes: dict[tuple[str, str, float, int], np.ndarray] = {}
+for scenario_key in SCENARIOS:
+    for asset in ASSETS:
+        model = tail_models[scenario_key][asset]
+        daily_losses = simulate_daily_losses(
+            model, losses[scenario_key][asset], N_MC_PATHS, max(HORIZONS_DAYS), make_rng(scenario_key, asset, "horizon_mc")
+        )
+        cumulative_losses = daily_losses.cumsum(axis=1)
+        for horizon in HORIZONS_DAYS:
+            horizon_loss = cumulative_losses[:, horizon - 1]
+            horizon_price_shock = -np.expm1(-horizon_loss)  # 1 - exp(-X^(h))
+            for level in HORIZON_LEVELS:
+                value_at_risk, es_log, es_log_se = expected_shortfall_with_se(horizon_loss, level)
+                _, es_shock, es_shock_se = expected_shortfall_with_se(horizon_price_shock, level)
+                if horizon > 1:
+                    mc_tail_nodes[(scenario_key, asset, level, horizon)] = np.quantile(horizon_price_shock, tail_nodes(level))
+                horizon_rows.append(
+                    {
+                        "scenario": scenario_key,
+                        "asset": asset,
+                        "confidence_level": level,
+                        "horizon_days": horizon,
+                        "var_log_loss": value_at_risk,
+                        "es_log_loss": es_log,
+                        "es_log_loss_mc_se": es_log_se,
+                        "es_price_shock": es_shock,
+                        "es_price_shock_mc_se": es_shock_se,
+                        "n_paths": N_MC_PATHS,
+                        "return_period_days": return_period_days(level, horizon),
+                        "out_of_sample": is_out_of_sample(level, model.n_obs, horizon),
+                    }
+                )
+        del daily_losses, cumulative_losses
+
+horizon_df = pd.DataFrame(horizon_rows).set_index(["scenario", "asset", "confidence_level", "horizon_days"]).sort_index()
+if min(HORIZONS_DAYS) != 1:
+    raise ValueError("HORIZONS_DAYS must include h = 1, the base of es_ratio_vs_h1 and of the closed-form check")
+horizon_df["es_ratio_vs_h1"] = horizon_df.groupby(level=["scenario", "asset", "confidence_level"])["es_log_loss"].transform(
+    lambda es: es / es.iloc[0]  # rows are sorted by horizon, so iloc[0] is h = 1
+)
+print(f"Monte Carlo: {N_MC_PATHS:,} paths x {max(HORIZONS_DAYS)} days per (scenario, asset); {len(horizon_df)} result rows")
+
+
+# %%
+# Check: h = 1 must reproduce the closed forms of Sections 11 and 19 within Monte Carlo error.
+consistency_rows: list[dict[str, object]] = []
+for scenario_key in SCENARIOS:
+    for asset in ASSETS:
+        for level in HORIZON_LEVELS:
+            simulated = horizon_df.loc[(scenario_key, asset, level, 1)]
+            closed_form = multilevel_df.loc[(scenario_key, asset, level)]
+            consistency_rows.append(
+                {
+                    "scenario": scenario_key,
+                    "asset": asset,
+                    "confidence_level": level,
+                    "var_closed_form": closed_form["var"],
+                    "var_mc": simulated["var_log_loss"],
+                    "es_closed_form": closed_form["es"],
+                    "es_mc": simulated["es_log_loss"],
+                    "es_z": (simulated["es_log_loss"] - closed_form["es"]) / simulated["es_log_loss_mc_se"],
+                    "shock_closed_form": closed_form["es_price_drop"],
+                    "shock_mc": simulated["es_price_shock"],
+                    "shock_z": (simulated["es_price_shock"] - closed_form["es_price_drop"]) / simulated["es_price_shock_mc_se"],
+                }
+            )
+
+consistency_df = pd.DataFrame(consistency_rows).set_index(["scenario", "asset", "confidence_level"])
+max_abs_z = float(consistency_df[["es_z", "shock_z"]].abs().to_numpy().max())
+display(
+    consistency_df.style.format(precision=4)
+    .format({"shock_closed_form": "{:.3%}", "shock_mc": "{:.3%}", "es_z": "{:+.2f}", "shock_z": "{:+.2f}"})
+    .set_caption("Check: h = 1 Monte Carlo versus closed form (z = difference / Monte Carlo standard error)")
+)
+if max_abs_z > MC_CHECK_MAX_Z:
+    raise ValueError(f"h = 1 Monte Carlo does not reproduce the closed form: max |z| = {max_abs_z:.2f} > {MC_CHECK_MAX_Z}")
+print(f"h = 1 Monte Carlo reproduces the closed form for all {len(consistency_df)} cases: max |z| = {max_abs_z:.2f} <= {MC_CHECK_MAX_Z}")
+
+
+# %%
+RESULT_ROW_ORDER = pd.MultiIndex.from_product([SCENARIOS, ASSETS], names=["scenario", "asset"])
+for level in HORIZON_LEVELS:
+    at_level = horizon_df.xs(level, level="confidence_level")
+    display(
+        at_level["es_price_shock"].unstack("horizon_days").reindex(RESULT_ROW_ORDER)
+        .style.format("{:.2%}")
+        .set_caption(f"ES price shock of the h-day loss, p = {level} (columns: horizon h in days)")
+    )
+    display(
+        at_level["es_log_loss"].unstack("horizon_days").reindex(RESULT_ROW_ORDER)
+        .style.format(precision=4)
+        .set_caption(f"ES of the h-day log-loss, p = {level} (columns: horizon h in days)")
+    )
+    display(
+        at_level["es_ratio_vs_h1"].unstack("horizon_days").reindex(RESULT_ROW_ORDER)
+        .style.format(precision=2)
+        .set_caption(f"ES(h) / ES(1), p = {level} (square-root-of-time reference: " + ", ".join(f"h={h}: {np.sqrt(h):.2f}" for h in HORIZONS_DAYS) + ")")
+    )
+
+
+# %% [markdown]
+# ### 21. ES price shocks versus break-even shocks at all levels and horizons
+#
+# Section 17 compares the $ES_{0.99}$ price shock at $h = 1$ with the break-evens of Section 16. This section repeats the comparison, through the same function `compare_with_breakeven`, for every level and horizon of the appendix: the closed form for $h = 1$ ($p$ = 0.99, 0.995, 0.999; Section 19) and the Monte Carlo for $h = 2, 3, 5$ ($p$ = 0.99, 0.995; Section 20). The colour code is that of Section 17 (red: the shock exceeds the break-even without bonus; orange: it exceeds only the break-even with bonus).
+#
+# `shock_grid_df` stacks all the closed-form and Monte Carlo ES results in one long grid; it is the table that Section 23.2 exports. `breakeven_comparison_all_df` adds the break-even columns and `lgd_hf1`. The Monte Carlo rows inherit the i.i.d. limitation of Section 20, and the $p$ = 0.999 column is an extrapolation (Section 19).
+
+# %%
+SHOCK_GRID_COLUMNS: list[str] = [
+    "scenario", "asset", "confidence_level", "horizon_days", "method",
+    "es_log_loss", "es_price_shock", "ci_low", "ci_high", "out_of_sample_flag",
+]
+METHOD_ORDER: dict[str, int] = {"closed_form": 0, "monte_carlo": 1}
+
+
+def build_shock_grid() -> pd.DataFrame:
+    """Stack the closed-form (h = 1) and Monte Carlo (h >= 1) ES results into one long grid.
+
+    ``ci_low`` / ``ci_high`` are the bootstrap percentile interval of ``es_log_loss`` of Section 19 and are NaN
+    for the Monte Carlo rows.
+    """
+    closed_form = (
+        multilevel_df.reset_index()
+        .assign(horizon_days=1, method="closed_form")
+        .rename(
+            columns={
+                "es": "es_log_loss", "es_price_drop": "es_price_shock",
+                "es_ci_low": "ci_low", "es_ci_high": "ci_high", "out_of_sample": "out_of_sample_flag",
+            }
+        )
+    )
+    monte_carlo = (
+        horizon_df.reset_index()
+        .assign(method="monte_carlo", ci_low=np.nan, ci_high=np.nan)
+        .rename(columns={"out_of_sample": "out_of_sample_flag"})
+    )
+    grid = pd.concat([closed_form[SHOCK_GRID_COLUMNS], monte_carlo[SHOCK_GRID_COLUMNS]], ignore_index=True)
+    order = grid.assign(
+        _scenario=grid["scenario"].map(SCENARIOS.index),
+        _asset=grid["asset"].map(ASSETS.index),
+        _method=grid["method"].map(METHOD_ORDER),
+    ).sort_values(["_scenario", "_asset", "_method", "confidence_level", "horizon_days"], kind="stable")
+    return order[SHOCK_GRID_COLUMNS].reset_index(drop=True)
+
+
+shock_grid_df = build_shock_grid()
+
+is_compared = (shock_grid_df["method"] == "closed_form") | (shock_grid_df["horizon_days"] > 1)
+breakeven_comparison_all_df = compare_with_breakeven(shock_grid_df.loc[is_compared])
+
+for scenario_key in SCENARIOS:
+    display(style_comparison(comparison_wide_table(scenario_key, breakeven_comparison_all_df), scenario_key))
 
 
 # %%
@@ -1690,9 +2032,95 @@ for scenario_key in SCENARIOS:
 
 
 # %% [markdown]
-# ## 20. Manual export of $ES_{0.99}$ collateral shocks (test dump, not for production)
+# ### 22. Tail-averaged LGD at all levels and horizons
 #
-# This section is the only part of the notebook that writes to disk. It dumps the parametric $ES_{0.99}$ shock of every collateral asset and market regime to `data/02_interim/notebook_export_evt_shocks_not_for_prod.csv`, in long format with one row per `(scenario, asset)`; scenarios are labelled by their raw-data folder (`baseline_mar2024`, `stress_aug2024`). The file name flags it as a manual test dump of this notebook: it is **not** the official artefact of the automated pipeline and must not be consumed in production.
+# The tail-averaged LGD of Section 18 is evaluated here for every series of the shock grid of Section 21. The nodes $u_j$ of a series are the closed-form quantiles of Section 11 for $h = 1$ ($p$ = 0.99, 0.995, 0.999) and the empirical quantiles of the Monte Carlo $h$-day price shock of Section 20 for $h > 1$, which is the comonotonic coupling of the simulated sums (same rank). `build_tail_node_table` stacks all the series (it is the table that Section 23.3 exports) and `single_asset_lgd_table` of Section 18 is applied to the comparison of Section 21: for the closed-form rows the node average must reproduce the semi-closed form at every level, and the tail-averaged LGD is never below the plug-in LGD.
+#
+# `share_from_out_of_sample` is the part of `lgd_tail_hf1` that comes from nodes whose return period $h/(1-u)$ exceeds the number of daily observations; it grows with the level and the horizon, so the tail-averaged LGD of the far levels rests on the extrapolated $\hat\xi$.
+
+# %%
+TAIL_GROUP_COLUMNS: list[str] = ["scenario", "asset", "confidence_level", "horizon_days", "method"]
+TAIL_NODE_KEY_COLUMNS: list[str] = TAIL_GROUP_COLUMNS + ["node"]
+
+
+# The vectorised quantile must reproduce the scalar VaR of Section 11 at every level of ES_LEVELS.
+for scenario_key in SCENARIOS:
+    for asset in ASSETS:
+        model = tail_models[scenario_key][asset]
+        params = (model.selection.threshold, model.fit.xi, model.fit.sigma, model.zeta_u)
+        for level in ES_LEVELS:
+            vectorised = gpd_tail_quantile(*params, np.array([level]))[0]
+            if not np.isclose(vectorised, gpd_value_at_risk(*params, level), rtol=1e-12, atol=0.0):
+                raise ValueError(f"[{scenario_key}] {asset}: gpd_tail_quantile differs from gpd_value_at_risk at p = {level}")
+
+
+def build_tail_node_table() -> pd.DataFrame:
+    """Price shock at the tail nodes of every (scenario, asset, level, horizon, method) of the tail-averaged LGD.
+
+    Closed form for h = 1 at every level of ES_LEVELS; Monte Carlo quantiles of Section 20 for h > 1.
+    """
+    blocks: list[pd.DataFrame] = []
+    for scenario_key in SCENARIOS:
+        for asset in ASSETS:
+            model = tail_models[scenario_key][asset]
+            series: list[tuple[float, int, str, np.ndarray]] = [
+                (
+                    level, 1, "closed_form",
+                    closed_form_tail_shocks(model, level),
+                )
+                for level in ES_LEVELS
+            ]
+            series += [
+                (level, horizon, "monte_carlo", mc_tail_nodes[(scenario_key, asset, level, horizon)])
+                for level in HORIZON_LEVELS
+                for horizon in HORIZONS_DAYS
+                if horizon > 1
+            ]
+            for level, horizon, method, shocks in series:
+                blocks.append(
+                    pd.DataFrame(
+                        {
+                            "scenario": scenario_key, "asset": asset, "confidence_level": level, "horizon_days": horizon,
+                            "method": method, "node": np.arange(1, N_TAIL_NODES + 1), "u": tail_nodes(level), "price_shock": shocks,
+                        }
+                    )
+                )
+    return pd.concat(blocks, ignore_index=True)
+
+
+tail_node_df = build_tail_node_table()
+tail_node_lookup_all: dict[tuple, np.ndarray] = {
+    key: group.sort_values("node")["price_shock"].to_numpy() for key, group in tail_node_df.groupby(TAIL_GROUP_COLUMNS)
+}
+print(f"Tail nodes: {len(tail_node_lookup_all)} (scenario, asset, level, horizon, method) series x {N_TAIL_NODES} nodes = {len(tail_node_df):,} rows")
+
+
+# %%
+lgd_tail_all_df = single_asset_lgd_table(breakeven_comparison_all_df, tail_node_lookup_all)
+print(
+    f"Single-asset LGD at HF = 1 at every level and horizon: node averages reproduce the semi-closed form within {TAIL_NODE_TOLERANCE:g} "
+    "and the tail-averaged LGD is never below the plug-in LGD."
+)
+display(
+    lgd_tail_all_df.pivot_table(index=["scenario", "aave_symbol"], columns=["method", "confidence_level", "horizon_days"], values="lgd_tail_hf1")
+    .style.format("{:.2%}", na_rep="-")
+    .set_caption("Tail-averaged LGD at HF = 1 by level and horizon (columns: method, p, h)")
+)
+
+
+# %% [markdown]
+# ## 23. Exports (manual test dumps, not for production)
+#
+# This is the only section of the notebook that writes to disk, and it comes last because two of the files need the appendix tables (the full shock grid and the full tail node table). The four files follow the same pattern and carry the same disclaimer: validate, write, reload and compare exactly with the in-memory table; they are manual test dumps of this notebook, not the official artefact of the automated pipeline, and must not be consumed in production; each one is overwritten on every run. The objects built in the previous sections are only read, never modified. Scenarios are labelled by their raw-data folder (`baseline_mar2024`, `stress_aug2024`).
+#
+# - Section 23.1: `notebook_export_evt_shocks_not_for_prod.csv`, the $ES_{0.99}$ collateral shocks.
+# - Section 23.2: `evt_shock_grid_not_for_prod.csv` and `evt_breakeven_not_for_prod.csv`, the ES shock grid and the break-even shocks.
+# - Section 23.3: `evt_tail_shock_nodes_not_for_prod.csv`, the tail shock nodes that notebook 04 reads.
+
+# %% [markdown]
+# ### 23.1 Manual export of $ES_{0.99}$ collateral shocks (test dump, not for production)
+#
+# It dumps the parametric $ES_{0.99}$ shock of every collateral asset and market regime to `data/02_interim/notebook_export_evt_shocks_not_for_prod.csv`, in long format with one row per `(scenario, asset)`; scenarios are labelled by their raw-data folder (`baseline_mar2024`, `stress_aug2024`). The file name flags it as a manual test dump of this notebook: it is **not** the official artefact of the automated pipeline and must not be consumed in production.
 #
 # Exported columns:
 #
@@ -1852,18 +2280,18 @@ display(
 
 
 # %% [markdown]
-# ## 21. Manual export of the ES shock grid and the break-even shocks (test dump, not for production)
+# ### 23.2 Manual export of the ES shock grid and the break-even shocks (test dump, not for production)
 #
-# Two further manual test dumps follow the same pattern and carry the same disclaimer as Section 20: validate, write, reload and compare exactly with the in-memory table; not the official artefact of the automated pipeline; overwritten on every run. The Section 20 file is not modified. Scenarios are labelled by their raw-data folder.
+# Two further manual test dumps follow the same pattern and carry the same disclaimer as Section 23.1: validate, write, reload and compare exactly with the in-memory table; not the official artefact of the automated pipeline; overwritten on every run. The Section 23.1 file is not modified. Scenarios are labelled by their raw-data folder.
 #
 # **`data/02_interim/evt_shock_grid_not_for_prod.csv`** (long format, one row per `(scenario, asset, confidence_level, horizon_days, method)`; 88 rows = 2 scenarios $\times$ 4 assets $\times$ (3 closed-form levels at $h = 1$ + 4 horizons $\times$ 2 levels by Monte Carlo)):
 #
-# - `method`: `closed_form` (Sections 11 and 16, $h = 1$, $p$ = 0.99, 0.995, 0.999) or `monte_carlo` (Section 17, $h$ = 1, 2, 3, 5, $p$ = 0.99, 0.995; the $h = 1$ rows repeat the closed-form check).
+# - `method`: `closed_form` (Sections 11 and 19, $h = 1$, $p$ = 0.99, 0.995, 0.999) or `monte_carlo` (Section 20, $h$ = 1, 2, 3, 5, $p$ = 0.99, 0.995; the $h = 1$ rows repeat the closed-form check).
 # - `es_log_loss`, `es_price_shock`: $ES_p$ of the $h$-day log-loss and the matching arithmetic price shock $\mathbb{E}[1 - e^{-X^{(h)}} \mid X^{(h)} > VaR_p^{(h)}]$.
-# - `ci_low`, `ci_high`: bootstrap 95% percentile interval of **`es_log_loss`** (Section 16; it does not refer to `es_price_shock`); NaN for the Monte Carlo rows, where the simulation error is reported in Section 17 but the estimation error of $(\hat\xi, \hat\sigma)$ is not propagated.
+# - `ci_low`, `ci_high`: bootstrap 95% percentile interval of **`es_log_loss`** (Section 19; it does not refer to `es_price_shock`); NaN for the Monte Carlo rows, where the simulation error is reported in Section 20 but the estimation error of $(\hat\xi, \hat\sigma)$ is not propagated.
 # - `out_of_sample_flag`: `True` when the return period `horizon_days / (1 - confidence_level)` exceeds the number of daily observations of the window (730): $p$ = 0.999 at $h = 1$ and $p$ = 0.995 at $h = 5$. These values extrapolate beyond the data.
 #
-# **`data/02_interim/evt_breakeven_not_for_prod.csv`** (one row per `(scenario, asset, aave_symbol)`; 10 rows): `lt` and `lb` from `load_reserve_params` at $t$, and `breakeven_no_bonus` $= 1 - LT$, `breakeven_with_bonus` $= 1 - LT\,(1 + LB)$ (Section 18).
+# **`data/02_interim/evt_breakeven_not_for_prod.csv`** (one row per `(scenario, asset, aave_symbol)`; 10 rows): `lt` and `lb` from `load_reserve_params` at $t$, and `breakeven_no_bonus` $= 1 - LT$, `breakeven_with_bonus` $= 1 - LT\,(1 + LB)$ (Section 16).
 #
 # Before writing, the grid is checked for the expected number of rows and unique keys, finite values, $0 <$ `es_price_shock` $< 1$ and `es_price_shock` $\le 1 - e^{-\text{es\_log\_loss}}$ (Jensen), a bootstrap interval present exactly for the closed-form rows and well ordered, strictly increasing ES in $p$, and an `out_of_sample_flag` consistent with its definition. The break-even table is checked for finite values, $LT \in (0,1)$, $LB \in [0,1)$, the two formulas and the ordering $0 <$ with bonus $\le$ no bonus $< 1$.
 
@@ -1878,7 +2306,7 @@ SCENARIO_FOLDER: dict[str, str] = {key: folder for folder, key in SCENARIO_KEY.i
 
 
 def build_shock_grid_export_table(grid: pd.DataFrame) -> pd.DataFrame:
-    """Label the scenarios of the shock grid of Section 19 by their raw-data folder and fix the column dtypes.
+    """Label the scenarios of the shock grid of Section 21 by their raw-data folder and fix the column dtypes.
 
     Raises:
         KeyError: If a required column is missing or a scenario has no folder.
@@ -1897,7 +2325,7 @@ def build_shock_grid_export_table(grid: pd.DataFrame) -> pd.DataFrame:
 
 
 def build_breakeven_export_table(breakeven: pd.DataFrame) -> pd.DataFrame:
-    """Label the scenarios of the break-even table of Section 18 by their raw-data folder.
+    """Label the scenarios of the break-even table of Section 16 by their raw-data folder.
 
     Raises:
         KeyError: If a scenario has no raw-data folder.
@@ -2040,328 +2468,14 @@ display(
 
 
 # %% [markdown]
-# ## 22. Tail-averaged LGD (the second Jensen) and the tail shock nodes (test dump, not for production)
+# ### 23.3 Manual export of the tail shock nodes (test dump, not for production)
 #
-# **The LGD is a stop-loss on the price shock.** For a position liquidated at $HF_{entry}$ with collateral shares $s_k$ (summing to 1) and price shocks $S_k$, the LGD of `docs/decisions.md` can be rewritten with $c = HF_{entry} / (LT\,(1 + LB))$, the portfolio shock $S = \sum_k s_k S_k$ and the break-even $s^* = 1 - 1/c$:
-#
-# $$
-# \mathrm{LGD} = \max\Big(0,\ 1 - c\,\textstyle\sum_k s_k (1 - S_k)\Big) = c\,(S - s^*)^+ ,
-# $$
-#
-# the payoff of a stop-loss contract on $S$ with priority $s^*$ (at $HF_{entry} = 1$ and one asset, $s^* = 1 - LT(1 + LB)$, the break-even of Section 18).
-#
-# **Two Jensen inequalities.** Section 11 already handles the first one: the GPD lives in log-losses and $1 - e^{-x}$ is concave, so the price shock is computed as $\mathbb{E}[1 - e^{-X} \mid X > VaR_p]$ and not as $1 - e^{-ES_p}$. The second one goes the other way: $(S - s^*)^+$ is **convex**, so evaluating the LGD at the mean tail shock (the plug-in LGD of notebook 04, variant V1) underestimates the mean LGD over the same tail,
-#
-# $$
-# \mathbb{E}\big[\mathrm{LGD}(S) \mid \text{tail}\big] \;\ge\; \mathrm{LGD}\big(\mathbb{E}[S \mid \text{tail}]\big).
-# $$
-#
-# The gap is not of second order: when the mean shock sits below $s^*$ the plug-in LGD is exactly 0, although a part of the tail lies beyond $s^*$. It vanishes only when the whole tail is beyond $s^*$, where the LGD is linear.
-#
-# **Tail-averaged LGD.** With comonotonic shocks every asset sits at the same quantile $u$, so the average over the tail is a one-dimensional integral,
-#
-# $$
-# \overline{\mathrm{LGD}}_p = \frac{1}{1 - p} \int_p^1 \mathrm{LGD}\big(s_1(u), \dots, s_K(u)\big)\, du, \qquad s_k(u) = 1 - e^{-F_k^{-1}(u)} .
-# $$
-#
-# Because the LGD is non-decreasing in $u$, $VaR_u(\mathrm{LGD}) = \mathrm{LGD}(VaR_u)$, and the quantile representation of the ES gives $\overline{\mathrm{LGD}}_p = ES_p(\mathrm{LGD})$: the **ES of the loss**, instead of the loss at the mean shock. The comonotonic coupling is still the conservative bound: the ES preserves the increasing convex order, and the comonotonic sum dominates every other dependence structure with the same marginals in that order (Dhaene et al., 2002).
-#
-# **Discretisation.** The integral is evaluated on the `N_TAIL_NODES` midpoint nodes $u_j$ of Section 17 (with 1,000 nodes the error of the mean price shock is about $2 \cdot 10^{-5}$). For $h = 1$ the nodes are the closed-form quantiles of Section 11; for $h > 1$ they are the empirical quantiles of the Monte Carlo $h$-day price shock of Section 17, which is the comonotonic coupling of the simulated sums (same rank). For a single asset at $HF_{entry} = 1$ there is also a semi-closed form: with $x^* = -\ln(LT(1+LB))$ and $x_0 = \max(VaR_p, x^*)$, threshold stability gives $X - x_0 \mid X > x_0 \sim GPD(\xi, \sigma + \xi(x_0 - u^*))$ and
-#
-# $$
-# \mathbb{E}[\mathrm{LGD} \mid X > VaR_p] = \mathbb{P}(X > x_0 \mid X > VaR_p)\,\Big(1 - \frac{e^{-x_0}\,\mathbb{E}[e^{-Z}]}{LT(1+LB)}\Big), \qquad Z \sim GPD(\xi, \sigma + \xi(x_0 - u^*)),
-# $$
-#
-# which the node average must reproduce (checked below).
-#
-# **Outputs.**
-#
-# - The single-asset table: the plug-in `lgd_hf1` of Section 19 against the tail-averaged `lgd_tail_hf1`, the share of the tail beyond the break-even, and `share_from_out_of_sample`, the part of `lgd_tail_hf1` that comes from nodes whose return period $h/(1-u)$ exceeds the number of daily observations. Most of the tail-averaged LGD comes from the far tail, so it rests on the extrapolated $\hat\xi$: the ES itself averages the same quantiles, but there the far tail weighs less.
-# - A bootstrap 95% interval of both LGDs at $p = 0.99$, $h = 1$, from the $(\xi^*_b, \sigma^*_b)$ replicates of Section 12 ($u^*$ and $\zeta_u$ fixed, evaluated on the nodes), with the share of replicates in which the plug-in LGD is exactly 0. The plug-in LGD jumps between 0 and a positive value inside the sampling uncertainty; the tail average does not.
-# - Two figures for WETH: the stop-loss (hockey stick) against the distribution of the ETH price shock over the tail, and the bootstrap distributions.
-# - The manual test dump `data/02_interim/evt_tail_shock_nodes_not_for_prod.csv` (long format, one row per `(scenario, asset, confidence_level, horizon_days, method, node)`; 72,000 rows = 2 scenarios $\times$ 4 assets $\times$ (3 closed-form levels at $h = 1$ + 3 horizons $h > 1$ $\times$ 2 levels by Monte Carlo) $\times$ 1,000 nodes), with columns `u` and `price_shock`. Notebook 04 reads it to compute the tail-averaged LGD of every wallet. Before writing, it is checked for the expected rows and unique keys, finite values, $u$ strictly increasing inside $(p, 1)$, a non-decreasing price shock in $(0, 1)$, and a node mean equal to `es_price_shock` of the Section 21 grid within `TAIL_NODE_TOLERANCE`; after writing, the file is read back and compared exactly. Same disclaimer as Sections 20-21.
+# `data/02_interim/evt_tail_shock_nodes_not_for_prod.csv`: long format, one row per `(scenario, asset, confidence_level, horizon_days, method, node)`; 72,000 rows = 2 scenarios $\times$ 4 assets $\times$ (3 closed-form levels at $h = 1$ + 3 horizons $h > 1$ $\times$ 2 levels by Monte Carlo) $\times$ 1,000 nodes, with columns `u` and `price_shock` (the table built in Section 22). Notebook 04 reads it to compute the tail-averaged LGD of every wallet. Before writing, it is checked for the expected rows and unique keys, finite values, $u$ strictly increasing inside $(p, 1)$, a non-decreasing price shock in $(0, 1)$, and a node mean equal to `es_price_shock` of the shock grid of Section 23.2 within `TAIL_NODE_TOLERANCE`; after writing, the file is read back and compared exactly. Same disclaimer as Sections 23.1-23.2.
 
 # %%
 TAIL_NODES_EXPORT_PATH: Path = INTERIM_DATA_DIR / "evt_tail_shock_nodes_not_for_prod.csv"
-TAIL_NODE_TOLERANCE: float = 1e-4
-TAIL_GROUP_COLUMNS: list[str] = ["scenario", "asset", "confidence_level", "horizon_days", "method"]
-TAIL_NODE_KEY_COLUMNS: list[str] = TAIL_GROUP_COLUMNS + ["node"]
-FIGURE_SYMBOL: str = "WETH"
 
 
-def gpd_tail_quantile(threshold: float, xi: float, sigma: float, zeta_u: float, u: np.ndarray) -> np.ndarray:
-    """Vectorised POT tail quantile F^{-1}(u) (the VaR_u of Section 11) for 1 - zeta_u < u < 1.
-
-    Raises:
-        ValueError: If zeta_u is not in (0, 1) or some u does not lie beyond the threshold.
-    """
-    if not 0.0 < zeta_u < 1.0:
-        raise ValueError(f"zeta_u must lie in (0, 1), got {zeta_u}")
-    tail_ratio = (1.0 - np.asarray(u, dtype=float)) / zeta_u
-    if np.any((tail_ratio <= 0.0) | (tail_ratio >= 1.0)):
-        raise ValueError(f"u must lie in (1 - zeta_u, 1) = ({1.0 - zeta_u:.4f}, 1)")
-    if abs(xi) < XI_ZERO_TOL:
-        return threshold - sigma * np.log(tail_ratio)
-    return threshold + sigma / xi * (tail_ratio ** (-xi) - 1.0)
-
-
-def lgd_single_asset_hf1(price_shock: float | np.ndarray, lt: float, lb: float) -> np.ndarray:
-    """LGD of a one-asset position liquidated at HF = 1: max(0, 1 - (1 - s) / (LT (1 + LB)))."""
-    return np.maximum(0.0, 1.0 - (1.0 - np.asarray(price_shock, dtype=float)) / (lt * (1.0 + lb)))
-
-
-def gpd_expected_lgd_hf1(
-    threshold: float, xi: float, sigma: float, zeta_u: float, p: float, lt: float, lb: float
-) -> tuple[float, float]:
-    """Semi-closed E[LGD(1 - exp(-X)) | X > VaR_p] of a one-asset position at HF = 1.
-
-    Returns:
-        The tail-averaged LGD and the share of the tail beyond the break-even, P(X > x* | X > VaR_p).
-    """
-    value_at_risk = gpd_value_at_risk(threshold, xi, sigma, zeta_u, p)
-    coverage = lt * (1.0 + lb)
-    start = max(value_at_risk, -np.log(coverage))
-    beyond_var_scale = sigma + xi * (value_at_risk - threshold)
-    if abs(xi) < XI_ZERO_TOL:
-        share_above = float(np.exp(-(start - value_at_risk) / beyond_var_scale))
-    else:
-        share_above = float((1.0 + xi * (start - value_at_risk) / beyond_var_scale) ** (-1.0 / xi))
-    start_scale = sigma + xi * (start - threshold)
-    discount_factor = genpareto.expect(lambda z: np.exp(-z), args=(xi,), loc=0.0, scale=start_scale)
-    return float(share_above * (1.0 - np.exp(-start) * discount_factor / coverage)), share_above
-
-
-# The vectorised quantile must reproduce the scalar VaR of Section 11.
-for scenario_key in SCENARIOS:
-    for asset in ASSETS:
-        model = tail_models[scenario_key][asset]
-        params = (model.selection.threshold, model.fit.xi, model.fit.sigma, model.zeta_u)
-        for level in ES_LEVELS:
-            vectorised = gpd_tail_quantile(*params, np.array([level]))[0]
-            if not np.isclose(vectorised, gpd_value_at_risk(*params, level), rtol=1e-12, atol=0.0):
-                raise ValueError(f"[{scenario_key}] {asset}: gpd_tail_quantile differs from gpd_value_at_risk at p = {level}")
-
-
-def build_tail_node_table() -> pd.DataFrame:
-    """Price shock at the tail nodes of every (scenario, asset, level, horizon, method) of the tail-averaged LGD.
-
-    Closed form for h = 1 at every level of ES_LEVELS; Monte Carlo quantiles of Section 17 for h > 1.
-    """
-    blocks: list[pd.DataFrame] = []
-    for scenario_key in SCENARIOS:
-        for asset in ASSETS:
-            model = tail_models[scenario_key][asset]
-            series: list[tuple[float, int, str, np.ndarray]] = [
-                (
-                    level, 1, "closed_form",
-                    -np.expm1(-gpd_tail_quantile(model.selection.threshold, model.fit.xi, model.fit.sigma, model.zeta_u, tail_nodes(level))),
-                )
-                for level in ES_LEVELS
-            ]
-            series += [
-                (level, horizon, "monte_carlo", mc_tail_nodes[(scenario_key, asset, level, horizon)])
-                for level in HORIZON_LEVELS
-                for horizon in HORIZONS_DAYS
-                if horizon > 1
-            ]
-            for level, horizon, method, shocks in series:
-                blocks.append(
-                    pd.DataFrame(
-                        {
-                            "scenario": scenario_key, "asset": asset, "confidence_level": level, "horizon_days": horizon,
-                            "method": method, "node": np.arange(1, N_TAIL_NODES + 1), "u": tail_nodes(level), "price_shock": shocks,
-                        }
-                    )
-                )
-    return pd.concat(blocks, ignore_index=True)
-
-
-tail_node_df = build_tail_node_table()
-tail_node_lookup: dict[tuple, np.ndarray] = {
-    key: group.sort_values("node")["price_shock"].to_numpy() for key, group in tail_node_df.groupby(TAIL_GROUP_COLUMNS)
-}
-print(f"Tail nodes: {len(tail_node_lookup)} (scenario, asset, level, horizon, method) series x {N_TAIL_NODES} nodes = {len(tail_node_df):,} rows")
-
-
-# %%
-def single_asset_lgd_table() -> pd.DataFrame:
-    """Plug-in versus tail-averaged LGD at HF = 1 for every collateral symbol, level and horizon of Section 19."""
-    rows: list[dict[str, object]] = []
-    for _, row in breakeven_comparison_df.iterrows():
-        key = (row["scenario"], row["asset"], row["confidence_level"], row["horizon_days"], row["method"])
-        lgd_nodes = lgd_single_asset_hf1(tail_node_lookup[key], row["lt"], row["lb"])
-        lgd_tail = float(lgd_nodes.mean())
-        share_above = float((lgd_nodes > 0.0).mean())
-        if row["method"] == "closed_form":
-            model = tail_models[row["scenario"]][row["asset"]]
-            semi_closed, share_above = gpd_expected_lgd_hf1(
-                model.selection.threshold, model.fit.xi, model.fit.sigma, model.zeta_u, row["confidence_level"], row["lt"], row["lb"]
-            )
-            if abs(semi_closed - lgd_tail) > TAIL_NODE_TOLERANCE:
-                raise ValueError(f"{key} {row['aave_symbol']}: node average {lgd_tail:.6f} differs from the semi-closed form {semi_closed:.6f}")
-            lgd_tail = semi_closed
-        if lgd_tail < row["lgd_hf1"] - TAIL_NODE_TOLERANCE / (row["lt"] * (1.0 + row["lb"])):
-            raise ValueError(f"{key} {row['aave_symbol']}: tail-averaged LGD below the plug-in LGD (Jensen)")
-        out_of_sample = row["horizon_days"] / (1.0 - tail_nodes(row["confidence_level"])) > losses[row["scenario"]][row["asset"]].size
-        rows.append(
-            {
-                "scenario": row["scenario"], "aave_symbol": row["aave_symbol"], "confidence_level": row["confidence_level"],
-                "horizon_days": row["horizon_days"], "method": row["method"], "es_price_shock": row["es_price_shock"],
-                "breakeven_with_bonus": row["breakeven_with_bonus"], "tail_share_above_breakeven": share_above,
-                "lgd_hf1": row["lgd_hf1"], "lgd_tail_hf1": lgd_tail,
-                "share_from_out_of_sample": float(lgd_nodes[out_of_sample].sum() / lgd_nodes.sum()) if lgd_nodes.sum() > 0 else np.nan,
-            }
-        )
-    return pd.DataFrame(rows)
-
-
-lgd_tail_df = single_asset_lgd_table()
-print(
-    f"Single-asset LGD at HF = 1: node averages reproduce the semi-closed form within {TAIL_NODE_TOLERANCE:g} "
-    "and the tail-averaged LGD is never below the plug-in LGD."
-)
-headline_lgd = lgd_tail_df[
-    (lgd_tail_df["method"] == "closed_form") & np.isclose(lgd_tail_df["confidence_level"], CONFIDENCE_LEVEL)
-].set_index(["scenario", "aave_symbol"])
-display(
-    headline_lgd.drop(columns=["confidence_level", "horizon_days", "method"])
-    .style.format("{:.2%}")
-    .set_caption(f"Plug-in versus tail-averaged LGD at HF = 1, ES {CONFIDENCE_LEVEL} price shock, h = 1")
-)
-display(
-    lgd_tail_df.pivot_table(index=["scenario", "aave_symbol"], columns=["method", "confidence_level", "horizon_days"], values="lgd_tail_hf1")
-    .style.format("{:.2%}", na_rep="-")
-    .set_caption("Tail-averaged LGD at HF = 1 by level and horizon (columns: method, p, h)")
-)
-
-
-# %%
-def bootstrap_lgd_hf1(model: TailModel, replicates: pd.DataFrame, lt: float, lb: float, p: float) -> pd.DataFrame:
-    """Plug-in and tail-averaged LGD at HF = 1 of every valid bootstrap replicate of Section 12 (u* and zeta_u fixed).
-
-    Both are evaluated on the tail nodes, so the plug-in LGD uses the node mean of the price shock.
-    """
-    valid = replicates.dropna(subset=["es"])
-    u = tail_nodes(p)
-    rows: list[tuple[float, float]] = []
-    for xi_b, sigma_b in zip(valid["xi"], valid["sigma"]):
-        shocks = -np.expm1(-gpd_tail_quantile(model.selection.threshold, xi_b, sigma_b, model.zeta_u, u))
-        rows.append((float(lgd_single_asset_hf1(shocks.mean(), lt, lb)), float(lgd_single_asset_hf1(shocks, lt, lb).mean())))
-    return pd.DataFrame(rows, columns=["lgd_hf1", "lgd_tail_hf1"], index=valid.index)
-
-
-lgd_bootstrap: dict[tuple[str, str], pd.DataFrame] = {}
-lgd_ci_rows: list[dict[str, object]] = []
-for (scenario_key, asset, symbol), row in breakeven_df.iterrows():
-    replicates_lgd = bootstrap_lgd_hf1(
-        tail_models[scenario_key][asset], bootstrap_replicates[scenario_key][asset], row["lt"], row["lb"], CONFIDENCE_LEVEL
-    )
-    lgd_bootstrap[(scenario_key, symbol)] = replicates_lgd
-    point = headline_lgd.loc[(scenario_key, symbol)]
-    lgd_ci_rows.append(
-        {
-            "scenario": scenario_key, "aave_symbol": symbol,
-            "lgd_hf1": point["lgd_hf1"],
-            "lgd_hf1_ci_low": replicates_lgd["lgd_hf1"].quantile(ci_alpha / 2),
-            "lgd_hf1_ci_high": replicates_lgd["lgd_hf1"].quantile(1.0 - ci_alpha / 2),
-            "share_replicates_lgd_hf1_zero": float((replicates_lgd["lgd_hf1"] == 0.0).mean()),
-            "lgd_tail_hf1": point["lgd_tail_hf1"],
-            "lgd_tail_hf1_ci_low": replicates_lgd["lgd_tail_hf1"].quantile(ci_alpha / 2),
-            "lgd_tail_hf1_ci_high": replicates_lgd["lgd_tail_hf1"].quantile(1.0 - ci_alpha / 2),
-            "n_replicates": len(replicates_lgd),
-        }
-    )
-
-lgd_ci_df = pd.DataFrame(lgd_ci_rows).set_index(["scenario", "aave_symbol"])
-display(
-    lgd_ci_df.style.format({column: ("{:,.0f}" if column == "n_replicates" else "{:.2%}") for column in lgd_ci_df.columns})
-    .set_caption(f"Bootstrap {CI_LEVEL:.0%} interval of the plug-in and tail-averaged LGD at HF = 1 (ES {CONFIDENCE_LEVEL}, h = 1, B = {N_BOOTSTRAP_ES})")
-)
-
-
-# %%
-def plot_lgd_hockey_stick(symbol: str) -> None:
-    """Stop-loss LGD of a one-asset position at HF = 1 against the price-shock distribution over the ES tail."""
-    asset = AAVE_SYMBOL_TO_ASSET[symbol]
-    fig, axes = plt.subplots(1, len(SCENARIOS), figsize=(14, 5.2), sharey=True)
-    for ax, scenario_key in zip(axes, SCENARIOS):
-        model = tail_models[scenario_key][asset]
-        parameters = breakeven_df.loc[(scenario_key, asset, symbol)]
-        lgd_row = headline_lgd.loc[(scenario_key, symbol)]
-        color = SCENARIO_COLORS[scenario_key]
-
-        value_at_risk = gpd_value_at_risk(model.selection.threshold, model.fit.xi, model.fit.sigma, model.zeta_u, CONFIDENCE_LEVEL)
-        beyond_var_scale = model.fit.sigma + model.fit.xi * (value_at_risk - model.selection.threshold)
-        shock_grid = np.linspace(0.05, 0.30, 1001)
-        tail_grid = shock_grid[shock_grid > -np.expm1(-value_at_risk)]
-        density = genpareto.pdf(-np.log1p(-tail_grid) - value_at_risk, model.fit.xi, loc=0.0, scale=beyond_var_scale) / (1.0 - tail_grid)
-
-        density_ax = ax.twinx()
-        density_ax.fill_between(tail_grid, density, color=color, alpha=0.15, label=f"ETH price shock over the worst {1 - CONFIDENCE_LEVEL:.0%} of days")
-        beyond = tail_grid >= parameters["breakeven_with_bonus"]
-        density_ax.fill_between(
-            tail_grid[beyond], density[beyond], color=color, alpha=0.40,
-            label=f"beyond the break-even: {lgd_row['tail_share_above_breakeven']:.0%} of the tail",
-        )
-        density_ax.set_ylim(0.0, 1.8 * density.max())  # keeps the density below the legend
-        density_ax.set_yticks([])
-
-        ax.set_zorder(density_ax.get_zorder() + 1)
-        ax.patch.set_visible(False)
-        ax.plot(shock_grid, 100 * lgd_single_asset_hf1(shock_grid, parameters["lt"], parameters["lb"]), color="black", lw=2, label=f"LGD at HF = 1 ({symbol})")
-        ax.axvline(parameters["breakeven_with_bonus"], color="dimgrey", ls=":", lw=1.4, label=f"break-even with bonus = {parameters['breakeven_with_bonus']:.2%}")
-        ax.axvline(lgd_row["es_price_shock"], color=color, ls="--", lw=1.3, label=f"mean tail shock = {lgd_row['es_price_shock']:.2%}")
-        ax.axhline(100 * lgd_row["lgd_hf1"], color=color, ls="--", lw=1.0, label=f"LGD at the mean shock = {lgd_row['lgd_hf1']:.2%}")
-        ax.axhline(100 * lgd_row["lgd_tail_hf1"], color=color, ls="-", lw=1.8, label=f"mean LGD over the tail = {lgd_row['lgd_tail_hf1']:.2%}")
-
-        ax.set(title=f"{scenario_key} scenario", xlabel="Collateral price shock s", xlim=(shock_grid[0], shock_grid[-1]), ylim=(0.0, 20.0))
-        ax.xaxis.set_major_formatter(PercentFormatter(1.0, decimals=0))
-        handles, labels = ax.get_legend_handles_labels()
-        density_handles, density_labels = density_ax.get_legend_handles_labels()
-        ax.legend(handles + density_handles, labels + density_labels, fontsize=8, loc="upper left")
-    axes[0].set_ylabel("LGD (%)")
-    fig.suptitle(f"Second Jensen: LGD at the mean tail shock versus mean LGD over the tail ({symbol}, ES {CONFIDENCE_LEVEL}, h = 1)", fontsize=13, y=1.02)
-    fig.tight_layout()
-    plt.show()
-
-
-plot_lgd_hockey_stick(FIGURE_SYMBOL)
-
-
-# %%
-def plot_lgd_bootstrap(symbol: str) -> None:
-    """Bootstrap distributions of the plug-in and tail-averaged LGD at HF = 1, one panel per scenario."""
-    fig, axes = plt.subplots(1, len(SCENARIOS), figsize=(14, 4.5))
-    for ax, scenario_key in zip(axes, SCENARIOS):
-        replicates_lgd = 100 * lgd_bootstrap[(scenario_key, symbol)]
-        summary = lgd_ci_df.loc[(scenario_key, symbol)]
-        color = SCENARIO_COLORS[scenario_key]
-        bins = np.linspace(0.0, max(float(np.quantile(replicates_lgd.to_numpy(), 0.99)), 0.5), 41)
-        ax.hist(
-            replicates_lgd["lgd_hf1"].clip(upper=bins[-1]), bins=bins, color="grey", alpha=0.55,
-            label=f"LGD at the mean shock ({summary['share_replicates_lgd_hf1_zero']:.0%} of the replicates are 0)",
-        )
-        ax.hist(replicates_lgd["lgd_tail_hf1"].clip(upper=bins[-1]), bins=bins, color=color, alpha=0.55, label="mean LGD over the tail")
-        ax.axvline(100 * summary["lgd_tail_hf1"], color=color, lw=1.6)
-        for bound in ("lgd_tail_hf1_ci_low", "lgd_tail_hf1_ci_high"):
-            ax.axvline(100 * summary[bound], color=color, ls="--", lw=1.1)
-        ax.set(
-            title=(
-                f"{scenario_key}: mean LGD over the tail {summary['lgd_tail_hf1']:.2%} "
-                f"[{summary['lgd_tail_hf1_ci_low']:.2%}; {summary['lgd_tail_hf1_ci_high']:.2%}]"
-            ),
-            xlabel="LGD at HF = 1 (%)", ylabel="Bootstrap replicates",
-        )
-        ax.legend(fontsize=8)
-    fig.suptitle(f"Bootstrap of the plug-in and tail-averaged LGD ({symbol}, ES {CONFIDENCE_LEVEL}, h = 1, B = {N_BOOTSTRAP_ES})", fontsize=13, y=1.03)
-    fig.tight_layout()
-    plt.show()
-
-
-plot_lgd_bootstrap(FIGURE_SYMBOL)
-
-
-# %%
 def build_tail_node_export_table(nodes: pd.DataFrame) -> pd.DataFrame:
     """Label the scenarios of the tail node table by their raw-data folder and fix the column dtypes.
 
@@ -2379,7 +2493,7 @@ def build_tail_node_export_table(nodes: pd.DataFrame) -> pd.DataFrame:
 
 
 def validate_tail_node_table(nodes: pd.DataFrame, grid: pd.DataFrame, tolerance: float = TAIL_NODE_TOLERANCE) -> None:
-    """Check the tail node table against its definition and against the ES price shocks of the Section 21 grid.
+    """Check the tail node table against its definition and against the ES price shocks of the shock grid of Section 23.2.
 
     Raises:
         ValueError: If rows are missing or duplicated, values are non-finite or a consistency rule fails.
