@@ -74,6 +74,10 @@ SCENARIOS: dict[str, Scenario] = {
 # matter; the others are simply absent from the data.
 ETH_GROUP: frozenset[str] = frozenset({"WETH", "wstETH", "rETH", "cbETH", "weETH", "osETH", "ETHx"})
 UNI_LINK_GROUP: frozenset[str] = frozenset({"UNI", "LINK"})
+# Auxiliary credibility classes of the dev sample (approximate, see make_dev_sample.py).
+WBTC_GROUP: frozenset[str] = frozenset({"WBTC"})
+AAVE_GROUP: frozenset[str] = frozenset({"AAVE"})
+GOV_GROUP: frozenset[str] = frozenset({"MKR", "LDO", "CRV", "SNX", "ENS", "BAL", "1INCH", "FXS", "KNC", "STG", "RPL"})
 STABLE_GROUP: frozenset[str] = frozenset(
     {"USDC", "USDT", "DAI", "FRAX", "LUSD", "GHO", "PYUSD", "crvUSD", "USDe"}
 )
@@ -165,8 +169,9 @@ def value_positions(
 
     Returns:
         DataFrame indexed by ``user_id`` with ``coll_usd``, ``coll_lt_usd``,
-        ``eth_usd``, ``unil_usd``, ``debt_usd``, ``debt_nonstable_usd``, ``hf``
-        (``inf`` when there is no debt), ``profile_a`` and ``profile_b``.
+        ``eth_usd``, ``unil_usd``, ``wbtc_usd``, ``aave_usd``, ``gov_usd``,
+        ``debt_usd``, ``debt_nonstable_usd``, ``hf`` (``inf`` when there is no
+        debt), ``profile_a`` and ``profile_b``.
         Rows whose asset has no price or no parameters add nothing (the caller
         checks coverage separately).
     """
@@ -196,6 +201,9 @@ def value_positions(
             "coll_lt_usd": collateral * lt,
             "eth_usd": collateral.where(symbol.isin(ETH_GROUP), 0.0),
             "unil_usd": collateral.where(symbol.isin(UNI_LINK_GROUP), 0.0),
+            "wbtc_usd": collateral.where(symbol.isin(WBTC_GROUP), 0.0),
+            "aave_usd": collateral.where(symbol.isin(AAVE_GROUP), 0.0),
+            "gov_usd": collateral.where(symbol.isin(GOV_GROUP), 0.0),
             "debt_usd": debt,
             "debt_nonstable_usd": debt.where(~symbol.isin(STABLE_GROUP), 0.0),
         }
