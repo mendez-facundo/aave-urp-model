@@ -34,9 +34,9 @@
 # 7. One consolidated parameter table per scenario ($u^*$, $\xi$, $\sigma$, $ES_{0.99}$).
 # 8. The **break-even price shocks** implied by the real Aave parameters (Section 16) and their comparison with the $ES_{0.99}$ price shock at the one-day horizon (Section 17).
 # 9. The **tail-averaged LGD** (Section 18): the LGD of a liquidated position averaged over the tail instead of evaluated at the mean tail shock ($p = 0.99$, $h = 1$).
-# 10. **GARCH-EVT** (Section 19, McNeil and Frey, 2000): the conditional tail of the one-day loss for the day after $t$. Volatility clustering (ACF and Ljung-Box), GARCH(1,1) by quasi-maximum likelihood, diagnostics of the standardised residuals, POT/GPD on their upper tail, the conditional $VaR_{0.99}$, $ES_{0.99}$ and price shock compared with the unconditional ones and with the break-evens, and the single-asset LGD at $HF = 1$ on the conditional tail nodes (LGD7).
+# 10. **GARCH-EVT** (Section 19, McNeil and Frey, 2000): the conditional tail of the one-day loss for the day after $t$. Volatility clustering (ACF and Ljung-Box), GARCH(1,1) by quasi-maximum likelihood, diagnostics of the standardised residuals, POT/GPD on their upper tail, the conditional $VaR_{0.99}$, $ES_{0.99}$ and price shock compared with the unconditional ones and with the break-evens, and the single-asset LGD at $HF = 1$ on the conditional tail nodes (LGD7); the estimation uncertainty of the conditional ES, price shock and LGD7 (residual-excess bootstrap and parametric bootstrap of the two stages); and a backtest of the one-day $VaR$ of the unconditional EVT, GARCH-normal and GARCH-EVT models (Kupiec, Christoffersen and the exceedance-residual test of the ES).
 # 11. **Appendix: discarded alternatives** (Sections 20-23), kept as sensitivities and not as LGD candidates: $ES_p$ at $p \in \{0.995, 0.999\}$, the ES of the $h$-day loss by Monte Carlo ($h$ = 2, 3, 5), and the break-even comparison and the tail-averaged LGD at those levels and horizons.
-# 12. **Exports** (Section 24): the manual test dumps, among them the tail shock nodes (unconditional and GARCH-EVT) that notebook 04 needs to compute the tail-averaged LGD for whole portfolios, and the GARCH-EVT parameters.
+# 12. **Exports** (Section 24): the manual test dumps, among them the tail shock nodes (unconditional and GARCH-EVT) that notebook 04 needs to compute the tail-averaged LGD for whole portfolios, and the GARCH-EVT parameters with their bootstrap intervals and the VaR backtest.
 #
 # The main flow (Sections 1-19) covers what the thesis keeps; the appendix (Sections 20-23) holds the discarded alternatives; every file write is in the last section.
 #
@@ -51,6 +51,7 @@
 import logging
 import os
 import sys
+import time
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
@@ -135,12 +136,17 @@ CI_LEVEL: float = 0.95
 Z_CRIT: float = float(stats.norm.ppf(0.5 + CI_LEVEL / 2))
 N_BOOTSTRAP_ES: int = 1000
 N_BOOTSTRAP_AD: int = 999
+N_BOOTSTRAP_GARCH: int = 200  # parametric bootstrap of the two GARCH-EVT stages (Section 19.7); each replicate refits a GARCH, so it is smaller than N_BOOTSTRAP_ES
+N_BOOTSTRAP_BACKTEST_ES: int = 1000  # bootstrap of the exceedance-residual test of the ES in the VaR backtest (Section 19.8)
 RANDOM_SEED: int = 42
 XI_ZERO_TOL: float = 1e-8
 CDF_CLIP: float = 1e-12
 
 SCENARIO_COLORS: dict[str, str] = {"baseline": "#1f77b4", "stress": "#d62728"}
-RNG_STAGES: dict[str, int] = {"anderson_darling": 0, "es_bootstrap": 1, "horizon_mc": 2, "garch_anderson_darling": 3}  # new stages are appended
+RNG_STAGES: dict[str, int] = {
+    "anderson_darling": 0, "es_bootstrap": 1, "horizon_mc": 2, "garch_anderson_darling": 3,
+    "garch_excess_bootstrap": 4, "garch_two_stage_bootstrap": 5, "backtest_es_test": 6,
+}  # new stages are appended
 
 
 def make_rng(scenario_key: str, asset: str, stage: str) -> np.random.Generator:
@@ -153,7 +159,7 @@ def make_rng(scenario_key: str, asset: str, stage: str) -> np.random.Generator:
 print(f"Scenarios: {SCENARIOS} | Assets: {ASSETS}")
 print(f"Confidence level p = {CONFIDENCE_LEVEL} | Threshold band (loss quantiles) = {THRESHOLD_BAND}")
 print(f"Valuation dates: {VALUATION_DATES} | EVT window: {EVT_WINDOW_RETURNS} daily log-losses ending with the candle that closes at 00:00 UTC of t")
-print(f"Bootstrap replicates: ES = {N_BOOTSTRAP_ES}, Anderson-Darling = {N_BOOTSTRAP_AD}")
+print(f"Bootstrap replicates: ES = {N_BOOTSTRAP_ES}, Anderson-Darling = {N_BOOTSTRAP_AD}, GARCH-EVT two-stage = {N_BOOTSTRAP_GARCH}, backtest ES test = {N_BOOTSTRAP_BACKTEST_ES}")
 print(f"Statistics backend: {STATS_BACKEND}")
 
 # %% [markdown]
@@ -1812,7 +1818,7 @@ plot_lgd_bootstrap(FIGURE_SYMBOL)
 #
 # **Timing (no look-ahead).** The window of Section 3 holds the 730 losses dated $t - 730, \dots, t - 1$; the last one is the return that **closes at 00:00 UTC of $t$**, the information set. `res.forecast(horizon=1)` returns the mean and variance of the next loss in the series, the candle dated $t$ (24 hours starting at the valuation instant): this is the day after the information set, the "$t + 1$" of the formulas, and the loss that the risk measures describe. The candle dated $t$ is never an input: in the stress scenario the crash of 5 August 2024 belongs to it, so it is the event to be forecast and not part of the estimation.
 #
-# **Uncertainty.** This section reports point estimates. The bootstrap of the excesses of Section 12 would ignore the uncertainty of the GARCH parameters; a parametric bootstrap of both stages is not part of this checkpoint.
+# **Uncertainty and backtest.** Sections 19.1-19.6 report point estimates. Section 19.7 quantifies their estimation uncertainty: the bootstrap of the excesses of Section 12 ignores the uncertainty of the GARCH parameters (it is kept as the lower bound), so the interval to use is the parametric bootstrap of both stages, which re-estimates the GARCH and filters the observed series with the replicate parameters. Section 19.8 backtests the one-day $VaR$ of the unconditional EVT, GARCH-normal and GARCH-EVT models (Kupiec, Christoffersen and the exceedance-residual test of the ES).
 
 # %% [markdown]
 # ### 19.1 Volatility clustering: ACF and Ljung-Box of $X_t$ and $X_t^2$
@@ -2556,6 +2562,690 @@ plot_conditional_tail_nodes()
 
 
 # %% [markdown]
+# ### 19.7 Estimation uncertainty of the conditional ES, price shock and LGD7
+#
+# Sections 19.2-19.6 report point estimates. For every asset and scenario, two 95% percentile intervals at $p$ = 0.99 say how much of the conditional $ES_{0.99,t+1}$, of the conditional ES price shock and of the single-asset LGD7 at $HF_{entry} = 1$ (LT and LB of the reserve named after the asset, `LGD_REFERENCE_SYMBOL`; the LGD7 table also has `wstETH`) is estimation noise:
+#
+# - **(a) Residual-excess bootstrap** ($B$ = `N_BOOTSTRAP_ES`; the lower bound of the uncertainty). It is the bootstrap of Section 12 applied to the $N_u$ residual excesses: they are resampled with replacement at fixed $u_Z$ and $\zeta_Z$ and the GPD $(\xi, b)$ is refitted, while $\mu_{t+1}$ and $\sigma_{t+1}$ stay at their point estimates. It only carries the uncertainty of the tail shape.
+# - **(b) Parametric bootstrap of the two stages** ($B$ = `N_BOOTSTRAP_GARCH` = 200, one GARCH refit per replicate). Each replicate (1) simulates a path of 730 days, after a burn-in of `GARCH_BURN_IN` days, from the fitted GARCH, $x^*_s = \hat\mu + \sigma^*_s z^*_s$, with the variance recursion started at the long-run variance and the innovations $z^*_s$ drawn from the fitted residual distribution: with probability $1 - \hat\zeta_Z$ an observation of the empirical body ($\hat z_t \le u_Z$, resampled with replacement), with probability $\hat\zeta_Z$ the value $u_Z + Y$ with $Y \sim GPD(\hat\xi, \hat b)$; (2) refits the GARCH on $100\,x^*$ with the same `arch` call as Section 19.2, and the residual GPD with the threshold at the **same quantile level** as the original fit (the uncertainty of the threshold is **not** propagated); (3) **filters the observed loss series** with the replicate parameters, which gives $\sigma^*_{t+1}$ and $\mu^*_{t+1}$ (`model.fix(params)` of `arch`, same backcast as the fit); and (4) recomputes ES, price shock and LGD7 with the closed forms of Sections 19.5-19.6 on the replicate $(\mu^*_{t+1}, \sigma^*_{t+1}, u^*_Z, \xi^*, b^*, \zeta^*_Z)$. Step (3) is what lets the interval carry the uncertainty of the **level** of the risk measure (the volatility forecast depends on $\hat\alpha$, $\hat\beta$ and $\hat\omega$), not only that of the tail shape. Fits that do not converge, replicates with $\alpha^* + \beta^* \ge 1$, failed GPD fits and $\xi^* \ge 1$ are counted and dropped.
+#
+# Both are percentile intervals. Neither propagates the uncertainty of the threshold level, and (b) takes the GARCH(1,1) with i.i.d. innovations as the true model. The last table compares the widths with the unconditional interval of Section 12 (and the LGD6 interval of Section 18); the ES widths are relative (width over the point estimate) because the conditional and unconditional ES are on different levels. The unconditional price-shock interval evaluates the replicates of Section 12 on the tail nodes. A figure compares (a) and (b) for the WETH price shock.
+
+# %%
+LGD_REFERENCE_SYMBOL: dict[str, str] = {"ETH": "WETH", "BTC": "WBTC", "UNI": "UNI", "LINK": "LINK"}  # reserve whose LT and LB the per-asset LGD columns use
+GARCH_BURN_IN: int = 500  # start-up days of a simulated GARCH path that are discarded
+LGD_SYMBOLS: dict[tuple[str, str], dict[str, tuple[float, float]]] = {
+    (scenario_key, asset): {
+        symbol: (float(breakeven_df.loc[(scenario_key, asset, symbol), "lt"]), float(breakeven_df.loc[(scenario_key, asset, symbol), "lb"]))
+        for symbol, symbol_asset in AAVE_SYMBOL_TO_ASSET.items()
+        if symbol_asset == asset
+    }
+    for scenario_key in SCENARIOS
+    for asset in ASSETS
+}
+
+
+def conditional_measures(
+    mu: float, sigma: float, threshold: float, xi: float, scale: float, zeta: float, p: float, lgd_params: dict[str, tuple[float, float]]
+) -> dict[str, float]:
+    """Conditional ES_p (log-loss), ES price shock and LGD7 of every symbol for one conditional tail.
+
+    Args:
+        mu, sigma: One-step-ahead mean and volatility (daily log-loss units).
+        threshold, xi, scale, zeta: Residual GPD (u_Z, xi, b) and exceedance share zeta_Z.
+        p: Confidence level.
+        lgd_params: ``{symbol: (LT, LB)}``.
+
+    Raises:
+        ValueError: If xi >= 1 (infinite ES).
+    """
+    shocks = -np.expm1(-(mu + sigma * gpd_tail_quantile(threshold, xi, scale, zeta, tail_nodes(p))))
+    measures = {
+        "es99_cond": float(mu + sigma * gpd_expected_shortfall(threshold, xi, scale, zeta, p)),
+        "price_shock_cond": float(shocks.mean()),
+    }
+    for symbol, (lt, lb) in lgd_params.items():
+        measures[f"lgd7_{symbol}"] = float(lgd_single_asset_hf1(shocks, lt, lb).mean())
+    return measures
+
+
+def fit_gpd_at_level(values: np.ndarray, level: float) -> tuple[float, GPDFit | None]:
+    """GPD fit to the excesses over the empirical quantile of the given level (the threshold level is fixed, not selected)."""
+    threshold = float(np.quantile(values, level))
+    return threshold, fit_gpd(values[values > threshold] - threshold)
+
+
+def filter_forecast(x: pd.Series, params: pd.Series) -> tuple[float, float]:
+    """mu_{t+1} and sigma_{t+1} (daily log-loss units) of the constant-mean GARCH(1,1) with GIVEN parameters, filtered over the series x."""
+    model = arch_model((GARCH_SCALE * x).rename("y"), mean="Constant", vol="GARCH", p=1, q=1, dist="normal")
+    forecast = model.fix(params.to_numpy()).forecast(horizon=1)
+    return float(forecast.mean.iloc[-1, 0]) / GARCH_SCALE, float(np.sqrt(forecast.variance.iloc[-1, 0])) / GARCH_SCALE
+
+
+def gpd_excess_draws(xi: float, scale: float, size: int | tuple[int, ...], rng: np.random.Generator) -> np.ndarray:
+    """Draws from GPD(xi, scale) by inversion, y = scale / xi (U^(-xi) - 1) (exponential for xi = 0)."""
+    uniform = 1.0 - rng.random(size)  # in (0, 1]
+    if abs(xi) < XI_ZERO_TOL:
+        return -scale * np.log(uniform)
+    return scale / xi * (uniform ** (-xi) - 1.0)
+
+
+def draw_residual_innovations(garch: GarchFit, model: TailModel, shape: tuple[int, int], rng: np.random.Generator) -> np.ndarray:
+    """Innovations from the fitted residual distribution: the empirical body (z <= u_Z) with probability 1 - zeta_Z, u_Z + GPD(xi, b) otherwise."""
+    z = garch.z.to_numpy()
+    innovations = rng.choice(z[z <= model.selection.threshold], size=shape, replace=True)
+    in_tail = rng.random(shape) < model.zeta_u
+    innovations[in_tail] = model.selection.threshold + gpd_excess_draws(model.fit.xi, model.fit.sigma, int(in_tail.sum()), rng)
+    return innovations
+
+
+def simulate_garch_paths(garch: GarchFit, innovations: np.ndarray) -> np.ndarray:
+    """GARCH(1,1) paths (one per row of ``innovations``) started at the long-run variance, in the estimation scale (100 * x)."""
+    mu, omega, alpha, beta = float(garch.params["mu"]), garch.omega, garch.alpha, garch.beta
+    n_paths, n_days = innovations.shape
+    sigma2 = np.full(n_paths, omega / (1.0 - alpha - beta))
+    paths = np.empty((n_paths, n_days))
+    for day in range(n_days):
+        shock = np.sqrt(sigma2) * innovations[:, day]
+        paths[:, day] = mu + shock
+        sigma2 = omega + alpha * shock**2 + beta * sigma2
+    return paths
+
+
+def bootstrap_residual_excesses(
+    garch: GarchFit, model: TailModel, p: float, n_boot: int, rng: np.random.Generator, lgd_params: dict[str, tuple[float, float]]
+) -> pd.DataFrame:
+    """(a) Residual-excess bootstrap: resample the residual excesses at fixed u_Z and zeta_Z, refit the GPD; mu_{t+1} and sigma_{t+1} stay fixed."""
+    excesses = model.excesses.to_numpy()
+    records: list[dict[str, object]] = []
+    for _ in range(n_boot):
+        fit = fit_gpd(rng.choice(excesses, size=excesses.size, replace=True))
+        if fit is None or fit.xi >= 1.0:
+            records.append({"status": "gpd_failed" if fit is None else "xi_ge_1"})
+            continue
+        records.append(
+            {
+                "status": "valid", "xi_z": fit.xi, "b_z": fit.sigma,
+                **conditional_measures(garch.mu_next, garch.sigma_next, model.selection.threshold, fit.xi, fit.sigma, model.zeta_u, p, lgd_params),
+            }
+        )
+    return pd.DataFrame(records)
+
+
+def bootstrap_two_stages(
+    garch: GarchFit, model: TailModel, x: pd.Series, p: float, n_boot: int, rng: np.random.Generator, lgd_params: dict[str, tuple[float, float]]
+) -> pd.DataFrame:
+    """(b) Parametric bootstrap of the two stages: simulate, refit the GARCH and the residual GPD, filter the OBSERVED series with the replicate parameters."""
+    innovations = draw_residual_innovations(garch, model, (n_boot, GARCH_BURN_IN + x.size), rng)
+    paths = simulate_garch_paths(garch, innovations)[:, GARCH_BURN_IN:] / GARCH_SCALE
+    records: list[dict[str, object]] = []
+    for b in range(n_boot):
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # arch warns about convergence and scale on some replicates; the flags are checked in fit_garch
+                garch_b = fit_garch(pd.Series(paths[b], index=x.index, name=x.name), model.scenario, model.asset)
+        except (RuntimeError, ValueError):
+            records.append({"status": "garch_failed"})
+            continue
+        if not garch_b.persistence < 1.0:
+            records.append({"status": "nonstationary"})
+            continue
+        z_b = garch_b.z.to_numpy()
+        threshold_b, gpd_b = fit_gpd_at_level(z_b, model.selection.quantile)
+        if gpd_b is None or gpd_b.xi >= 1.0:
+            records.append({"status": "gpd_failed" if gpd_b is None else "xi_ge_1"})
+            continue
+        mu_b, sigma_b = filter_forecast(x, garch_b.params)
+        records.append(
+            {
+                "status": "valid", "alpha": garch_b.alpha, "beta": garch_b.beta, "persistence": garch_b.persistence,
+                "sigma_next": sigma_b, "xi_z": gpd_b.xi, "b_z": gpd_b.sigma,
+                **conditional_measures(mu_b, sigma_b, threshold_b, gpd_b.xi, gpd_b.sigma, gpd_b.n_exceedances / z_b.size, p, lgd_params),
+            }
+        )
+    return pd.DataFrame(records)
+
+
+# The filter must reproduce the forecast of the fit, and conditional_measures the point estimates of Sections 19.5-19.6.
+for scenario_key in SCENARIOS:
+    for asset in ASSETS:
+        garch_point, tail_point = garch_fits[scenario_key][asset], garch_tail_models[scenario_key][asset]
+        mu_filtered, sigma_filtered = filter_forecast(losses[scenario_key][asset], garch_point.params)
+        if not (np.isclose(mu_filtered, garch_point.mu_next, rtol=1e-9, atol=0.0) and np.isclose(sigma_filtered, garch_point.sigma_next, rtol=1e-9, atol=0.0)):
+            raise ValueError(
+                f"[{scenario_key}] {asset}: the fixed-parameter filter ({mu_filtered:.8f}, {sigma_filtered:.8f}) "
+                f"differs from the fit forecast ({garch_point.mu_next:.8f}, {garch_point.sigma_next:.8f})"
+            )
+        point_measures = conditional_measures(
+            garch_point.mu_next, garch_point.sigma_next, tail_point.selection.threshold, tail_point.fit.xi, tail_point.fit.sigma, tail_point.zeta_u,
+            CONFIDENCE_LEVEL, LGD_SYMBOLS[(scenario_key, asset)],
+        )
+        reference = {
+            "es99_cond": garch_results_df.loc[(scenario_key, asset), "es99_cond"],
+            "price_shock_cond": garch_results_df.loc[(scenario_key, asset), "es99_price_shock_cond"],
+            **{f"lgd7_{symbol}": garch_lgd_df.loc[(scenario_key, symbol), "lgd7"] for symbol in LGD_SYMBOLS[(scenario_key, asset)]},
+        }
+        if any(not np.isclose(point_measures[name], reference[name], rtol=1e-10, atol=1e-12) for name in reference):
+            raise ValueError(f"[{scenario_key}] {asset}: conditional_measures does not reproduce the point estimates of Sections 19.5-19.6")
+print("Fixed-parameter filter and conditional_measures reproduce the point estimates of Sections 19.2-19.6 for all 8 fits")
+
+
+# %%
+garch_boot_excess: dict[tuple[str, str], pd.DataFrame] = {}
+garch_boot_two_stage: dict[tuple[str, str], pd.DataFrame] = {}
+bootstrap_seconds: dict[str, float] = {}
+
+start_time = time.perf_counter()
+for scenario_key in SCENARIOS:
+    for asset in ASSETS:
+        garch_boot_excess[(scenario_key, asset)] = bootstrap_residual_excesses(
+            garch_fits[scenario_key][asset], garch_tail_models[scenario_key][asset], CONFIDENCE_LEVEL, N_BOOTSTRAP_ES,
+            make_rng(scenario_key, asset, "garch_excess_bootstrap"), LGD_SYMBOLS[(scenario_key, asset)],
+        )
+bootstrap_seconds["excess"] = time.perf_counter() - start_time
+
+start_time = time.perf_counter()
+for scenario_key in SCENARIOS:
+    for asset in ASSETS:
+        garch_boot_two_stage[(scenario_key, asset)] = bootstrap_two_stages(
+            garch_fits[scenario_key][asset], garch_tail_models[scenario_key][asset], losses[scenario_key][asset], CONFIDENCE_LEVEL,
+            N_BOOTSTRAP_GARCH, make_rng(scenario_key, asset, "garch_two_stage_bootstrap"), LGD_SYMBOLS[(scenario_key, asset)],
+        )
+bootstrap_seconds["two_stage"] = time.perf_counter() - start_time
+logger.info("GARCH-EVT bootstrap: (a) %.1f s, (b) %.1f s", bootstrap_seconds["excess"], bootstrap_seconds["two_stage"])
+print(
+    f"Bootstrap (a) residual excesses, B = {N_BOOTSTRAP_ES}: {bootstrap_seconds['excess']:.1f} s | "
+    f"(b) two stages, B = {N_BOOTSTRAP_GARCH}: {bootstrap_seconds['two_stage']:.1f} s (8 series each)"
+)
+
+BOOTSTRAP_STATUSES: tuple[str, ...] = ("garch_failed", "nonstationary", "gpd_failed", "xi_ge_1", "valid")
+replicate_count_df = pd.DataFrame(
+    [
+        {
+            "method": method, "scenario": scenario_key, "asset": asset, "n_requested": len(replicates),
+            **{status: int((replicates["status"] == status).sum()) for status in BOOTSTRAP_STATUSES},
+            "share_xi_positive": float((replicates.loc[replicates["status"] == "valid", "xi_z"] > 0).mean()),
+        }
+        for method, store in (("(a) excesses", garch_boot_excess), ("(b) two stages", garch_boot_two_stage))
+        for (scenario_key, asset), replicates in store.items()
+    ]
+).set_index(["method", "scenario", "asset"])
+display(
+    replicate_count_df.style.format({"share_xi_positive": "{:.1%}"})
+    .set_caption("Bootstrap replicates: requested, dropped by reason (failed GARCH fit, alpha + beta >= 1, failed GPD fit, xi >= 1) and valid")
+)
+for (method, scenario_key, asset), row in replicate_count_df.iterrows():
+    if row["valid"] < 0.9 * row["n_requested"]:
+        logger.warning("[%s] %s, %s: only %d/%d valid GARCH-EVT bootstrap replicates", scenario_key, asset, method, row["valid"], row["n_requested"])
+
+
+# %%
+def percentile_interval(values: pd.Series) -> tuple[float, float]:
+    """95% percentile interval of the replicates."""
+    return float(values.quantile(ci_alpha / 2)), float(values.quantile(1.0 - ci_alpha / 2))
+
+
+garch_ci_rows: list[dict[str, object]] = []
+for method, store in (("two_stage", garch_boot_two_stage), ("excess", garch_boot_excess)):
+    for (scenario_key, asset), replicates in store.items():
+        valid = replicates[replicates["status"] == "valid"]
+        targets = [
+            ("es99_cond", "es99_cond", np.nan, garch_results_df.loc[(scenario_key, asset), "es99_cond"]),
+            ("price_shock_cond", "price_shock_cond", np.nan, garch_results_df.loc[(scenario_key, asset), "es99_price_shock_cond"]),
+            *[("lgd7", f"lgd7_{symbol}", symbol, garch_lgd_df.loc[(scenario_key, symbol), "lgd7"]) for symbol in LGD_SYMBOLS[(scenario_key, asset)]],
+        ]
+        for measure, column, symbol, point in targets:
+            low, high = percentile_interval(valid[column])
+            garch_ci_rows.append(
+                {
+                    "scenario": scenario_key, "asset": asset, "measure": measure, "aave_symbol": symbol, "method": method,
+                    "point": float(point), "lo": low, "hi": high, "n_valid": int(valid.shape[0]),
+                }
+            )
+garch_ci_df = pd.DataFrame(garch_ci_rows)
+
+
+def ci_wide_table(measure: str) -> pd.DataFrame:
+    """Point estimate with the two-stage (b) and residual-excess (a) intervals of one measure."""
+    rows = garch_ci_df[garch_ci_df["measure"] == measure]
+    key = ["scenario", "aave_symbol"] if measure == "lgd7" else ["scenario", "asset"]
+    table = rows[rows["method"] == "two_stage"].set_index(key)[["point", "lo", "hi"]].rename(columns={"lo": "lo_b_two_stage", "hi": "hi_b_two_stage"})
+    return table.join(rows[rows["method"] == "excess"].set_index(key)[["lo", "hi"]].rename(columns={"lo": "lo_a_excess", "hi": "hi_a_excess"}))
+
+
+display(
+    ci_wide_table("es99_cond").style.format(precision=4)
+    .set_caption(f"Conditional ES {CONFIDENCE_LEVEL} (daily log-loss): point estimate and 95% intervals of (b) the two-stage and (a) the residual-excess bootstrap")
+)
+display(ci_wide_table("price_shock_cond").style.format("{:.2%}").set_caption("Conditional ES price shock: point estimate and 95% intervals of (b) and (a)"))
+display(ci_wide_table("lgd7").style.format("{:.2%}").set_caption("LGD7 at HF = 1: point estimate and 95% intervals of (b) and (a)"))
+
+
+# %%
+def unconditional_price_shock_replicates(scenario_key: str, asset: str) -> np.ndarray:
+    """Unconditional ES price shock (node mean) of every valid replicate of the Section 12 bootstrap."""
+    model = tail_models[scenario_key][asset]
+    valid = bootstrap_replicates[scenario_key][asset].dropna(subset=["es"])
+    nodes = tail_nodes(CONFIDENCE_LEVEL)
+    return np.array(
+        [-np.expm1(-gpd_tail_quantile(model.selection.threshold, xi_b, sigma_b, model.zeta_u, nodes)).mean() for xi_b, sigma_b in zip(valid["xi"], valid["sigma"])]
+    )
+
+
+def ci_bounds(scenario_key: str, asset: str, measure: str, method: str, symbol: str | float = np.nan) -> tuple[float, float, float]:
+    """(point, lo, hi) of the garch_ci_df row of a conditional measure."""
+    mask = (garch_ci_df["scenario"] == scenario_key) & (garch_ci_df["asset"] == asset) & (garch_ci_df["measure"] == measure) & (garch_ci_df["method"] == method)
+    if measure == "lgd7":
+        mask &= garch_ci_df["aave_symbol"] == symbol
+    row = garch_ci_df[mask].iloc[0]
+    return float(row["point"]), float(row["lo"]), float(row["hi"])
+
+
+width_rows: list[dict[str, object]] = []
+for scenario_key in SCENARIOS:
+    for asset in ASSETS:
+        reference_symbol = LGD_REFERENCE_SYMBOL[asset]
+        es_summary = bootstrap_summary_df.loc[(scenario_key, asset)]
+        shock_low, shock_high = percentile_interval(pd.Series(unconditional_price_shock_replicates(scenario_key, asset)))
+        width_row: dict[str, object] = {
+            "scenario": scenario_key, "asset": asset,
+            "es_rel_width_uncond": (es_summary["es_ci_high"] - es_summary["es_ci_low"]) / risk_df.loc[(scenario_key, asset), "es"],
+        }
+        for method, label in (("excess", "a"), ("two_stage", "b")):
+            point, low, high = ci_bounds(scenario_key, asset, "es99_cond", method)
+            width_row[f"es_rel_width_{label}"] = (high - low) / point
+        width_row["es_width_ratio_b_over_a"] = width_row["es_rel_width_b"] / width_row["es_rel_width_a"]
+        width_row["price_shock_width_uncond"] = shock_high - shock_low
+        for method, label in (("excess", "a"), ("two_stage", "b")):
+            _, low, high = ci_bounds(scenario_key, asset, "price_shock_cond", method)
+            width_row[f"price_shock_width_{label}"] = high - low
+        width_row["lgd6_width_uncond"] = (
+            lgd_ci_df.loc[(scenario_key, reference_symbol), "lgd_tail_hf1_ci_high"] - lgd_ci_df.loc[(scenario_key, reference_symbol), "lgd_tail_hf1_ci_low"]
+        )
+        for method, label in (("excess", "a"), ("two_stage", "b")):
+            _, low, high = ci_bounds(scenario_key, asset, "lgd7", method, reference_symbol)
+            width_row[f"lgd7_width_{label}"] = high - low
+        width_rows.append(width_row)
+garch_width_df = pd.DataFrame(width_rows).set_index(["scenario", "asset"])
+display(
+    garch_width_df.style.format("{:.1%}").format({"es_width_ratio_b_over_a": "{:.2f}"})
+    .set_caption(
+        "Width of the 95% interval: unconditional (Section 12; LGD6 of Section 18) versus (a) residual excesses versus (b) two stages. "
+        "ES: width / point estimate; price shock and LGD: absolute width (LGD7 for (a) and (b), reserve named after the asset)"
+    )
+)
+print(
+    f"Median width ratio (b) / (a): ES {garch_width_df['es_width_ratio_b_over_a'].median():.2f}, "
+    f"price shock {(garch_width_df['price_shock_width_b'] / garch_width_df['price_shock_width_a']).median():.2f}, "
+    f"LGD7 {(garch_width_df['lgd7_width_b'] / garch_width_df['lgd7_width_a']).median():.2f}"
+)
+
+
+# %%
+def plot_price_shock_replicates(symbol: str) -> None:
+    """Replicates of the conditional ES price shock of (a) and (b), one panel per scenario."""
+    asset = AAVE_SYMBOL_TO_ASSET[symbol]
+    fig, axes = plt.subplots(1, len(SCENARIOS), figsize=(14, 4.5))
+    for ax, scenario_key in zip(axes, SCENARIOS):
+        color = SCENARIO_COLORS[scenario_key]
+        point = float(garch_results_df.loc[(scenario_key, asset), "es99_price_shock_cond"])
+        draws = {
+            "(a) residual excesses": garch_boot_excess[(scenario_key, asset)].query("status == 'valid'")["price_shock_cond"],
+            "(b) two stages": garch_boot_two_stage[(scenario_key, asset)].query("status == 'valid'")["price_shock_cond"],
+        }
+        bins = np.linspace(min(v.quantile(0.005) for v in draws.values()), max(v.quantile(0.995) for v in draws.values()), 41)
+        for (label, values), fill, style in zip(draws.items(), ("grey", color), ("-", "--")):
+            low, high = percentile_interval(values)
+            ax.hist(values.clip(bins[0], bins[-1]), bins=bins, density=True, color=fill, alpha=0.55 if label.startswith("(a)") else 0.40, label=f"{label}: [{low:.1%}; {high:.1%}]")
+            ax.axvline(low, color="black", ls=style, lw=1.0)
+            ax.axvline(high, color="black", ls=style, lw=1.0)
+        ax.axvline(point, color="black", lw=1.8, label=f"point estimate = {point:.1%}")
+        ax.xaxis.set_major_formatter(PercentFormatter(1.0, decimals=0))
+        ax.set(title=f"{scenario_key} scenario", xlabel=f"Conditional ES price shock ({asset})", ylabel="Density")
+        ax.legend(fontsize=8)
+    fig.suptitle(f"Estimation uncertainty of the GARCH-EVT ES price shock ({asset}): residual-excess bootstrap (a) versus two-stage bootstrap (b)", fontsize=12, y=1.03)
+    fig.tight_layout()
+    plt.show()
+
+
+plot_price_shock_replicates(FIGURE_SYMBOL)
+
+
+# %% [markdown]
+# **Reading (full-data run).**
+#
+# - **(b) is wider than (a)** in every series: the median ratio of the widths is 1.25 for the relative ES width and 1.29 for the price shock, with an ES ratio between 1.03 (stress LINK) and 2.65 (stress UNI). The excess is largest for UNI, whose losses show no volatility clustering (Section 19.1), so $\sigma_{t+1}$ is poorly determined by the GARCH; for the other assets the extra width is 3% to 30%. The residual-excess bootstrap alone would therefore understate the uncertainty, as expected: it ignores the one thing that sets the level, the volatility forecast.
+# - **Against the unconditional interval** of Section 12, the interval (a) is narrower in all eight series, but (b) is not: its relative ES width is smaller in 5 of 8 series and its price-shock width in 4 of 8. Conditioning on the volatility moves the point estimate to where the data say the risk is on day $t$, but it does not buy precision once the uncertainty of the GARCH parameters is propagated. Every relative width is large: the 95% interval of the conditional $ES_{0.99}$ is 42% to 61% of the point estimate.
+# - **WETH.** The conditional ES price shock is 10.4% [8.1%; 12.7%] in the baseline and 13.9% [9.5%; 17.3%] in the stress scenario, so the two intervals overlap; LGD7 at $HF = 1$ is 0.33% [0.00%; 1.50%] and 1.91% [0.03%; 5.09%]. The LGD intervals are bounded below by 0 and their lower end is at or near 0 in most series. The ordering of baseline and stress for a single asset is therefore not firm; a paired bootstrap would be needed to test the difference, because both windows share most of their data.
+# - **Dropped replicates.** (b) loses 7 of 1,600 replicates, all with $\alpha^* + \beta^* \ge 1$ (none failed to converge); (a) loses 3 of 8,000 (stress LINK, $\xi^* \ge 1$).
+
+
+# %% [markdown]
+# ### 19.8 Backtest of the one-day VaR (McNeil and Frey, 2000, Sections 3 and 4.3)
+#
+# **Design.** For every asset, the one-day $VaR_q$ of three models is forecast for each day from `BACKTEST_START` (2022-03-16) to `BACKTEST_END` (2024-08-04), with $q \in \{0.95, 0.99\}$. The forecast of day $d$ uses the **rolling window of the 730 losses dated $d - 730, \dots, d - 1$** (the same window length as Section 3), so nothing after the information set enters. The models are refitted every `BACKTEST_REFIT_DAYS` = 7 days; between refits the GARCH volatility is updated with the recursion $\sigma_d^2 = \omega + \alpha (x_{d-1} - \mu)^2 + \beta \sigma_{d-1}^2$ at the parameters of the last refit, and the unconditional VaR stays at the value of the last refit. UNI starts on its first day with 730 prior losses (its listing is on 2020-09-17). The full close series is loaded here, separately from the 730-loss window of the main analysis (the stress extract, the longest one, checked against the baseline one on the shared dates).
+#
+# - **(i) Unconditional EVT:** POT/GPD on the raw losses of the window, $VaR_q = u + \frac{\sigma}{\xi}[((1-q)/\zeta_u)^{-\xi} - 1]$ (Section 11).
+# - **(ii) GARCH-normal:** $VaR_{q,d} = \mu + \sigma_d \Phi^{-1}(q)$ and $ES_{q,d} = \mu + \sigma_d \varphi(\Phi^{-1}(q))/(1 - q)$.
+# - **(iii) GARCH-EVT:** $VaR_{q,d} = \mu + \sigma_d z_q$ with the residual GPD (Section 19.4) and $ES_{q,d} = \mu + \sigma_d ES_q(Z)$.
+#
+# **Threshold level.** As McNeil and Frey fix the number of exceedances $k$, the threshold is a **fixed quantile level per asset** in every window, equal to the level chosen by the main fit (Section 6 for (i), Section 19.4 for (iii)). The main fit chooses a level per scenario, and the backtest spans both windows, so the level used is the **mean of the two scenarios' levels rounded half up to the 0.5-point grid of Section 5**; the table below reports the levels. The GARCH is the same `arch` call as in Section 19.2 (constant mean, normal QML).
+#
+# **Tests** (violation: $x_d > VaR_{q,d}$; $n$ forecasts, $p = 1 - q$, $x$ violations).
+#
+# - **Kupiec proportion-of-failures (unconditional coverage):** $LR_{uc} = -2\ln[(1-p)^{n-x} p^x] + 2\ln[(1-x/n)^{n-x} (x/n)^x] \sim \chi^2_1$.
+# - **Christoffersen independence:** the first-order Markov chain of the violation indicator, with $n_{ij}$ the number of days with state $i$ followed by $j$, $\pi_{01} = n_{01}/(n_{00} + n_{01})$, $\pi_{11} = n_{11}/(n_{10} + n_{11})$ and $\pi = (n_{01} + n_{11})/(n_{00} + n_{01} + n_{10} + n_{11})$: $LR_{ind} = -2\ln[(1-\pi)^{n_{00}+n_{10}} \pi^{n_{01}+n_{11}}] + 2\ln[(1-\pi_{01})^{n_{00}} \pi_{01}^{n_{01}} (1-\pi_{11})^{n_{10}} \pi_{11}^{n_{11}}] \sim \chi^2_1$. **Conditional coverage:** $LR_{cc} = LR_{uc} + LR_{ind} \sim \chi^2_2$.
+# - **Exceedance-residual test of the ES** (McNeil and Frey, 2000, Section 4.3; $q$ = 0.99 only). On the violation days, the residuals $r_d = (x_d - ES_{q,d})/\sigma_d$ of the models (ii) and (iii) should have mean zero when the ES is right, and a positive mean when the ES is too low; model (i) has no volatility forecast, so its residuals are the unscaled $x_d - ES_{q,d}$. The one-sided test of mean zero is a bootstrap that does not assume normal residuals: the studentised mean $\bar r / (s_r/\sqrt{m})$ is compared with its distribution over `N_BOOTSTRAP_BACKTEST_ES` = 1,000 resamples of the centred residuals, and $p = (1 + \#\{t^* \ge t\}) / (B + 1)$. It needs at least two violations.
+#
+# The table gives, for every asset, model and $q$, the number of forecasts, the expected and observed violations and the p-values (bold red: rejects at 5%). The figure shows the ETH losses and the $VaR_{0.99}$ of the three models, with the violations marked.
+
+# %%
+BACKTEST_START: str = "2022-03-16"
+BACKTEST_END: str = "2024-08-04"
+BACKTEST_REFIT_DAYS: int = 7
+BACKTEST_LEVELS: tuple[float, ...] = (0.95, 0.99)
+BACKTEST_MODELS: dict[str, str] = {"evt_unconditional": "Unconditional EVT", "garch_normal": "GARCH-normal", "garch_evt": "GARCH-EVT"}
+BACKTEST_COLORS: dict[str, str] = {"evt_unconditional": "#2ca02c", "garch_normal": "#ff7f0e", "garch_evt": "#9467bd"}
+THRESHOLD_LEVEL_STEP: float = 0.005  # the quantile grid of Section 5
+
+
+def level_label(q: float) -> str:
+    """'95' or '99' for the column names of the backtest frames."""
+    return f"{round(100 * q):d}"
+
+
+def load_backtest_losses() -> dict[str, pd.Series]:
+    """Daily losses of every asset over the whole price extract up to BACKTEST_END (the stress extract, checked against the baseline one).
+
+    Raises:
+        ValueError: If a loss series has calendar gaps (a rolling window of 730 losses would then not be 730 days).
+    """
+    series: dict[str, pd.Series] = {}
+    for asset in ASSETS:
+        closes, shared = close_prices["stress"][asset], close_prices["baseline"][asset]
+        gap = float((np.log(closes.reindex(shared.index)) - np.log(shared)).abs().max())
+        if gap > 1e-9:
+            logger.warning("%s: the baseline and stress close extracts differ on their shared dates (max |log ratio| = %.2e)", asset, gap)
+        loss = compute_log_losses(closes).loc[:BACKTEST_END]
+        if not (loss.index.to_series().diff().dropna() == ONE_DAY).all():
+            raise ValueError(f"{asset}: the full loss series has calendar gaps")
+        series[asset] = loss
+    return series
+
+
+def fixed_threshold_level(models: dict[str, dict[str, TailModel]], asset: str) -> float:
+    """Mean over the scenarios of the quantile level chosen by the main fit, rounded half up to the 0.5-point grid."""
+    mean_level = float(np.mean([models[scenario_key][asset].selection.quantile for scenario_key in SCENARIOS]))
+    return round(float(np.floor(mean_level / THRESHOLD_LEVEL_STEP + 0.5) * THRESHOLD_LEVEL_STEP), 4)
+
+
+def run_var_backtest(asset: str, loss: pd.Series, level_x: float, level_z: float) -> tuple[pd.DataFrame, dict[str, int]]:
+    """Rolling one-day VaR (and ES at 0.99) of the three models for every forecast day of one asset.
+
+    Args:
+        asset: Asset label.
+        loss: Full daily loss series (decimals) of the asset.
+        level_x: Fixed quantile level of the GPD threshold for the raw losses (model i).
+        level_z: Fixed quantile level of the GPD threshold for the standardised residuals (model iii).
+
+    Returns:
+        The forecast frame (indexed by forecast day: ``loss``, ``mu``, ``sigma``, ``refit``, ``var_{model}_{95|99}``, ``es_{model}``) and the
+        counts of refits and of fits that failed (the previous parameters are then kept).
+
+    Raises:
+        RuntimeError: If the first refit fails.
+    """
+    window = EVT_WINDOW_RETURNS
+    if max(level_x, level_z) >= min(BACKTEST_LEVELS):
+        raise ValueError(f"{asset}: the threshold levels ({level_x}, {level_z}) must lie below every confidence level {BACKTEST_LEVELS}")
+    first_day = max(pd.Timestamp(BACKTEST_START), loss.index[0] + window * ONE_DAY)
+    first_pos = loss.index.get_loc(first_day)
+    days = loss.loc[first_day:BACKTEST_END].index
+    n_days = len(days)
+    values = loss.to_numpy()
+
+    frame = {"loss": values[first_pos : first_pos + n_days], "mu": np.full(n_days, np.nan), "sigma": np.full(n_days, np.nan), "refit": np.zeros(n_days, dtype=bool)}
+    for model_key in BACKTEST_MODELS:
+        for q in BACKTEST_LEVELS:
+            frame[f"var_{model_key}_{level_label(q)}"] = np.full(n_days, np.nan)
+        frame[f"es_{model_key}"] = np.full(n_days, np.nan)
+    counts = {"refits": 0, "garch_failed": 0, "nonstationary": 0, "gpd_x_failed": 0, "gpd_z_failed": 0, "xi_x_ge_1": 0, "xi_z_ge_1": 0}
+
+    tail_x = tail_z = state = None  # (u, xi, scale, zeta) of models (i) and (iii); GARCH parameters (decimals) and the next-day variance
+    z_normal = {q: float(stats.norm.ppf(q)) for q in BACKTEST_LEVELS}
+    es_normal_factor = float(np.exp(-0.5 * z_normal[CONFIDENCE_LEVEL] ** 2) / np.sqrt(2.0 * np.pi) / (1.0 - CONFIDENCE_LEVEL))
+    for i in range(n_days):
+        pos = first_pos + i
+        refitted = False
+        if i % BACKTEST_REFIT_DAYS == 0:
+            counts["refits"] += 1
+            window_losses = loss.iloc[pos - window : pos]
+            threshold_x, gpd_x = fit_gpd_at_level(window_losses.to_numpy(), level_x)
+            if gpd_x is None:
+                counts["gpd_x_failed"] += 1
+            else:
+                tail_x = (threshold_x, gpd_x.xi, gpd_x.sigma, gpd_x.n_exceedances / window)
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    garch_fit_i = fit_garch(window_losses, "backtest", asset)
+            except (RuntimeError, ValueError):
+                counts["garch_failed"] += 1
+                garch_fit_i = None
+            if garch_fit_i is not None:
+                counts["nonstationary"] += int(not garch_fit_i.persistence < 1.0)
+                threshold_z, gpd_z = fit_gpd_at_level(garch_fit_i.z.to_numpy(), level_z)
+                if gpd_z is None:
+                    counts["gpd_z_failed"] += 1
+                else:
+                    tail_z = (threshold_z, gpd_z.xi, gpd_z.sigma, gpd_z.n_exceedances / window)
+                state = {
+                    "mu": garch_fit_i.mu_next, "omega": garch_fit_i.omega / GARCH_SCALE**2, "alpha": garch_fit_i.alpha, "beta": garch_fit_i.beta,
+                    "sigma2": garch_fit_i.sigma_next**2,
+                }
+                last_sigma2 = float(garch_fit_i.cond_vol.iloc[-1]) ** 2 / GARCH_SCALE**2  # the recursion used between refits must reproduce the forecast of arch
+                recursion = state["omega"] + state["alpha"] * (values[pos - 1] - state["mu"]) ** 2 + state["beta"] * last_sigma2
+                if not np.isclose(recursion, state["sigma2"], rtol=1e-8, atol=0.0):
+                    raise ValueError(f"{asset}: the GARCH recursion ({recursion:.3e}) differs from the forecast of arch ({state['sigma2']:.3e}) at {days[i].date()}")
+                refitted = True
+            frame["refit"][i] = True
+        if state is None or tail_x is None or tail_z is None:
+            raise RuntimeError(f"{asset}: the first refit at {days[i].date()} failed")
+        if not refitted:  # GARCH recursion at the parameters of the last refit, with the loss of the previous day
+            state["sigma2"] = state["omega"] + state["alpha"] * (values[pos - 1] - state["mu"]) ** 2 + state["beta"] * state["sigma2"]
+        mu, sigma = state["mu"], float(np.sqrt(state["sigma2"]))
+        frame["mu"][i], frame["sigma"][i] = mu, sigma
+
+        for q in BACKTEST_LEVELS:
+            label = level_label(q)
+            frame[f"var_evt_unconditional_{label}"][i] = gpd_value_at_risk(*tail_x, q)
+            frame[f"var_garch_normal_{label}"][i] = mu + sigma * z_normal[q]
+            frame[f"var_garch_evt_{label}"][i] = mu + sigma * gpd_value_at_risk(*tail_z, q)
+        frame["es_garch_normal"][i] = mu + sigma * es_normal_factor
+        if tail_x[1] < 1.0:
+            frame["es_evt_unconditional"][i] = gpd_expected_shortfall(*tail_x, CONFIDENCE_LEVEL)
+        else:
+            counts["xi_x_ge_1"] += 1
+        if tail_z[1] < 1.0:
+            frame["es_garch_evt"][i] = mu + sigma * gpd_expected_shortfall(*tail_z, CONFIDENCE_LEVEL)
+        else:
+            counts["xi_z_ge_1"] += 1
+    return pd.DataFrame(frame, index=days), counts
+
+
+def _xlogy(count: float, value: float) -> float:
+    """count * ln(value) with the convention 0 * ln(0) = 0."""
+    return float(count * np.log(value)) if count > 0 else 0.0
+
+
+def kupiec_pof(n: int, violations: int, p: float) -> tuple[float, float]:
+    """Kupiec proportion-of-failures statistic and chi-square(1) p-value for ``violations`` in ``n`` forecasts at violation probability p."""
+    rate = violations / n
+    log_null = _xlogy(n - violations, 1.0 - p) + _xlogy(violations, p)
+    log_alternative = _xlogy(n - violations, 1.0 - rate) + _xlogy(violations, rate)
+    statistic = max(2.0 * (log_alternative - log_null), 0.0)
+    return statistic, float(stats.chi2.sf(statistic, 1))
+
+
+def christoffersen_independence(hits: np.ndarray) -> tuple[float, float]:
+    """Christoffersen first-order Markov independence statistic of the violation indicator and its chi-square(1) p-value."""
+    previous, current = hits[:-1], hits[1:]
+    n00, n01 = int(((previous == 0) & (current == 0)).sum()), int(((previous == 0) & (current == 1)).sum())
+    n10, n11 = int(((previous == 1) & (current == 0)).sum()), int(((previous == 1) & (current == 1)).sum())
+    pi01 = n01 / (n00 + n01) if n00 + n01 > 0 else 0.0
+    pi11 = n11 / (n10 + n11) if n10 + n11 > 0 else 0.0
+    pi = (n01 + n11) / (n00 + n01 + n10 + n11)
+    log_independent = _xlogy(n00 + n10, 1.0 - pi) + _xlogy(n01 + n11, pi)
+    log_markov = _xlogy(n00, 1.0 - pi01) + _xlogy(n01, pi01) + _xlogy(n10, 1.0 - pi11) + _xlogy(n11, pi11)
+    statistic = max(2.0 * (log_markov - log_independent), 0.0)
+    return statistic, float(stats.chi2.sf(statistic, 1))
+
+
+def es_exceedance_test(residuals: np.ndarray, rng: np.random.Generator, n_boot: int) -> float:
+    """One-sided bootstrap p-value of H0: mean of the exceedance residuals = 0 against H1: mean > 0 (McNeil and Frey, 2000, Section 4.3).
+
+    The studentised mean is compared with its distribution over resamples of the centred residuals; NaN with fewer than two residuals.
+    """
+    residuals = residuals[np.isfinite(residuals)]
+    n = residuals.size
+    if n < 2 or residuals.std(ddof=1) == 0.0:
+        return float("nan")
+    statistic = residuals.mean() / (residuals.std(ddof=1) / np.sqrt(n))
+    draws = rng.choice(residuals - residuals.mean(), size=(n_boot, n), replace=True)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        replicate_statistics = draws.mean(axis=1) / (draws.std(axis=1, ddof=1) / np.sqrt(n))
+    replicate_statistics = replicate_statistics[~np.isnan(replicate_statistics)]
+    return float((1.0 + np.sum(replicate_statistics >= statistic)) / (1.0 + replicate_statistics.size))
+
+
+def backtest_table(series: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Coverage tests and the ES exceedance-residual test of every asset x model x q."""
+    rows: list[dict[str, object]] = []
+    for asset, frame in series.items():
+        rng = make_rng(SCENARIOS[-1], asset, "backtest_es_test")  # a single stream per asset: the backtest has no scenario, the key only names the stream
+        n = len(frame)
+        for model_key in BACKTEST_MODELS:
+            for q in BACKTEST_LEVELS:
+                hits = (frame["loss"] > frame[f"var_{model_key}_{level_label(q)}"]).to_numpy().astype(int)
+                p = 1.0 - q
+                lr_uc, p_uc = kupiec_pof(n, int(hits.sum()), p)
+                lr_ind, p_ind = christoffersen_independence(hits)
+                row = {
+                    "asset": asset, "model": model_key, "q": q, "n": n, "expected": n * p, "observed": int(hits.sum()),
+                    "p_kupiec": p_uc, "p_independence": p_ind, "p_cc": float(stats.chi2.sf(lr_uc + lr_ind, 2)),
+                    "p_es_test": np.nan, "violation_rate": float(hits.mean()), "n_es_residuals": 0, "es_residual_mean": np.nan,
+                }
+                if np.isclose(q, CONFIDENCE_LEVEL):
+                    violated = hits.astype(bool)
+                    es = frame.loc[violated, f"es_{model_key}"].to_numpy()
+                    residuals = frame.loc[violated, "loss"].to_numpy() - es
+                    if model_key != "evt_unconditional":
+                        residuals = residuals / frame.loc[violated, "sigma"].to_numpy()
+                    row["p_es_test"] = es_exceedance_test(residuals, rng, N_BOOTSTRAP_BACKTEST_ES)
+                    row["n_es_residuals"] = int(np.isfinite(residuals).sum())
+                    row["es_residual_mean"] = float(np.nanmean(residuals)) if np.isfinite(residuals).any() else np.nan
+                rows.append(row)
+    return pd.DataFrame(rows)
+
+
+backtest_start_time = time.perf_counter()
+backtest_losses = load_backtest_losses()
+backtest_levels_df = pd.DataFrame(
+    {
+        "level_x_unconditional": {asset: fixed_threshold_level(tail_models, asset) for asset in ASSETS},
+        "level_z_garch_evt": {asset: fixed_threshold_level(garch_tail_models, asset) for asset in ASSETS},
+        **{f"level_{label}_{scenario_key}": {asset: model_set[scenario_key][asset].selection.quantile for asset in ASSETS}
+           for label, model_set in (("x", tail_models), ("z", garch_tail_models)) for scenario_key in SCENARIOS},
+    }
+)
+backtest_series: dict[str, pd.DataFrame] = {}
+backtest_counts: dict[str, dict[str, int]] = {}
+for asset in ASSETS:
+    asset_start = time.perf_counter()
+    backtest_series[asset], backtest_counts[asset] = run_var_backtest(
+        asset, backtest_losses[asset], backtest_levels_df.loc[asset, "level_x_unconditional"], backtest_levels_df.loc[asset, "level_z_garch_evt"]
+    )
+    logger.info("VaR backtest %s: %d forecasts, %d refits in %.1f s", asset, len(backtest_series[asset]), backtest_counts[asset]["refits"], time.perf_counter() - asset_start)
+backtest_df = backtest_table(backtest_series)
+backtest_seconds = time.perf_counter() - backtest_start_time
+print(f"VaR backtest: 4 assets x 3 models x {len(BACKTEST_LEVELS)} levels in {backtest_seconds:.1f} s (including the {N_BOOTSTRAP_BACKTEST_ES}-draw bootstrap of the ES test)")
+
+backtest_setup_df = pd.DataFrame(
+    {
+        "first_forecast": {asset: frame.index[0].date() for asset, frame in backtest_series.items()},
+        "last_forecast": {asset: frame.index[-1].date() for asset, frame in backtest_series.items()},
+        "n_forecasts": {asset: len(frame) for asset, frame in backtest_series.items()},
+        **{key: {asset: counts[key] for asset, counts in backtest_counts.items()} for key in next(iter(backtest_counts.values()))},
+    }
+).join(backtest_levels_df)
+display(
+    backtest_setup_df.style.format({column: "{:.3f}" for column in backtest_levels_df.columns})
+    .set_caption("Backtest set-up: forecast days, refits and failed fits (previous parameters kept), and the fixed threshold levels (mean of the two scenarios, rounded to the 0.5-point grid)")
+)
+for asset, counts in backtest_counts.items():
+    problems = {key: value for key, value in counts.items() if key != "refits" and value}
+    if problems:
+        logger.warning("%s: backtest refits with problems %s of %d", asset, problems, counts["refits"])
+
+# %%
+backtest_p_columns = ["p_kupiec", "p_independence", "p_cc", "p_es_test"]
+display(
+    backtest_df.set_index(["asset", "model", "q"])
+    .style.format(precision=3, na_rep="-")
+    .format({"expected": "{:.1f}", "observed": "{:.0f}", "n_es_residuals": "{:.0f}", "violation_rate": "{:.2%}", "n": "{:.0f}"})
+    .map(highlight_rejections, subset=backtest_p_columns)
+    .set_caption("VaR backtest, 2022-03-16 to 2024-08-04: violations and p-values (Kupiec, Christoffersen independence and conditional coverage, ES exceedance-residual test at q = 0.99; bold red: rejects at 5%)")
+)
+
+backtest_summary = (
+    backtest_df.assign(
+        rejects_kupiec=backtest_df["p_kupiec"] < TEST_LEVEL, rejects_independence=backtest_df["p_independence"] < TEST_LEVEL,
+        rejects_cc=backtest_df["p_cc"] < TEST_LEVEL, rejects_es=backtest_df["p_es_test"] < TEST_LEVEL,
+    )
+    .groupby(["q", "model"])[["rejects_kupiec", "rejects_independence", "rejects_cc", "rejects_es"]]
+    .sum()
+)
+display(backtest_summary.style.set_caption(f"Number of assets (out of {len(ASSETS)}) for which each test rejects at {TEST_LEVEL:.0%}"))
+
+
+# %%
+def plot_backtest_var(asset: str) -> None:
+    """Daily losses and VaR 0.99 of the three models over the forecast days, one panel per model, with the violations marked."""
+    frame = backtest_series[asset]
+    label = level_label(CONFIDENCE_LEVEL)
+    fig, axes = plt.subplots(len(BACKTEST_MODELS), 1, figsize=(14, 3.5 * len(BACKTEST_MODELS)), sharex=True, sharey=True)
+    for ax, (model_key, model_label) in zip(axes, BACKTEST_MODELS.items()):
+        var = frame[f"var_{model_key}_{label}"]
+        hits = frame["loss"] > var
+        ax.plot(frame.index, frame["loss"], color="grey", lw=0.6, alpha=0.8, label="daily loss $x_d$")
+        ax.plot(frame.index, var, color=BACKTEST_COLORS[model_key], lw=1.5, label=f"$VaR_{{{CONFIDENCE_LEVEL}}}$")
+        ax.scatter(frame.index[hits], frame.loc[hits, "loss"], color="#d62728", marker="o", s=26, zorder=5, edgecolor="black", linewidth=0.4, label="violation")
+        row = backtest_df[(backtest_df["asset"] == asset) & (backtest_df["model"] == model_key) & np.isclose(backtest_df["q"], CONFIDENCE_LEVEL)].iloc[0]
+        ax.set(
+            title=(
+                f"{model_label}: {int(row['observed'])} violations in {int(row['n'])} days (expected {row['expected']:.1f}); "
+                f"Kupiec p = {row['p_kupiec']:.3f}, independence p = {row['p_independence']:.3f}"
+            ),
+            ylabel="Daily log-loss",
+        )
+        ax.legend(fontsize=8, loc="upper left")
+    fig.suptitle(f"One-day $VaR_{{{CONFIDENCE_LEVEL}}}$ backtest of {asset}: losses and forecasts of the three models (730-day rolling window, refit every {BACKTEST_REFIT_DAYS} days)", fontsize=13, y=1.005)
+    fig.tight_layout()
+    plt.show()
+
+
+plot_backtest_var("ETH")
+
+
+# %% [markdown]
+# **Reading (full-data run; 24 tests of each kind, no multiplicity correction).**
+#
+# - **$q$ = 0.99.** The **unconditional EVT** has too few violations (5, 4, 5 and 5 for ETH, BTC, UNI and LINK against 8.7, 8.7, 6.9 and 8.7 expected): Kupiec does not reject, but the violations come in clusters (independence rejects for ETH, UNI and LINK, conditional coverage for ETH and LINK), because a 730-day window keeps the VaR almost flat while the volatility moves (see the figure). The **GARCH-normal** has too many (15, 16, 9 and 7): Kupiec rejects for BTC (p = 0.027; ETH 0.053) and the ES test rejects for ETH and BTC (p = 0.011 and 0.008): on the violation days the loss exceeds the normal ES by 0.35 and 0.37 conditional standard deviations on average. The **GARCH-EVT** has 8, 7, 5 and 3: Kupiec rejects only for LINK (3 violations, p = 0.024), conditional coverage does not reject for any asset, the ES test rejects only for LINK (p = 0.037, on 3 residuals) and independence rejects for BTC and UNI (p = 0.042 and 0.024). It is the only model with a calibrated number of violations for ETH, BTC and UNI together with exceedance residuals that are not rejected.
+# - **$q$ = 0.95.** The unconditional EVT is too conservative for the four assets (22 to 30 violations against 34 to 44 expected; Kupiec p = 0.025, 0.025, 0.021 and 0.003). The two GARCH models are not rejected by Kupiec (p between 0.12 and 0.96); independence rejects for UNI under both (p = 0.003 and 0.0003) and for LINK under the GARCH-EVT (p = 0.028).
+# - **Power.** At $q$ = 0.99 each test rests on 3 to 16 violations, and the ES test on the same few exceedance residuals, so a non-rejection is weak evidence; what the backtest does show is that the volatility forecast is what the unconditional model lacks, and that the normal tail is too thin where the GPD residuals are not.
+
+
+# %% [markdown]
 # ## Appendix: discarded alternatives (higher confidence levels and multi-day horizons)
 #
 # These sections keep the sensitivities that are not carried forward: the ES at $p = 0.995$ and $0.999$ (Section 20), the Monte Carlo ES of the $h$-day loss (Section 21) and the break-even and tail-averaged LGD comparisons at those levels and horizons (Sections 22-23). They are not LGD candidates. The main LGD alternatives are LGD1 (the price shock $\mathbb{E}[1 - e^{-X} \mid X > VaR_{0.99}]$ evaluated in the LGD formula; Sections 16-17) and LGD6 (the tail-averaged LGD; Section 18); LGD7 (the tail-averaged LGD over the GARCH-EVT conditional quantiles) is in Section 19. The appendix also builds the full shock grid and tail node table that Section 24 exports.
@@ -2999,12 +3689,13 @@ display(
 # %% [markdown]
 # ## 24. Exports (manual test dumps, not for production)
 #
-# This is the only section of the notebook that writes to disk, and it comes last because two of the files need the appendix tables (the full shock grid and the full tail node table) and two need the GARCH-EVT results of Section 19. The five files follow the same pattern and carry the same disclaimer: validate, write, reload and compare exactly with the in-memory table; they are manual test dumps of this notebook, not the official artefact of the automated pipeline, and must not be consumed in production; each one is overwritten on every run. The objects built in the previous sections are only read, never modified. Scenarios are labelled by their raw-data folder (`baseline_mar2024`, `stress_aug2024`).
+# This is the only section of the notebook that writes to disk, and it comes last because two of the files need the appendix tables (the full shock grid and the full tail node table) and three need the GARCH-EVT results of Section 19. The six files follow the same pattern and carry the same disclaimer: validate, write, reload and compare exactly with the in-memory table; they are manual test dumps of this notebook, not the official artefact of the automated pipeline, and must not be consumed in production; each one is overwritten on every run. The objects built in the previous sections are only read, never modified. Scenarios are labelled by their raw-data folder (`baseline_mar2024`, `stress_aug2024`).
 #
 # - Section 24.1: `notebook_export_evt_shocks_not_for_prod.csv`, the $ES_{0.99}$ collateral shocks.
 # - Section 24.2: `evt_shock_grid_not_for_prod.csv` and `evt_breakeven_not_for_prod.csv`, the ES shock grid and the break-even shocks.
 # - Section 24.3: `evt_tail_shock_nodes_not_for_prod.csv`, the tail shock nodes that notebook 04 reads: the unconditional nodes of the appendix and, appended after them, the GARCH-EVT nodes of Section 19.6 (`method = "garch_evt"`).
-# - Section 24.4: `evt_garch_params_not_for_prod.csv`, the GARCH-EVT parameters, residual GPD fit and conditional risk measures of Section 19.
+# - Section 24.4: `evt_garch_params_not_for_prod.csv`, the GARCH-EVT parameters, residual GPD fit, conditional risk measures and, at the end, the bootstrap intervals of Section 19.7.
+# - Section 24.5: `evt_garch_backtest_not_for_prod.csv`, the VaR backtest of Section 19.8.
 
 # %% [markdown]
 # ### 24.1 Manual export of $ES_{0.99}$ collateral shocks (test dump, not for production)
@@ -3487,8 +4178,9 @@ print(
 # - `u_z`, `n_exc_z`, `xi_z`, `b_z`, `zeta_z`, `ad_pvalue_z`: the POT/GPD fit on the standardised residuals ($u_Z$, number of exceedances, $\xi$, GPD scale $b$, $\zeta_Z = N_u / n$) and the Anderson-Darling bootstrap p-value.
 # - `var99_cond`, `es99_cond`: $VaR_{0.99,t+1}$ and $ES_{0.99,t+1}$ in daily log-loss units; `es99_price_shock_cond`: the conditional ES price shock (the mean of the `garch_evt` nodes of Section 24.3).
 # - `lgd1_cond_hf1`, `lgd7_hf1`: the single-asset LGD at $HF_{entry} = 1$ at the conditional ES price shock and averaged over the conditional nodes (Section 19.6), with the LT and LB of the asset's own reserve (`WETH` for ETH, `WBTC` for BTC, `UNI` and `LINK`; `wstETH` appears only in the notebook table).
+# - `es99_cond_lo`, `es99_cond_hi`, `es99_price_shock_cond_lo`, `es99_price_shock_cond_hi`, `lgd7_hf1_lo`, `lgd7_hf1_hi`: the 95% percentile intervals of the **parametric bootstrap of the two stages** (Section 19.7, $B$ = `N_BOOTSTRAP_GARCH`) for the conditional ES, the conditional ES price shock and LGD7. The same six columns with the suffix `_exc` (`es99_cond_lo_exc`, ..., `lgd7_hf1_hi_exc`) are the intervals of the residual-excess bootstrap ($B$ = `N_BOOTSTRAP_ES`), the lower bound of the uncertainty. These twelve columns are appended after the others, which are unchanged.
 #
-# Before writing, the table is checked for 8 rows with unique keys, finite values, $\omega > 0$, $\alpha > 0$, $\beta \ge 0$, positive standard errors, $\alpha + \beta < 1$ and equal to `persistence`, $\xi < 1$, the exceedance share $\zeta_Z = N_u / 730$, ordered risk measures, $0 <$ price shock $\le 1 - e^{-ES}$ and $0 \le$ LGD1-cond $\le$ LGD7 $\le 1$. After reloading, the file is compared with the nodes of Section 24.3: the node mean of every `garch_evt` series must equal `es99_price_shock_cond` within `TAIL_NODE_TOLERANCE`.
+# Before writing, the table is checked for 8 rows with unique keys, finite values, $\omega > 0$, $\alpha > 0$, $\beta \ge 0$, positive standard errors, $\alpha + \beta < 1$ and equal to `persistence`, $\xi < 1$, the exceedance share $\zeta_Z = N_u / 730$, ordered risk measures, $0 <$ price shock $\le 1 - e^{-ES}$ and $0 \le$ LGD1-cond $\le$ LGD7 $\le 1$; each interval must be finite and well ordered ($0 <$ ES lower bound $<$ upper bound; $0 <$ price shock lower bound $<$ upper bound $< 1$; $0 \le$ LGD7 lower bound $\le$ upper bound $\le 1$). After reloading, the file is compared with the nodes of Section 24.3: the node mean of every `garch_evt` series must equal `es99_price_shock_cond` within `TAIL_NODE_TOLERANCE`.
 
 # %%
 EVT_GARCH_PARAMS_EXPORT_PATH: Path = INTERIM_DATA_DIR / "evt_garch_params_not_for_prod.csv"
@@ -3500,7 +4192,25 @@ GARCH_PARAMS_EXPORT_COLUMNS: list[str] = [
     "u_z", "n_exc_z", "xi_z", "b_z", "zeta_z", "ad_pvalue_z",
     "var99_cond", "es99_cond", "es99_price_shock_cond", "lgd1_cond_hf1", "lgd7_hf1",
 ]
-LGD_REFERENCE_SYMBOL: dict[str, str] = {"ETH": "WETH", "BTC": "WBTC", "UNI": "UNI", "LINK": "LINK"}
+# Bootstrap intervals of Section 19.7, appended at the end: no suffix = parametric bootstrap of the two stages, "_exc" = residual-excess bootstrap.
+GARCH_CI_INTERVALS: list[tuple[str, str, bool]] = [  # (export name, measure of garch_ci_df, uses the LT and LB of the asset's own reserve)
+    ("es99_cond", "es99_cond", False), ("es99_price_shock_cond", "price_shock_cond", False), ("lgd7_hf1", "lgd7", True),
+]
+GARCH_CI_SUFFIX: dict[str, str] = {"two_stage": "", "excess": "_exc"}  # bootstrap method -> column suffix
+GARCH_CI_COLUMNS: list[str] = [
+    f"{name}_{bound}{suffix}" for suffix in GARCH_CI_SUFFIX.values() for name, _, _ in GARCH_CI_INTERVALS for bound in ("lo", "hi")
+]
+GARCH_PARAMS_EXPORT_COLUMNS = GARCH_PARAMS_EXPORT_COLUMNS + GARCH_CI_COLUMNS
+
+
+def garch_ci_export_values(scenario_key: str, asset: str) -> dict[str, float]:
+    """Bounds of the Section 19.7 intervals of one (scenario, asset), named as in ``GARCH_CI_COLUMNS`` (LGD7 of the asset's own reserve)."""
+    values: dict[str, float] = {}
+    for method, suffix in GARCH_CI_SUFFIX.items():
+        for name, measure, own_reserve in GARCH_CI_INTERVALS:
+            _, low, high = ci_bounds(scenario_key, asset, measure, method, LGD_REFERENCE_SYMBOL[asset] if own_reserve else np.nan)
+            values[f"{name}_lo{suffix}"], values[f"{name}_hi{suffix}"] = low, high
+    return values
 
 
 def build_garch_params_export_table() -> pd.DataFrame:
@@ -3530,6 +4240,7 @@ def build_garch_params_export_table() -> pd.DataFrame:
                     "var99_cond": float(result["var99_cond"]), "es99_cond": float(result["es99_cond"]),
                     "es99_price_shock_cond": float(result["es99_price_shock_cond"]),
                     "lgd1_cond_hf1": float(lgd["lgd1_cond"]), "lgd7_hf1": float(lgd["lgd7"]),
+                    **garch_ci_export_values(scenario_key, asset),
                 }
             )
     return pd.DataFrame(rows)[GARCH_PARAMS_EXPORT_COLUMNS]
@@ -3575,6 +4286,13 @@ def validate_garch_params_table(table: pd.DataFrame, tolerance: float = TAIL_NOD
         & (table["lgd1_cond_hf1"] <= table["lgd7_hf1"] + 1e-12)
         & (table["lgd7_hf1"] <= 1.0),
     }
+    for suffix in GARCH_CI_SUFFIX.values():
+        es_low, es_high = table[f"es99_cond_lo{suffix}"], table[f"es99_cond_hi{suffix}"]
+        shock_low, shock_high = table[f"es99_price_shock_cond_lo{suffix}"], table[f"es99_price_shock_cond_hi{suffix}"]
+        lgd_low, lgd_high = table[f"lgd7_hf1_lo{suffix}"], table[f"lgd7_hf1_hi{suffix}"]
+        rules[f"0 < es99_cond_lo < es99_cond_hi (suffix {suffix!r})"] = (es_low > 0.0) & (es_low < es_high)
+        rules[f"0 < price shock lo < hi < 1 (suffix {suffix!r})"] = (shock_low > 0.0) & (shock_low < shock_high) & (shock_high < 1.0)
+        rules[f"0 <= lgd7_hf1 lo <= hi <= 1 (suffix {suffix!r})"] = (lgd_low >= 0.0) & (lgd_low <= lgd_high) & (lgd_high <= 1.0)
     for rule, passed in rules.items():
         if not passed.all():
             raise ValueError(f"GARCH parameter validation failed ({rule}) for: {_failing_rows(table, GARCH_PARAMS_KEY_COLUMNS, ~passed)}")
@@ -3601,6 +4319,90 @@ print(f"garch_evt node means match es99_price_shock_cond of the parameter file: 
 display(
     evt_garch_params_reloaded_df.set_index(GARCH_PARAMS_KEY_COLUMNS)
     .style.format(precision=4)
-    .format({"n_exc_z": "{:.0f}", "es99_price_shock_cond": "{:.2%}", "lgd1_cond_hf1": "{:.2%}", "lgd7_hf1": "{:.2%}"})
+    .format({"n_exc_z": "{:.0f}", **{column: "{:.2%}" for column in ["es99_price_shock_cond", "lgd1_cond_hf1", "lgd7_hf1"] + [c for c in GARCH_CI_COLUMNS if not c.startswith("es99_cond")]}})
     .set_caption(f"GARCH-EVT parameters reloaded from {EVT_GARCH_PARAMS_EXPORT_PATH.name}")
+)
+
+
+# %% [markdown]
+# ### 24.5 Manual export of the VaR backtest (test dump, not for production)
+#
+# `data/02_interim/evt_garch_backtest_not_for_prod.csv`: one row per `(asset, model, q)` (24 rows = 4 assets $\times$ 3 models $\times$ 2 levels), the table of Section 19.8; same pattern and disclaimer as Sections 24.1-24.4 (validate, write, reload and compare exactly; overwritten on every run). The backtest has no scenario: it spans both valuation windows. Columns:
+#
+# - `asset`, `model` (`evt_unconditional`, `garch_normal`, `garch_evt`) and `q` (0.95, 0.99).
+# - `n`: number of forecast days (2022-03-16 to 2024-08-04; UNI from its first day with 730 prior losses); `expected` $= n (1 - q)$; `observed`: number of violations $x_d > VaR_{q,d}$.
+# - `p_kupiec`, `p_independence`, `p_cc`: p-values of the Kupiec proportion-of-failures test ($\chi^2_1$), the Christoffersen independence test ($\chi^2_1$) and the conditional coverage test ($\chi^2_2$).
+# - `p_es_test`: one-sided bootstrap p-value of the exceedance-residual test of the ES (McNeil and Frey, 2000, Section 4.3; $B$ = `N_BOOTSTRAP_BACKTEST_ES`); empty (NaN) for $q$ = 0.95, where the ES is not tested, and when there are fewer than two violations.
+#
+# Before writing, the table is checked for 24 rows with unique keys, finite counts and coverage p-values, $n > 0$, `expected` equal to $n(1-q)$, $0 \le$ `observed` $\le n$, p-values in $[0, 1]$ and `p_es_test` present exactly at $q$ = 0.99 with at least two violations.
+
+# %%
+EVT_GARCH_BACKTEST_EXPORT_PATH: Path = INTERIM_DATA_DIR / "evt_garch_backtest_not_for_prod.csv"
+GARCH_BACKTEST_KEY_COLUMNS: list[str] = ["asset", "model", "q"]
+GARCH_BACKTEST_EXPORT_COLUMNS: list[str] = ["asset", "model", "q", "n", "expected", "observed", "p_kupiec", "p_independence", "p_cc", "p_es_test"]
+
+
+def build_backtest_export_table(table: pd.DataFrame) -> pd.DataFrame:
+    """Select the exported columns of the backtest table of Section 19.8 and fix the integer dtypes.
+
+    Raises:
+        KeyError: If a required column is missing.
+    """
+    missing_columns = sorted(set(GARCH_BACKTEST_EXPORT_COLUMNS) - set(table.columns))
+    if missing_columns:
+        raise KeyError(f"Backtest table is missing columns: {missing_columns}")
+    export = table[GARCH_BACKTEST_EXPORT_COLUMNS].copy()
+    export["n"] = export["n"].astype("int64")
+    export["observed"] = export["observed"].astype("int64")
+    return export.reset_index(drop=True)
+
+
+def validate_backtest_table(table: pd.DataFrame) -> None:
+    """Check that the backtest table is complete and consistent with the definitions of Section 19.8.
+
+    Raises:
+        ValueError: If rows are missing or duplicated, values are non-finite or a consistency rule fails.
+    """
+    expected_rows = len(ASSETS) * len(BACKTEST_MODELS) * len(BACKTEST_LEVELS)
+    if len(table) != expected_rows:
+        raise ValueError(f"Expected {expected_rows} backtest rows, found {len(table)}")
+    if table.duplicated(GARCH_BACKTEST_KEY_COLUMNS).any():
+        raise ValueError(f"Backtest table contains duplicated keys {GARCH_BACKTEST_KEY_COLUMNS}")
+    if set(table["asset"]) != set(ASSETS) or set(table["model"]) != set(BACKTEST_MODELS):
+        raise ValueError("Backtest table does not cover every asset and model")
+    finite_columns = ["q", "n", "expected", "observed", "p_kupiec", "p_independence", "p_cc"]
+    is_finite = np.isfinite(table[finite_columns].to_numpy(dtype=float)).all(axis=1)
+    if not is_finite.all():
+        raise ValueError(f"Non-finite backtest values for: {_failing_rows(table, GARCH_BACKTEST_KEY_COLUMNS, ~is_finite)}")
+
+    at_es_level = np.isclose(table["q"], CONFIDENCE_LEVEL)
+    rules: dict[str, pd.Series] = {
+        "q in the backtest levels": table["q"].apply(lambda q: any(np.isclose(q, level) for level in BACKTEST_LEVELS)),
+        "n > 0": table["n"] > 0,
+        "expected == n (1 - q)": pd.Series(np.isclose(table["expected"], table["n"] * (1.0 - table["q"]), rtol=0.0, atol=1e-9), index=table.index),
+        "0 <= observed <= n": table["observed"].between(0, table["n"]),
+        "coverage p-values in [0, 1]": table[["p_kupiec", "p_independence", "p_cc"]].apply(lambda column: column.between(0.0, 1.0)).all(axis=1),
+        "p_es_test in [0, 1] when present": table["p_es_test"].isna() | table["p_es_test"].between(0.0, 1.0),
+        "p_es_test absent at q = 0.95 and present at q = 0.99 with >= 2 violations": table["p_es_test"].isna() == (~at_es_level | (table["observed"] < 2)),
+    }
+    for rule, passed in rules.items():
+        if not passed.all():
+            raise ValueError(f"Backtest validation failed ({rule}) for: {_failing_rows(table, GARCH_BACKTEST_KEY_COLUMNS, ~passed)}")
+
+
+evt_garch_backtest_export_df = build_backtest_export_table(backtest_df)
+validate_backtest_table(evt_garch_backtest_export_df)
+evt_garch_backtest_reloaded_df = export_shock_table(evt_garch_backtest_export_df, EVT_GARCH_BACKTEST_EXPORT_PATH)
+validate_backtest_table(evt_garch_backtest_reloaded_df)
+logger.info(
+    "GARCH-EVT VaR backtest written to %s (%d rows; manual notebook dump, NOT for production)",
+    EVT_GARCH_BACKTEST_EXPORT_PATH.resolve(), len(evt_garch_backtest_reloaded_df),
+)
+
+display(
+    evt_garch_backtest_reloaded_df.set_index(GARCH_BACKTEST_KEY_COLUMNS)
+    .style.format(precision=3, na_rep="-")
+    .format({"expected": "{:.1f}", "n": "{:.0f}", "observed": "{:.0f}"})
+    .map(highlight_rejections, subset=["p_kupiec", "p_independence", "p_cc", "p_es_test"])
+    .set_caption(f"VaR backtest reloaded from {EVT_GARCH_BACKTEST_EXPORT_PATH.name} (bold red: rejects at 5%)")
 )
