@@ -25,7 +25,7 @@
 # The notebook has two parts.
 #
 # - **Part 1 (Sections 1-5): the PD side.** It loads the exports of notebooks 02 and 03, validates them, describes the valuation cohort (the wallets observed at $t$), shows the daily $\mathbf{P}$ with the depth of every cell, the 30-day $\mathbf{P}^{30}$ and the PD by state with its bootstrap interval (Section 4.1), and the **credibility PD** (Section 4.2): the Buhlmann-Straub estimator across collateral classes of notebook 02 (its Sections 15-17), which is validated here (rows sum to 1, $\mathbf{P}_{cred}^{30}$ reproduces the exported PD) and compared with the empirical one. Section 5 runs the **in-sample backtest** on the day-1 cohort with both estimators.
-# - **Part 2 (Sections 6-9, the Appendix and Section 10): LGD and ECL for the three retained LGD alternatives.** **LGD1** (the ES 99% price shock plugged into the LGD formula), **LGD6** (the LGD averaged over the tail, i.e. the ES of the loss) and **LGD7** (LGD6 evaluated on the conditional quantiles of a GARCH-EVT model, notebook 03 Section 19). A fourth column, **LGD1-cond** (the conditional ES price shock plugged into the LGD formula), exists only to decompose the step from LGD1 to LGD7. The main results (Sections 7-8) cross the two PD estimators (empirical, credibility) with the three LGDs; the headline is PD$_{cred}$ $	imes$ {LGD1, LGD6, LGD7}. The discarded variants and sensitivities are in the **Appendix**. Section 10 exports **all 19 variants of the previous flow** (the retained LGD1 and LGD6 and the discarded ones) to `data/02_interim/ecl_variants_not_for_prod.csv` (unchanged by the credibility and the GARCH-EVT additions) and the main results to `data/02_interim/ecl_main_not_for_prod.csv`.
+# - **Part 2 (Sections 6-9, the Appendix and Section 10): LGD and ECL for the three retained LGD alternatives.** **LGD1** (the ES 99% price shock plugged into the LGD formula), **LGD6** (the LGD averaged over the tail, i.e. the ES of the loss) and **LGD7** (LGD6 evaluated on the conditional quantiles of a GARCH-EVT model, notebook 03 Section 19). A fourth column, **LGD1-cond** (the conditional ES price shock plugged into the LGD formula), exists only to decompose the step from LGD1 to LGD7. The main results (Sections 7-8) cross the two PD estimators (empirical, credibility) with the three LGDs; the headline is PD$_{cred}$ $	imes$ {LGD1, LGD6, LGD7}. The discarded variants and sensitivities are in the **Appendix**. Section 10 exports **all 19 variants of the previous flow** (the retained LGD1 and LGD6 and the discarded ones) to `data/02_interim/ecl_variants_not_for_prod.csv` (unchanged by the credibility and the GARCH-EVT additions) and the main results to `data/02_interim/ecl_main_not_for_prod.csv`. **One optional sensitivity** (credibility PD with the wallets as the periods of the Buhlmann-Straub decomposition, notebook 02 Section 17.4) is shown in Sections 4.2.1 and 8.5 and appended to the main export (Section 10.2) under `pd_estimator = "credibility_wallets"`; it does not change any table of the main flow and is skipped if its file is absent.
 #
 # **Assumptions (all inherited from `docs/decisions.md`; none is re-litigated here).**
 #
@@ -42,7 +42,7 @@
 # %% [markdown]
 # ## 1. Load and validate the inputs
 #
-# Six files from `data/02_interim/` are read in this section (the older `notebook_export_*` Markov files are not used); two more are read where they are used and validated there: `markov_credibility_not_for_prod.csv` (notebook 02, Sections 15-17, exported in Section 18) in Section 4.2, and `evt_garch_params_not_for_prod.csv` (notebook 03, Section 24.4) in Section 6.4.
+# Six files from `data/02_interim/` are read in this section (the older `notebook_export_*` Markov files are not used); two more are read where they are used and validated there: `markov_credibility_not_for_prod.csv` (notebook 02, Sections 15-17, exported in Section 18) in Section 4.2, and `evt_garch_params_not_for_prod.csv` (notebook 03, Section 24.4) in Section 6.4. A ninth file is **optional**: `markov_credibility_wallets_not_for_prod.csv` (notebook 02, Section 17.4, the credibility sensitivity with wallets as periods) is read in Section 4.2.1 only if it exists.
 #
 # - `markov_segment_params_not_for_prod.csv` (notebook 02, Section 18): per scenario $\times$ profile $\times$ origin state, the counts $n_{S1..S7}$, the full row of $\mathbf{P}^{30}$, the 30-day PD with its wallet-bootstrap interval, and the row depth. Only the base rows (`min_debt_usd = 100`) are used for the main tables.
 # - `markov_wallet_cohorts_not_for_prod.csv` (notebook 02, Section 18): one row per wallet and cohort.
@@ -85,6 +85,7 @@ BREAKEVEN_PATH = INTERIM_DATA_DIR / "evt_breakeven_not_for_prod.csv"
 BASE_SHOCKS_PATH = INTERIM_DATA_DIR / "notebook_export_evt_shocks_not_for_prod.csv"
 TAIL_NODES_PATH = INTERIM_DATA_DIR / "evt_tail_shock_nodes_not_for_prod.csv"
 CREDIBILITY_PATH = INTERIM_DATA_DIR / "markov_credibility_not_for_prod.csv"  # read and validated in Section 4.2
+CREDIBILITY_WALLETS_PATH = INTERIM_DATA_DIR / "markov_credibility_wallets_not_for_prod.csv"  # optional sensitivity, read in Section 4.2.1 if it exists
 GARCH_PARAMS_PATH = INTERIM_DATA_DIR / "evt_garch_params_not_for_prod.csv"  # read and validated in Section 6.4
 ECL_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_variants_not_for_prod.csv"
 ECL_MAIN_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_main_not_for_prod.csv"
@@ -464,12 +465,17 @@ def credibility_rows(block: pd.DataFrame, prefix: str) -> np.ndarray:
     return block[[f"{prefix}_{state}" for state in STATE_ORDER]].to_numpy(dtype=float)
 
 
-def load_credibility_segments(table: pd.DataFrame, markov_segments: dict[tuple[str, str], dict]) -> dict[tuple[str, str], dict]:
-    """Validate the credibility export and rebuild P_cred, P_cred^30 and the PD table of every segment (A and B)."""
+def load_credibility_segments(
+    table: pd.DataFrame, markov_segments: dict[tuple[str, str], dict], k_sources: frozenset[str] = frozenset({"bs", "oos"})
+) -> dict[tuple[str, str], dict]:
+    """Validate the credibility export and rebuild P_cred, P_cred^30 and the PD table of every segment (A and B).
+
+    ``k_sources`` are the accepted values of the ``k_source`` column (the production file; the wallets sensitivity passes ``bs_wallets``).
+    """
     assert set(table["scenario"]) == set(SCENARIOS), "Credibility export: unexpected scenarios."
     assert not table.duplicated(["scenario", "class", "state"]).any(), "Credibility export: duplicated (scenario, class, state)."
     assert set(table["state"]) == set(TRANSIENT_STATES), "Credibility export: states must be S2-S6."
-    assert set(table["k_source"]) <= {"bs", "oos"}, "Credibility export: unknown k_source."
+    assert set(table["k_source"]) <= set(k_sources), "Credibility export: unknown k_source."
     for scenario in SCENARIOS:
         block = table.loc[table["scenario"] == scenario]
         assert set(PROFILES) <= set(block["class"]), f"{scenario}: the credibility export lacks profile A or B."
@@ -641,6 +647,113 @@ for ax in axes[1]:
 plt.suptitle("30-day PD by state: empirical versus credibility, with 95% intervals", y=1.0)
 plt.tight_layout()
 plt.show()
+
+# %% [markdown]
+# #### 4.2.1 Sensitivity: credibility with the wallets as the periods (optional)
+#
+# Notebook 02 (Section 17.4) re-estimates the credibility PD with **the wallet as the period** of the Buhlmann-Straub decomposition and exports it apart as `markov_credibility_wallets_not_for_prod.csv`: the schema of the production file, the same rows, `k_source = "bs_wallets"`, a row-specific $k$ (a non-positive VHM gives $k = \infty$ and $Z = 0$) and a wallet bootstrap that re-estimates $k$ in every replicate. It is a **sensitivity, not the production estimate**: the decision of notebook 02 (Section 17.3) stands, and nothing that is shown above or below it changes (the production credibility PD stays the one of Section 4.2).
+#
+# **What this subsection does.** It loads the file **if it exists** and validates it like the production file (columns, A and B in both scenarios, probabilities in $[0,1]$, rows summing to 1, $Z = n/(n+k)$, the mixing identity, the exposure equal to the row depth of Section 3, the empirical columns equal to Sections 3-4.1, and $[\mathbf{P}_{cred,w}^{30}]_{i,S7}$ reproducing the exported `pd30_cred` within $10^{-10}$); it checks that it has the same rows as the production file and, for A and B, the same exposures, and tabulates the **PD30 by state under the three estimators** (empirical, production credibility, credibility with wallets as periods), with the 95% intervals, the $k$ and the $Z$ of each credibility estimator. If the file is absent, the cells of this subsection and of the sensitivities of Sections 8.5 and 10.2 print a message and are skipped, and the rest of the notebook runs unchanged.
+
+# %%
+CREDIBILITY_WALLETS_K_SOURCES = frozenset({"bs_wallets"})
+credibility_wallets: dict[tuple[str, str], dict] | None = None  # None = file absent: Sections 4.2.1, 8.5 and the extra rows of 10.2 are skipped
+
+if not CREDIBILITY_WALLETS_PATH.exists():
+    print(f"Sensitivity file not found ({CREDIBILITY_WALLETS_PATH.name}): the credibility-with-wallets sensitivity is skipped.")
+else:
+    credibility_wallets_all = pd.read_csv(CREDIBILITY_WALLETS_PATH)
+    assert set(REQUIRED_CREDIBILITY_COLUMNS) <= set(credibility_wallets_all.columns), "Wallets credibility export lacks required columns."
+    assert set(credibility_wallets_all["k_source"]) == CREDIBILITY_WALLETS_K_SOURCES, "Wallets credibility export: k_source must be 'bs_wallets'."
+    assert (credibility_wallets_all["k"].isin([np.inf]) | ~credibility_wallets_all["vhm_nonpositive"].astype(bool)).all(), "A non-positive VHM must give k = inf."
+    # same rows and same exposures as the production file
+    pairing_key = ["scenario", "class", "state"]
+    paired = credibility_all[pairing_key + ["n"]].merge(
+        credibility_wallets_all[pairing_key + ["n"]], on=pairing_key, how="outer", suffixes=("", "_wallets"), validate="one_to_one", indicator=True
+    )
+    assert (paired["_merge"] == "both").all(), "The wallets credibility export does not have the rows of the production export."
+    on_profiles = paired["class"].isin(PROFILES)  # the classes used by this notebook (the loader also ties their exposure to Section 3)
+    assert np.array_equal(paired.loc[on_profiles, "n"].to_numpy(dtype=float), paired.loc[on_profiles, "n_wallets"].to_numpy(dtype=float)), "The exposures n of A and B differ from the production export."
+    credibility_wallets = load_credibility_segments(credibility_wallets_all, markov, k_sources=CREDIBILITY_WALLETS_K_SOURCES)
+    print(
+        f"Wallets credibility export: {len(credibility_wallets_all)} rows, classes {sorted(credibility_wallets_all['class'].unique())}, "
+        f"k_source = {sorted(credibility_wallets_all['k_source'].unique())}; same rows as the production export and the same exposures for A and B; A and B present in both scenarios."
+    )
+    wallets_validation = pd.DataFrame(
+        {
+            segment_name(segment): {
+                "max |row sum - 1| (P_cred,w)": entry["gaps"]["rows"],
+                "max |Z - n / (n + k)|": entry["gaps"]["z"],
+                "max |p_cred - (Z p_emp + (1 - Z) p_col)|": entry["gaps"]["mix"],
+                "max |P_cred,w^30[i, S7] - pd30_cred|": entry["gaps"]["pd"],
+                "max |p_emp - P of Section 3|": entry["gaps"]["emp_rows"],
+                "max |pd30_emp - PD of Section 4.1|": entry["gaps"]["pd_emp"],
+            }
+            for segment, entry in credibility_wallets.items()
+        }
+    ).T
+    display(wallets_validation.style.format("{:.2e}"))
+    print(f"All wallets-credibility assertions passed (rows sum to 1, P_cred,w^30[i, S7] equals pd30_cred within {P30_TOLERANCE:g}, empirical columns equal Sections 3-4.1).")
+
+    def interval_text(point: float, low: float, high: float) -> str:
+        """``point [low, high]`` with four decimals."""
+        return f"{point:.4f} [{low:.4f}, {high:.4f}]"
+
+    def k_text(k: float) -> str:
+        """Credibility constant as text (``inf`` = non-positive VHM, Z = 0)."""
+        return "inf" if not np.isfinite(k) else f"{k:,.0f}"
+
+    three_pd_rows = []
+    for segment in SEGMENTS:
+        for state in TRANSIENT_STATES:
+            emp_pd = markov[segment]["pd"].loc[state]
+            prod_row, walt_row = credibility[segment]["table"].loc[state], credibility_wallets[segment]["table"].loc[state]
+            three_pd_rows.append(
+                {"segment": segment_name(segment), "state": state, "n": int(prod_row["n"]),
+                 "PD30 empirical [95% CI]": interval_text(emp_pd["pd30"], emp_pd["ci_low"], emp_pd["ci_high"]) if bool(emp_pd["estimated"]) else "n/a (empty row)",
+                 "PD30 credibility, production [95% CI]": interval_text(prod_row["pd30_cred"], prod_row["pd30_cred_lo"], prod_row["pd30_cred_hi"]),
+                 "PD30 credibility, wallets [95% CI]": interval_text(walt_row["pd30_cred"], walt_row["pd30_cred_lo"], walt_row["pd30_cred_hi"]),
+                 "k production": k_text(prod_row["k"]), "k wallets": k_text(walt_row["k"]), "Z production": prod_row["z"], "Z wallets": walt_row["z"],
+                 "wallets - production": walt_row["pd30_cred"] - prod_row["pd30_cred"]}
+            )  # fmt: skip
+    three_pd_table = pd.DataFrame(three_pd_rows).set_index(["segment", "state"])
+    print("\nPD30 by starting state under the three estimators (an empty empirical row is a placeholder 0, not an estimate):")
+    display(three_pd_table.style.format({"Z production": "{:.3f}", "Z wallets": "{:.3f}", "wallets - production": "{:+.4f}"}))
+
+# %%
+if credibility_wallets is None:
+    print("Sensitivity skipped: markov_credibility_wallets_not_for_prod.csv was not found.")
+else:
+    fig, axes = plt.subplots(2, 2, figsize=(13, 7), sharex=True)
+    for ax, segment in zip(axes.ravel(), SEGMENTS):
+        x = np.arange(len(TRANSIENT_STATES))
+        emp_table = markov[segment]["pd"].loc[TRANSIENT_STATES]
+        shown = emp_table["estimated"].to_numpy()
+        ax.errorbar(
+            x[shown] - 0.2, emp_table["pd30"][shown], yerr=[(emp_table["pd30"] - emp_table["ci_low"])[shown], (emp_table["ci_high"] - emp_table["pd30"])[shown]],
+            fmt="o", capsize=3, color="#7f8c8d", label="empirical (wallet bootstrap)",
+        )  # fmt: skip
+        ax.scatter(x[~shown] - 0.2, np.zeros(int((~shown).sum())), marker="x", color="#7f8c8d", label="empirical: empty row (placeholder 0)")
+        for offset, source, fmt, color, label in (
+            (0.0, credibility, "s", "#c0392b", "credibility, production"),
+            (0.2, credibility_wallets, "D", "#1f77b4", "credibility, wallets as periods"),
+        ):
+            cred_table = source[segment]["table"]
+            ax.errorbar(
+                x + offset, cred_table["pd30_cred"], yerr=[cred_table["pd30_cred"] - cred_table["pd30_cred_lo"], cred_table["pd30_cred_hi"] - cred_table["pd30_cred"]],
+                fmt=fmt, capsize=3, color=color, label=label,
+            )  # fmt: skip
+        ax.set_xticks(x)
+        ax.set_xticklabels(TRANSIENT_STATES)
+        ax.set_title(segment_name(segment))
+        ax.set_ylabel("PD30")
+        ax.set_ylim(-0.02, 1.02)
+    axes[0, 0].legend(fontsize=8, loc="upper left")
+    for ax in axes[1]:
+        ax.set_xlabel("Starting state")
+    plt.suptitle("30-day PD by state: empirical, production credibility and credibility with wallets as periods (95% intervals)", y=1.0)
+    plt.tight_layout()
+    plt.show()
 
 # %% [markdown]
 # ## 5. In-sample backtest on the day-1 cohort
@@ -1659,6 +1772,171 @@ display(
 )  # fmt: skip
 
 # %% [markdown]
+# ### 8.5 Sensitivity: the PD estimator with the credibility PD of wallets as periods
+#
+# Section 4.2.1 loads, if it exists, the credibility PD with the **wallets as the periods** of the Buhlmann-Straub decomposition (PD$_{cred,w}$, notebook 02 Section 17.4). Here it is attached to the valuation wallets exactly like the production credibility PD (state of the wallet at $t$; PD = 1 for the wallets already in `S7`) and crossed with the same three LGD alternatives. The LGD of a wallet does not depend on the PD, so only the PD column changes. The tables compare the three PD estimators (empirical, production credibility, credibility with wallets) on the ECL/EAD (bp) of `S2-S6` and of `ALL`, and give the verdicts of H1 and H2 of Section 9 under each of them (the same rule: stress $>$ baseline for each profile and B $>$ A for each scenario on the ECL/EAD of `S2-S6`, and the number of states in which the PD30 satisfies it).
+#
+# It is a **sensitivity, not a variant**: `PD_ESTIMATORS`, the tables of Sections 7-8.4 and the checklist of Section 9 are not changed, and the rows of this estimator are appended at the end of `ecl_main_not_for_prod.csv` with `pd_estimator = "credibility_wallets"` (Section 10.2). If the file is absent the cells of this section are skipped. **Reading rule for a sample run:** the figures are not estimates (Section 0, assumption 9); the text below reads the structure, and the numbers have to be read from the full run.
+
+# %%
+SENSITIVITY_ESTIMATOR = "credibility_wallets"  # pd_estimator label of the sensitivity rows of the export of Section 10.2
+SENSITIVITY_PD_COLUMNS = ["pd_credw", "pd_credw_low", "pd_credw_high"]
+SENSITIVITY_TABLE_ESTIMATORS = list(PD_ESTIMATORS) + [SENSITIVITY_ESTIMATOR]  # empirical, credibility (production), credibility_wallets
+sensitivity_tables: dict[tuple[str, str], pd.DataFrame] = {}  # (SENSITIVITY_ESTIMATOR, LGD code) -> aggregate table; empty if the file is absent
+wallet_ecl_sensitivity: dict[tuple[str, str], np.ndarray] = {}  # wallet-level ECL of those tables (compared with the export in Section 10.2)
+BASELINE_SCENARIO, STRESS_SCENARIO = SCENARIOS  # same definitions as in Section 9 (repeated here because Section 9 comes later)
+
+
+def verdict(condition: bool) -> str:
+    """Text verdict used in the checklist (identical to Section 9)."""
+    return "YES" if condition else "NO"
+
+
+if credibility_wallets is None:
+    print("Sensitivity skipped: markov_credibility_wallets_not_for_prod.csv was not found (Section 4.2.1).")
+else:
+    # ---- PD of every valuation wallet under the wallets estimator; the wallets already in S7 at t have PD = 1 ----------
+    credw_source_columns = ["pd30_cred", "pd30_cred_lo", "pd30_cred_hi"]
+    credw_lookup = pd.concat(
+        {segment: entry["table"][credw_source_columns] for segment, entry in credibility_wallets.items()}, names=["scenario", "profile"]
+    ).reset_index().rename(columns=dict(zip(credw_source_columns, SENSITIVITY_PD_COLUMNS)))  # fmt: skip
+    credw_frame = valuation[["scenario", "profile", "state", "total_debt_usd"]].merge(credw_lookup, on=["scenario", "profile", "state"], how="left", validate="many_to_one")
+    assert len(credw_frame) == len(valuation) and np.array_equal(credw_frame["total_debt_usd"].to_numpy(), valuation["total_debt_usd"].to_numpy()), "The merge changed the wallets."
+    assert credw_frame.loc[~is_s7, SENSITIVITY_PD_COLUMNS].notna().all().all(), "A wallet in S2-S6 has no PD with wallets as periods."
+    credw_frame.loc[is_s7, SENSITIVITY_PD_COLUMNS] = 1.0
+    credw_values = credw_frame[SENSITIVITY_PD_COLUMNS]
+    assert credw_values.notna().all().all() and (credw_values >= 0).all().all() and (credw_values <= 1).all().all()
+    print(
+        f"PD with wallets as periods attached to {len(credw_frame):,} valuation wallets (S7 at valuation: PD = 1); mean PD over S2-S6: empirical {valuation.loc[~is_s7, 'pd_point'].mean():.4f}, "
+        f"production credibility {valuation.loc[~is_s7, 'pd_cred'].mean():.4f}, credibility with wallets {credw_frame.loc[~is_s7, 'pd_credw'].mean():.4f}."
+    )
+
+    # ---- the three LGD alternatives with the wallets PD: the same checks as the main tables of Section 7 ----------------
+    for variant in MAIN_LGD_VARIANTS:
+        table = aggregate_variant(credw_frame, lgd[variant], "pd_credw")
+        states = table.loc[table.index.get_level_values("state").isin(TRANSIENT_STATES + ["S7"])]
+        recomputed = (states["ead"] * states["pd30"] * states["lgd_mean"]).where(states["ead"] > 0, 0.0)
+        assert np.allclose(states["ecl"], recomputed, rtol=1e-9, atol=1e-6), f"{SENSITIVITY_ESTIMATOR}/{variant}: ECL != EAD x PD x LGD on a state row."
+        assert (table["ecl"] >= -1e-9).all() and (table["ecl"] <= table["ead"] + 1e-6).all(), f"{SENSITIVITY_ESTIMATOR}/{variant}: ECL outside [0, EAD]."
+        assert table["pd30"].dropna().between(0, 1).all() and table["lgd_mean"].dropna().between(0, 1).all()
+        wallet = valuation["total_debt_usd"].to_numpy() * credw_frame["pd_credw"].to_numpy() * lgd[variant]
+        assert (wallet >= -1e-9).all() and (wallet <= valuation["total_debt_usd"].to_numpy() + 1e-6).all(), f"{SENSITIVITY_ESTIMATOR}/{variant}: a wallet has ECL outside [0, EAD]."
+        assert abs(wallet.sum() - table.xs("ALL", level="state")["ecl"].sum()) < 1e-6 * max(1.0, wallet.sum())
+        # the exposure, the LGD and the share of wallets with LGD > 0 are those of the production tables: only the PD changes
+        reference = main_tables[(MAIN_ESTIMATOR, variant)]
+        assert np.array_equal(table["n"].to_numpy(), reference["n"].to_numpy()) and np.allclose(table["ead"], reference["ead"], rtol=1e-12, atol=1e-6)
+        assert np.allclose(table["lgd_mean"], reference["lgd_mean"], rtol=1e-12, atol=0.0, equal_nan=True)
+        assert np.allclose(table["share_lgd_positive"], reference["share_lgd_positive"], rtol=0.0, atol=1e-15, equal_nan=True)
+        # the PD of a state row is the PD30 of the wallets table of Section 4.2.1
+        for segment in SEGMENTS:
+            expected = credibility_wallets[segment]["table"]["pd30_cred"]
+            for state in TRANSIENT_STATES:
+                if table.loc[(segment[0], segment[1], state), "n"] > 0:
+                    assert abs(table.loc[(segment[0], segment[1], state), "pd30"] - expected[state]) <= 1e-12, f"{segment}/{state}: pd30 differs from the wallets PD."
+        sensitivity_tables[(SENSITIVITY_ESTIMATOR, variant)] = table
+        wallet_ecl_sensitivity[(SENSITIVITY_ESTIMATOR, variant)] = wallet
+    print(f"Assertions passed for the {len(sensitivity_tables)} sensitivity tables ({SENSITIVITY_ESTIMATOR} x {', '.join(VARIANT_LABELS[v] for v in MAIN_LGD_VARIANTS)}): ECL = EAD x PD x LGD, bounds, same exposure and LGD as the production tables.")
+
+    # ---- ECL/EAD (bp) of S2-S6 and ALL: PD estimator x LGD alternative, one column per segment -----------------------
+    sensitivity_all = {
+        (estimator, variant): (main_tables if estimator in PD_ESTIMATORS else sensitivity_tables)[(estimator, variant)]
+        for estimator in SENSITIVITY_TABLE_ESTIMATORS
+        for variant in MAIN_VARIANTS
+    }
+
+    def sensitivity_bp(estimator: str, variant: str, segment: tuple[str, str], line: str = "S2-S6") -> float:
+        """ECL/EAD of one table line in basis points under a PD estimator."""
+        return 1e4 * float(sensitivity_all[(estimator, variant)].loc[(segment[0], segment[1], line), "ecl_over_ead"])
+
+    row_index = pd.MultiIndex.from_product([SENSITIVITY_TABLE_ESTIMATORS, [VARIANT_LABELS[v] for v in MAIN_VARIANTS]], names=["PD estimator", "LGD"])
+    sensitivity_bp_tables = {
+        line: pd.DataFrame(
+            {segment_name(s): [sensitivity_bp(e, v, s, line) for e in SENSITIVITY_TABLE_ESTIMATORS for v in MAIN_VARIANTS] for s in SEGMENTS}, index=row_index
+        )
+        for line in ("S2-S6", "ALL")
+    }  # fmt: skip
+    print("ECL/EAD (bp) of the S2-S6 portfolio by PD estimator x LGD alternative:")
+    display(sensitivity_bp_tables["S2-S6"].style.format("{:.3f}"))
+    print("\nECL/EAD (bp) of ALL (S2-S6 plus the wallets already in S7 at valuation):")
+    display(sensitivity_bp_tables["ALL"].style.format("{:.3f}"))
+    ratio_to_production = pd.concat(
+        {
+            line: pd.DataFrame(
+                {
+                    column: [
+                        (sensitivity_bp_tables[line].loc[(SENSITIVITY_ESTIMATOR, VARIANT_LABELS[v]), column] / sensitivity_bp_tables[line].loc[(MAIN_ESTIMATOR, VARIANT_LABELS[v]), column])
+                        if sensitivity_bp_tables[line].loc[(MAIN_ESTIMATOR, VARIANT_LABELS[v]), column] > 0 else np.nan
+                        for v in MAIN_VARIANTS
+                    ]
+                    for column in SEGMENT_LABELS
+                },
+                index=[VARIANT_LABELS[v] for v in MAIN_VARIANTS],
+            )
+            for line in ("S2-S6", "ALL")
+        },
+        axis=1,
+    )  # fmt: skip
+    print("\nRatio of the ECL with the wallets PD to the ECL with the production credibility PD (same LGD; empty = production ECL of 0):")
+    display(ratio_to_production.style.format("{:.2f}", na_rep="-"))
+
+    # ---- H1 and H2 under each PD estimator (the verdict logic of Section 9) -----------------------------------------
+    def sensitivity_pd_by_state(segment: tuple[str, str], estimator: str) -> pd.Series:
+        """PD30 of the states S2-S6 of a segment under one of the three estimators."""
+        if estimator == "empirical":
+            return markov[segment]["pd"].loc[TRANSIENT_STATES, "pd30"]
+        return (credibility if estimator == MAIN_ESTIMATOR else credibility_wallets)[segment]["table"]["pd30_cred"]
+
+    h1_pd_sens = pd.DataFrame(
+        [
+            {"profile": profile, "PD estimator": estimator,
+             "states with PD30 higher in stress (of 5)": int((sensitivity_pd_by_state((STRESS_SCENARIO, profile), estimator) > sensitivity_pd_by_state((BASELINE_SCENARIO, profile), estimator)).sum())}
+            for profile in PROFILES for estimator in SENSITIVITY_TABLE_ESTIMATORS
+        ]
+    ).set_index(["profile", "PD estimator"])  # fmt: skip
+    h2_pd_sens = pd.DataFrame(
+        [
+            {"scenario": scenario, "PD estimator": estimator,
+             "states with PD30(B) > PD30(A) (of 5)": int((sensitivity_pd_by_state((scenario, "B"), estimator) > sensitivity_pd_by_state((scenario, "A"), estimator)).sum()),
+             "states with PD30(B) = 0": int((sensitivity_pd_by_state((scenario, "B"), estimator) == 0).sum())}
+            for scenario in SCENARIOS for estimator in SENSITIVITY_TABLE_ESTIMATORS
+        ]
+    ).set_index(["scenario", "PD estimator"])  # fmt: skip
+    print("\nH1 on the PD (stress riskier than baseline), by PD estimator:")
+    display(h1_pd_sens)
+    print("H2 on the PD (profile B riskier than A), by PD estimator:")
+    display(h2_pd_sens)
+
+    sensitivity_verdicts = {}
+    for profile in PROFILES:
+        sensitivity_verdicts[f"H1 stress > baseline, profile {profile}"] = {
+            (estimator, VARIANT_LABELS[variant]): verdict(sensitivity_bp(estimator, variant, (STRESS_SCENARIO, profile)) > sensitivity_bp(estimator, variant, (BASELINE_SCENARIO, profile)))
+            for estimator in SENSITIVITY_TABLE_ESTIMATORS for variant in MAIN_VARIANTS
+        }  # fmt: skip
+    for scenario in SCENARIOS:
+        sensitivity_verdicts[f"H2 B > A, {scenario.split('_')[0]}"] = {
+            (estimator, VARIANT_LABELS[variant]): verdict(sensitivity_bp(estimator, variant, (scenario, "B")) > sensitivity_bp(estimator, variant, (scenario, "A")))
+            for estimator in SENSITIVITY_TABLE_ESTIMATORS for variant in MAIN_VARIANTS
+        }  # fmt: skip
+    sensitivity_verdict_matrix = pd.DataFrame(sensitivity_verdicts).T
+    value_columns = list(sensitivity_verdict_matrix.columns)
+    vs_empirical_lgd1 = (SENSITIVITY_TABLE_ESTIMATORS[0], VARIANT_LABELS["V1"])
+    changes_vs_reference = [
+        ", ".join(f"({estimator}, {label})" for (estimator, label) in value_columns if row[(estimator, label)] != row[vs_empirical_lgd1]) or "-"
+        for _, row in sensitivity_verdict_matrix.iterrows()
+    ]
+    differs_from_production = [
+        ", ".join(VARIANT_LABELS[v] for v in MAIN_VARIANTS if row[(SENSITIVITY_ESTIMATOR, VARIANT_LABELS[v])] != row[(MAIN_ESTIMATOR, VARIANT_LABELS[v])]) or "-"
+        for _, row in sensitivity_verdict_matrix.iterrows()
+    ]
+    sensitivity_verdict_matrix["changes vs (empirical, LGD1)"] = changes_vs_reference
+    sensitivity_verdict_matrix["credibility_wallets differs from credibility (LGD)"] = differs_from_production
+    print("\nVerdicts of H1 and H2 on the ECL/EAD of S2-S6 under each PD estimator x LGD (the rule of Section 9), and where the wallets estimator differs from the production credibility one:")
+    display(sensitivity_verdict_matrix)
+
+# %% [markdown]
+# **Reading of 8.5 (structure; the numbers come from the full run).** The wallets estimator changes only the transient rows of the chain, so the ordering of the three LGD alternatives and every statement about the LGD (Sections 6 and 9, items 1, 2 and 4) hold under any of the PD estimators; what the sensitivity shows is whether a verdict that rests on the **PD** survives the change of estimator. Notebook 02 (Section 17.4, full run) reports that in the baseline B is below A in every state with every estimator, so H2 is not supported there whichever PD is used, and that in stress the production credibility PD of B is above that of A only in the first state while the wallets estimator keeps B above A in the five states, because it gives stress B a much larger credibility factor. The H2 rows of the tables above are the consequence on the ECL: the verdict of H2 in stress can only change through the PD, since the LGD is the same, and it is overturned or not depending on whether the PD ratio of B to A under the wallets estimator outweighs the lower LGD of the UNI/LINK collateral of B (Section 9, item 2). The conclusion on H2 in stress is therefore **conditional on the estimator**, and the production result and this sensitivity should be reported together. The H1 rows and the ordering of the LGD alternatives show, in the same tables, whether those conclusions are insensitive to the estimator.
+
+# %% [markdown]
 # ## 9. Economic-sense checklist
 #
 # The questions the tutor wants answered *before* calibrating the URP, for the main results: PD estimator {empirical, credibility} $\times$ LGD {LGD1, LGD6, LGD7}. Where the answer is "no", the reason is stated. The two hypotheses are
@@ -2337,14 +2615,23 @@ display(export_reloaded.loc[export_reloaded["variant"].isin(["V1"]) & export_rel
 # %% [markdown]
 # ## 10.2 Export of the main results (not for production)
 #
-# A second long table, written **after** the file of Section 10 (which it does not touch), holds the main results of Sections 7-8: `data/02_interim/ecl_main_not_for_prod.csv` with columns `scenario, profile, pd_estimator, lgd_variant, state, n, ead, pd30, lgd_mean, ecl, ecl_over_ead`. `pd_estimator` is `empirical` or `credibility`; `lgd_variant` uses the internal codes of the other file: `V1` = **LGD1**, `V1t` = **LGD6**, `V7t` = **LGD7** and `V1c` = LGD1-cond (decomposition column, not a candidate). `state` takes `S2` to `S6`, `S7` (already in a liquidation event at $t$, PD = 1) and the subtotal lines `S2-S6` and `ALL`, as in Section 10; in state rows $\text{ecl} = \text{ead} \times \text{pd30} \times \text{lgd\_mean}$ exactly and in the subtotals `pd30` and `lgd_mean` are EAD-weighted. The rows of the `empirical` estimator for `V1` and `V1t` are the rows of `ecl_variants_not_for_prod.csv`. Every figure is exploratory, and a run on `data/sample/` is not an estimate.
+# A second long table, written **after** the file of Section 10 (which it does not touch), holds the main results of Sections 7-8: `data/02_interim/ecl_main_not_for_prod.csv` with columns `scenario, profile, pd_estimator, lgd_variant, state, n, ead, pd30, lgd_mean, ecl, ecl_over_ead`. `pd_estimator` is `empirical` or `credibility` and, only if the optional file of Section 4.2.1 was loaded, a third value `credibility_wallets` (the sensitivity of Section 8.5) whose rows are **appended after all the others**, so that the rows of the first two estimators keep their content and their order; `lgd_variant` uses the internal codes of the other file: `V1` = **LGD1**, `V1t` = **LGD6**, `V7t` = **LGD7** and `V1c` = LGD1-cond (decomposition column, not a candidate). `state` takes `S2` to `S6`, `S7` (already in a liquidation event at $t$, PD = 1) and the subtotal lines `S2-S6` and `ALL`, as in Section 10; in state rows $\text{ecl} = \text{ead} \times \text{pd30} \times \text{lgd\_mean}$ exactly and in the subtotals `pd30` and `lgd_mean` are EAD-weighted. The rows of the `empirical` estimator for `V1` and `V1t` are the rows of `ecl_variants_not_for_prod.csv`. Every figure is exploratory, and a run on `data/sample/` is not an estimate.
 #
-# **Checks before writing:** no missing identifiers, no duplicated key, `0 <= lgd_mean <= 1`, `0 <= ecl <= ead`, `n` adds up to the valuation cohort of each segment, the subtotals equal the sum of their states, the ECL identity on the state rows, `pd30` of the state rows equal to the PD of the estimator (empirical: Section 4.1; credibility: Section 4.2) and 1 for `S7`. **After writing:** the file is read back and compared exactly with the table in memory, the `ALL` totals are recomputed from the wallet-level arrays, and the rows shared with the first file are compared with it.
+# **Checks before writing:** no missing identifiers, no duplicated key, `0 <= lgd_mean <= 1`, `0 <= ecl <= ead`, `n` adds up to the valuation cohort of each segment, the subtotals equal the sum of their states, the ECL identity on the state rows, `pd30` of the state rows equal to the PD of the estimator (empirical: Section 4.1; credibility: Section 4.2; credibility_wallets: Section 4.2.1) and 1 for `S7`. **After writing:** the file is read back and compared exactly with the table in memory, the `ALL` totals are recomputed from the wallet-level arrays, the rows shared with the first file are compared with it, and the rows of the first two estimators are compared with the table built without the sensitivity (they must be the first rows of the file, unchanged).
 
 # %%
 MAIN_EXPORT_COLUMNS = ["scenario", "profile", "pd_estimator", "lgd_variant", "state", "n", "ead", "pd30", "lgd_mean", "ecl", "ecl_over_ead"]
 MAIN_EXPORT_VARIANTS = MAIN_LGD_VARIANTS  # V1, V1t, V7t and the decomposition column V1c
 KEY_COLUMNS = ["scenario", "profile", "pd_estimator", "lgd_variant", "state"]
+# the sensitivity rows exist only if the optional file of Section 4.2.1 was loaded
+EXPORT_ESTIMATORS = list(PD_ESTIMATORS) + ([SENSITIVITY_ESTIMATOR] if credibility_wallets is not None else [])
+
+
+def estimator_pd(scenario: str, profile: str, estimator: str) -> pd.Series:
+    """PD30 of the states of a segment under one estimator (Section 4.1, 4.2 or 4.2.1)."""
+    if estimator == "empirical":
+        return markov[(scenario, profile)]["pd"]["pd30"]
+    return (credibility if estimator == MAIN_ESTIMATOR else credibility_wallets)[(scenario, profile)]["table"]["pd30_cred"]
 
 
 def build_main_export_table() -> pd.DataFrame:
@@ -2369,7 +2656,7 @@ def validate_main_export_table(table: pd.DataFrame) -> None:
     assert list(table.columns) == MAIN_EXPORT_COLUMNS
     assert table[["scenario", "profile", "pd_estimator", "lgd_variant", "state", "n", "ead", "ecl"]].notna().all().all()
     assert not table.duplicated(KEY_COLUMNS).any(), "Duplicated key in the main export."
-    assert set(table["pd_estimator"]) == set(PD_ESTIMATORS) and set(table["lgd_variant"]) == set(MAIN_EXPORT_VARIANTS) and set(table["state"]) == set(LINE_ORDER)
+    assert set(table["pd_estimator"]) == set(EXPORT_ESTIMATORS) and set(table["lgd_variant"]) == set(MAIN_EXPORT_VARIANTS) and set(table["state"]) == set(LINE_ORDER)
     populated = table["n"] > 0
     assert table.loc[populated, ["pd30", "lgd_mean", "ecl_over_ead"]].notna().all().all(), "A populated line has an empty ratio."
     assert table.loc[populated, "lgd_mean"].between(0, 1).all(), "lgd_mean outside [0, 1]."
@@ -2387,12 +2674,30 @@ def validate_main_export_table(table: pd.DataFrame) -> None:
         assert np.isclose(by_state.loc["ALL", "ecl"], by_state.loc[TRANSIENT_STATES + ["S7"], "ecl"].sum(), rtol=1e-12, atol=1e-9)
         assert np.isclose(by_state.loc["ALL", "ead"], by_state.loc[TRANSIENT_STATES + ["S7"], "ead"].sum(), rtol=1e-12, atol=1e-6)
         # the PD of a state row is the PD of the estimator of its segment (Section 4.1 or 4.2)
-        reference_pd = markov[(scenario, profile)]["pd"]["pd30"] if estimator == "empirical" else credibility[(scenario, profile)]["table"]["pd30_cred"]
+        reference_pd = estimator_pd(scenario, profile, estimator)
         present = by_state.loc[TRANSIENT_STATES, "n"] > 0
         assert np.allclose(by_state.loc[TRANSIENT_STATES, "pd30"][present], reference_pd.loc[TRANSIENT_STATES][present], rtol=0.0, atol=1e-12), f"{estimator}: pd30 differs from the PD of the estimator."
 
 
-main_export_table = build_main_export_table()
+def build_sensitivity_export_table() -> pd.DataFrame:
+    """The rows of the credibility-with-wallets sensitivity (Section 8.5), sorted like the main ones; they are appended after them."""
+    frames = [
+        sensitivity_tables[(SENSITIVITY_ESTIMATOR, variant)].reset_index().assign(pd_estimator=SENSITIVITY_ESTIMATOR, lgd_variant=variant)
+        for variant in MAIN_EXPORT_VARIANTS
+    ]
+    long = pd.concat(frames, ignore_index=True)
+    long["state"] = pd.Categorical(long["state"], categories=LINE_ORDER, ordered=True)
+    long["lgd_variant"] = pd.Categorical(long["lgd_variant"], categories=MAIN_EXPORT_VARIANTS, ordered=True)
+    long = long.sort_values(["scenario", "profile", "lgd_variant", "state"], kind="mergesort").reset_index(drop=True)
+    for column in ("state", "lgd_variant"):
+        long[column] = long[column].astype(str)
+    return long[MAIN_EXPORT_COLUMNS]
+
+
+base_main_export_table = build_main_export_table()  # empirical and credibility rows: the content and the order of the file without the sensitivity
+main_export_table = base_main_export_table
+if credibility_wallets is not None:
+    main_export_table = pd.concat([base_main_export_table, build_sensitivity_export_table()], ignore_index=True)
 validate_main_export_table(main_export_table)
 main_export_reloaded = write_csv_exact(main_export_table, ECL_MAIN_EXPORT_PATH)
 
@@ -2402,7 +2707,7 @@ validate_main_export_table(main_export_reloaded)
 
 # --- round trip: ALL totals recomputed from the wallet-level arrays ------------------------------------------
 main_max_gap = 0.0
-for (estimator, variant), wallet in wallet_ecl_main.items():
+for (estimator, variant), wallet in {**wallet_ecl_main, **wallet_ecl_sensitivity}.items():
     for segment in SEGMENTS:
         seg_mask = ((valuation["scenario"] == segment[0]) & (valuation["profile"] == segment[1])).to_numpy()
         from_file = float(main_export_reloaded.loc[
@@ -2422,7 +2727,14 @@ assert len(joined) == len(shared) == len(first_file), "The shared rows of the tw
 for column in ["n", "ead", "pd30", "lgd_mean", "ecl", "ecl_over_ead"]:
     assert joined[column].equals(joined[f"{column}_first"]) or np.array_equal(joined[column].to_numpy(), joined[f"{column}_first"].to_numpy(), equal_nan=True), f"{column}: shared rows differ."
 
+# --- the rows of the empirical and credibility estimators are the first rows of the file, unchanged; the sensitivity rows come after ----------
+pd.testing.assert_frame_equal(main_export_reloaded.iloc[: len(base_main_export_table)].reset_index(drop=True), base_main_export_table, check_dtype=False, rtol=0, atol=0)
+assert (main_export_reloaded.iloc[len(base_main_export_table):]["pd_estimator"] == SENSITIVITY_ESTIMATOR).all(), "Rows after the main ones must be the sensitivity rows."
+
 print("Export written (manual notebook export, NOT for production):")
-print(f"  {ECL_MAIN_EXPORT_PATH.resolve()}  ({len(main_export_table)} rows = {len(SEGMENTS)} segments x {len(PD_ESTIMATORS)} PD estimators x {len(MAIN_EXPORT_VARIANTS)} LGD alternatives x {len(LINE_ORDER)} lines)")
+print(f"  {ECL_MAIN_EXPORT_PATH.resolve()}  ({len(main_export_table)} rows = {len(SEGMENTS)} segments x {len(EXPORT_ESTIMATORS)} PD estimators x {len(MAIN_EXPORT_VARIANTS)} LGD alternatives x {len(LINE_ORDER)} lines)")
 print(f"  round trip OK: file equals the in-memory table exactly; max relative gap of ECL totals vs wallet-level = {main_max_gap:.2e}; rows of V1 and V1t with the empirical PD equal those of {ECL_EXPORT_PATH.name}")
 display(main_export_reloaded.loc[(main_export_reloaded["pd_estimator"] == MAIN_ESTIMATOR) & main_export_reloaded["state"].isin(["S2-S6", "ALL"])].round(8))
+if credibility_wallets is not None:
+    print(f"\nSensitivity rows appended after the main ones (pd_estimator = {SENSITIVITY_ESTIMATOR}); the {len(base_main_export_table)} rows before them are unchanged:")
+    display(main_export_reloaded.loc[(main_export_reloaded["pd_estimator"] == SENSITIVITY_ESTIMATOR) & main_export_reloaded["state"].isin(["S2-S6", "ALL"])].round(8))
