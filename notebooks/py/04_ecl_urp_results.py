@@ -501,7 +501,10 @@ def load_credibility_segments(
         z_expected = np.where(np.isfinite(k) & (denominator > 0), n / np.where(denominator > 0, denominator, 1.0), 0.0)
         assert np.abs(z - z_expected).max() <= CREDIBILITY_TOLERANCE, f"{segment}: Z differs from n / (n + k)."
         assert (z[~estimated] == 0).all(), f"{segment}: Z > 0 on a row without transitions."
-        assert (z[block["vhm_nonpositive"].to_numpy(dtype=bool)] == 0).all(), f"{segment}: Z > 0 on a row with VHM <= 0."
+        # VHM <= 0 forces Z = 0 only when k is the Buhlmann-Straub estimate; with the out-of-sample k the flag is informative
+        estimated_k = block["k_source"].isin(["bs", "bs_wallets"]).to_numpy()
+        vhm_nonpositive = block["vhm_nonpositive"].to_numpy(dtype=bool)
+        assert (z[estimated_k & vhm_nonpositive] == 0).all(), f"{segment}: Z > 0 on a row with VHM <= 0."
 
         # the probability rows: finite, in [0, 1], summing to 1 (the empirical row only where n > 0)
         p_emp, p_col, p_cred = (credibility_rows(block, prefix) for prefix in ("p_emp", "p_col", "p_cred"))
