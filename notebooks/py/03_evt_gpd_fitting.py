@@ -18,10 +18,10 @@
 #
 # This notebook estimates the **99% Expected Shortfall** ($ES_{0.99}$) of daily price losses for the four main Aave collateral assets (**ETH, BTC, UNI, LINK**) using the **Peaks Over Threshold (POT)** approach and the **Generalized Pareto Distribution (GPD)**.
 #
-# Both valuation windows are processed in parallel, each covering roughly two years of Binance daily closes:
+# Both valuation windows are processed in parallel. Each one is the **730 daily log-losses that end with the return closing at 00:00 UTC of the valuation date $t$**: the information set is the Binance price at that instant, and the candle that opens at $t$ (the day after the information set) is not used:
 #
-# - **Baseline scenario:** window ending 15 March 2024 (`data/01_raw/baseline_mar2024/`)
-# - **Stress scenario:** window ending 5 August 2024 (`data/01_raw/stress_aug2024/`)
+# - **Baseline scenario:** $t$ = 15 March 2024, losses dated 16 March 2022 to 14 March 2024 (`data/01_raw/baseline_mar2024/`)
+# - **Stress scenario:** $t$ = 5 August 2024, losses dated 6 August 2022 to 4 August 2024 (`data/01_raw/stress_aug2024/`)
 #
 # Pipeline:
 #
@@ -108,6 +108,10 @@ ASSETS: list[str] = ["ETH", "BTC", "UNI", "LINK"]
 
 CONFIDENCE_LEVEL: float = 0.99
 
+# Valuation date t of each scenario (the information set is the Binance price at 00:00 UTC of t) and the length of the EVT window.
+VALUATION_DATES: dict[str, str] = {"baseline": "2024-03-15", "stress": "2024-08-05"}
+EVT_WINDOW_RETURNS: int = 730
+
 THRESHOLD_BAND: tuple[float, float] = (0.85, 0.99)
 BAND_LABEL: str = f"q{THRESHOLD_BAND[0] * 100:g}-q{THRESHOLD_BAND[1] * 100:g} band"
 MRL_QUANTILE_GRID: np.ndarray = np.round(np.arange(0.50, 0.99 + 1e-9, 0.005), 4)
@@ -143,13 +147,14 @@ def make_rng(scenario_key: str, asset: str, stage: str) -> np.random.Generator:
 
 print(f"Scenarios: {SCENARIOS} | Assets: {ASSETS}")
 print(f"Confidence level p = {CONFIDENCE_LEVEL} | Threshold band (loss quantiles) = {THRESHOLD_BAND}")
+print(f"Valuation dates: {VALUATION_DATES} | EVT window: {EVT_WINDOW_RETURNS} daily log-losses ending with the candle that closes at 00:00 UTC of t")
 print(f"Bootstrap replicates: ES = {N_BOOTSTRAP_ES}, Anderson-Darling = {N_BOOTSTRAP_AD}")
 print(f"Statistics backend: {STATS_BACKEND}")
 
 # %% [markdown]
 # ## 2. Market data ingestion
 #
-# For each scenario folder, the single long-format Binance extract `prices/binance_daily.csv` (columns `date`, `ticker`, `timestamp`, `open`, `high`, `low`, `close`, `volume`; one row per day and ticker, e.g. `ETHUSDT`) is loaded. Only the **close** price is kept: the rows are validated per ticker and then pivoted to one column per asset, which is split into one series per asset (ETH, BTC, UNI, LINK). Each series is validated before use:
+# For each scenario folder, the single long-format Binance extract `prices/binance_daily.csv` (columns `date`, `ticker`, `timestamp`, `open`, `high`, `low`, `close`, `volume`; one row per day and ticker, e.g. `ETHUSDT`) is loaded. The extract holds daily candles from 15 March 2020 (UNI from 17 September 2020) up to the candle that **opens** at $t$, i.e. much more than the EVT window; the loader does not cut it, the window is selected in Section 3. A candle is dated by its opening time: the candle dated $d$ spans $d$ 00:00 UTC to $d + 1$ 00:00 UTC, so its close is the price at $d + 1$ 00:00 UTC, and the candle dated $t$ closes after the valuation instant. Only the **close** price is kept: the rows are validated per ticker and then pivoted to one column per asset, which is split into one series per asset (ETH, BTC, UNI, LINK). Each series is validated before use:
 #
 # - required columns (`date`, `ticker`, `close`) are present, and every expected ticker (`{asset}USDT`) is in the file;
 # - dates are unique per ticker and sorted;
@@ -257,7 +262,9 @@ display(price_coverage_df)
 # X_t = -r_t
 # $$
 #
-# so that large positive values of $X_t$ are severe crashes. The table below reports the empirical moments and quantiles of $X_t$; positive skewness and large excess kurtosis are the first evidence of tails heavier than the Gaussian.
+# so that large positive values of $X_t$ are severe crashes.
+#
+# **EVT window (information set at 00:00 UTC of $t$).** The loss indexed by the candle date $d$ is $-\ln(\text{close}_d / \text{close}_{d-1})$, the return over the 24 hours that start at $d$ 00:00 UTC. The losses are computed on the full close series and the window keeps the `EVT_WINDOW_RETURNS` = 730 losses whose candle date is at most $t - 1$, i.e. dates $t - 730, \dots, t - 1$: the last one is the return that closes at 00:00 UTC of $t$, the first one needs the close of the candle dated $t - 731$. The loss of the candle dated $t$ (the first day after the information set, which in the stress scenario contains the crash of 5 August 2024) is **excluded**. The window must have exactly 730 losses and no calendar gaps, otherwise the selection fails. The table below reports the empirical moments and quantiles of $X_t$ over that window; positive skewness and large excess kurtosis are the first evidence of tails heavier than the Gaussian.
 
 # %%
 def compute_log_losses(close: pd.Series) -> pd.Series:
@@ -283,10 +290,66 @@ def describe_losses(loss: pd.Series) -> dict[str, object]:
     }
 
 
+ONE_DAY = pd.Timedelta(1, unit="D")  # (the days= keyword form raises a numpy DeprecationWarning with numpy 2.5)
+
+
+def select_evt_window(loss: pd.Series, valuation_date: str, n_returns: int = EVT_WINDOW_RETURNS) -> pd.Series:
+    """Keep the n_returns losses whose candle date lies in [t - n_returns, t - 1].
+
+    The last kept loss is the return that closes at 00:00 UTC of the valuation date t; the loss of the candle dated t is dropped.
+
+    Raises:
+        ValueError: If the window does not have exactly ``n_returns`` losses or has calendar gaps.
+    """
+    last = pd.Timestamp(valuation_date) - ONE_DAY
+    first = last - (n_returns - 1) * ONE_DAY
+    window = loss.loc[first:last]
+    if window.size != n_returns:
+        raise ValueError(f"{loss.name}: expected {n_returns} losses dated {first.date()} to {last.date()}, found {window.size}")
+    if window.index.min() != first or window.index.max() != last:
+        raise ValueError(f"{loss.name}: the loss window spans {window.index.min().date()} to {window.index.max().date()}, expected {first.date()} to {last.date()}")
+    if not (window.index.to_series().diff().dropna() == ONE_DAY).all():
+        raise ValueError(f"{loss.name}: the loss window has calendar gaps")
+    return window
+
+
 losses: dict[str, dict[str, pd.Series]] = {
-    scenario_key: {asset: compute_log_losses(series) for asset, series in by_asset.items()}
+    scenario_key: {
+        asset: select_evt_window(compute_log_losses(series), VALUATION_DATES[scenario_key])
+        for asset, series in by_asset.items()
+    }
     for scenario_key, by_asset in close_prices.items()
 }
+
+# Closes behind each window: the 731 prices from the close of the candle dated t - 731 to the close of the candle dated t - 1.
+window_prices: dict[str, dict[str, pd.Series]] = {
+    scenario_key: {
+        asset: close_prices[scenario_key][asset].loc[loss.index.min() - ONE_DAY : loss.index.max()]
+        for asset, loss in by_asset.items()
+    }
+    for scenario_key, by_asset in losses.items()
+}
+for scenario_key, by_asset in window_prices.items():
+    for asset, series in by_asset.items():
+        if series.size != EVT_WINDOW_RETURNS + 1:
+            raise ValueError(f"[{scenario_key}] {asset}: expected {EVT_WINDOW_RETURNS + 1} window prices, found {series.size}")
+
+window_coverage_df = pd.DataFrame(
+    [
+        {
+            "scenario": scenario_key,
+            "asset": asset,
+            "n_losses": loss.size,
+            "first_loss_date": loss.index.min().date(),
+            "last_loss_date": loss.index.max().date(),
+            "extract_end": close_prices[scenario_key][asset].index.max().date(),
+            "candles_after_window": int((close_prices[scenario_key][asset].index > loss.index.max()).sum()),
+        }
+        for scenario_key, by_asset in losses.items()
+        for asset, loss in by_asset.items()
+    ]
+).set_index(["scenario", "asset"])
+display(window_coverage_df)
 
 loss_summary_df = pd.DataFrame(
     [
@@ -491,7 +554,7 @@ display(preview[preview["quantile"].between(THRESHOLD_BAND[0] - 1e-9, THRESHOLD_
 # %% [markdown]
 # ## 6. Threshold selection ($u^*$)
 #
-# Threshold choice is a bias-variance trade-off: a low $u$ violates the asymptotic GPD approximation (bias), a high $u$ leaves too few exceedances (variance). With about 730 daily observations per window, the 85th-99th percentile band spans from roughly 110 exceedances at $q_{0.85}$ down to roughly 8 at $q_{0.99}$.
+# Threshold choice is a bias-variance trade-off: a low $u$ violates the asymptotic GPD approximation (bias), a high $u$ leaves too few exceedances (variance). With 730 daily observations per window, the 85th-99th percentile band spans from roughly 110 exceedances at $q_{0.85}$ down to roughly 8 at $q_{0.99}$.
 #
 # To make the visual criterion reproducible, $u^*$ is chosen by the following rule, applied to the stability grid of Section 5:
 #
@@ -1131,7 +1194,7 @@ for scenario_key in SCENARIOS:
 # %% [markdown]
 # ## 14. Cross-scenario comparison
 #
-# Left: $ES_{0.99}$ point estimates with their bootstrap 95% intervals. Right: $\hat\xi$ with Wald 95% intervals; estimates above the zero line belong to the Fréchet domain. Both windows cover about two years and overlap by roughly 19 months (August 2022 to March 2024), so differences between scenarios are driven by the non-overlapping months (March-August 2022 versus March-August 2024).
+# Left: $ES_{0.99}$ point estimates with their bootstrap 95% intervals. Right: $\hat\xi$ with Wald 95% intervals; estimates above the zero line belong to the Fréchet domain. Both windows cover two years (730 daily losses) and overlap by roughly 19 months (August 2022 to March 2024), so differences between scenarios are driven by the non-overlapping months (March-August 2022 versus March-August 2024).
 
 # %%
 def plot_scenario_comparison() -> None:
@@ -1195,10 +1258,9 @@ display(comparison_df.style.format(precision=4).set_caption("Side-by-side tail p
 #
 # Because $LB > 0$, $s^*_{LB} < s^*_0$: the bonus makes the loss start earlier.
 #
-# **Parameters.** $LT$ and $LB$ come from `src.utils.protocol_params.load_reserve_params(scenario, date)` at the valuation date $t$ of each scenario (baseline 2024-03-15, stress 2024-08-05), for `WETH`, `wstETH` (ETH shock, since a liquid-staking token is treated as ETH by decision), `WBTC`, `UNI` and `LINK`; the Binance window of each scenario must end on $t$. The base reserve parameters apply, not those of the ETH-correlated eMode category (LT 0.95, LB 0.01): in Aave v3, eMode restricts the borrowable assets to the same category, and the profiles borrow only stablecoins. The break-evens refer to a single-asset position; wallets with several collateral assets are weighted in the ECL notebook.
+# **Parameters.** $LT$ and $LB$ come from `src.utils.protocol_params.load_reserve_params(scenario, date)` at the valuation date $t$ of each scenario (baseline 2024-03-15, stress 2024-08-05), for `WETH`, `wstETH` (ETH shock, since a liquid-staking token is treated as ETH by decision), `WBTC`, `UNI` and `LINK`; the loss window of each scenario must end with the candle dated $t - 1$, the one that closes at 00:00 UTC of $t$ (Section 3). The base reserve parameters apply, not those of the ETH-correlated eMode category (LT 0.95, LB 0.01): in Aave v3, eMode restricts the borrowable assets to the same category, and the profiles borrow only stablecoins. The break-evens refer to a single-asset position; wallets with several collateral assets are weighted in the ECL notebook.
 
 # %%
-VALUATION_DATES: dict[str, str] = {"baseline": "2024-03-15", "stress": "2024-08-05"}
 AAVE_SYMBOL_TO_ASSET: dict[str, str] = {"WETH": "ETH", "wstETH": "ETH", "WBTC": "BTC", "UNI": "UNI", "LINK": "LINK"}
 BREAKEVEN_KEY_COLUMNS: list[str] = ["scenario", "asset", "aave_symbol"]
 
@@ -1227,15 +1289,19 @@ def build_breakeven_table() -> pd.DataFrame:
     """Read LT and LB at the valuation date of each scenario and compute the break-even shocks.
 
     Raises:
-        ValueError: If the Binance window does not end on the valuation date or the parameters are not for that date.
+        ValueError: If the loss window does not end with the candle dated t - 1 (the return that closes at 00:00 UTC of the
+            valuation date t) or the parameters are not for that date.
         KeyError: If a reserve symbol is missing from the parameter table.
     """
     rows: list[dict[str, object]] = []
     for scenario_key in SCENARIOS:
         valuation_date = VALUATION_DATES[scenario_key]
-        window_ends = {close_prices[scenario_key][asset].index.max().strftime("%Y-%m-%d") for asset in ASSETS}
-        if window_ends != {valuation_date}:
-            raise ValueError(f"[{scenario_key}] price windows end on {sorted(window_ends)}, expected {valuation_date}")
+        expected_window_end = (pd.Timestamp(valuation_date) - ONE_DAY).strftime("%Y-%m-%d")
+        window_ends = {losses[scenario_key][asset].index.max().strftime("%Y-%m-%d") for asset in ASSETS}
+        if window_ends != {expected_window_end}:
+            raise ValueError(
+                f"[{scenario_key}] loss windows end on {sorted(window_ends)}, expected {expected_window_end} (the candle that closes at 00:00 UTC of {valuation_date})"
+            )
 
         params = load_reserve_params(scenario_key, valuation_date)
         if set(params["date"]) != {valuation_date}:
@@ -2127,7 +2193,7 @@ display(
 # - `es_price_shock`: the $ES_{0.99}$ tail event expressed as an arithmetic price decline, $\mathbb{E}[1 - e^{-X} \mid X > VaR_{0.99}]$, i.e. the multiplicative shock $P_{t+1} = P_t\,(1 - \text{shock})$ to apply to the collateral price (Section 11).
 # - `es_log_loss`, `es_log_loss_ci_low`, `es_log_loss_ci_high`: $ES_{0.99}$ in daily log-loss units with its bootstrap 95% percentile interval (Section 12).
 # - `var_log_loss`, `u_star`, `threshold_quantile`, `n_exceedances`, `zeta_u`, `xi`, `sigma`, `ad_pvalue`: the POT/GPD fit behind each shock, kept for traceability.
-# - `n_obs`, `window_start`, `window_end`: number of daily losses and calendar span of the price sample.
+# - `n_obs`, `window_start`, `window_end`: number of daily losses and calendar span of the price sample behind them: the candle dated $t - 731$ (whose close starts the first return) to the candle dated $t - 1$ (the return that closes at 00:00 UTC of $t$).
 #
 # Before writing, every row is checked for finite values, $\xi < 1$, the ordering $u^* < VaR_{0.99} < ES_{0.99}$, a well-ordered bootstrap interval, and the bounds $1 - e^{-VaR_{0.99}} \le$ `es_price_shock` $\le 1 - e^{-ES_{0.99}}$ (the upper bound follows from Jensen's inequality, because $1 - e^{-x}$ is concave). After writing, the file is read back and compared exactly with the in-memory table. The file is overwritten on every run, and the objects built in Sections 1-13 are only read, never modified.
 
@@ -2162,7 +2228,7 @@ def build_shock_export_table(
 
     Args:
         results: Consolidated EVT tables of Section 13, keyed by scenario and indexed by asset.
-        prices: Daily close prices of Section 2, used to record the sample window.
+        prices: Close prices behind each EVT window (``window_prices`` of Section 3), used to record the sample window.
         loss_series: Daily log-losses of Section 3, used to record the sample size.
 
     Returns:
@@ -2263,7 +2329,7 @@ def export_shock_table(shocks: pd.DataFrame, output_path: Path) -> pd.DataFrame:
     return reloaded
 
 
-evt_shocks_export_df = build_shock_export_table(evt_results, close_prices, losses)
+evt_shocks_export_df = build_shock_export_table(evt_results, window_prices, losses)
 validate_shock_table(evt_shocks_export_df)
 evt_shocks_reloaded_df = export_shock_table(evt_shocks_export_df, EVT_SHOCKS_EXPORT_PATH)
 logger.info(
