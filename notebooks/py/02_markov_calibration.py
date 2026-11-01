@@ -43,7 +43,7 @@
 # 3. **Censoring** applies only to wallets whose outcome is not observed: still transient on $t$ (`censored_window_end`) or out of the profile filter with debt $> 0$ for good (`censored_filter_exit`). The trajectory is cut at the last observation, without `S1`. Transitions across days on which the wallet is not observed are never counted.
 # 4. **Minimum debt.** A user-day enters the panel only with `total_debt_usd >= MIN_DEBT_USD` (USD 100); a USD 1,000 minimum is reported as a sensitivity (Section 14).
 # 5. **Profiles.** A: at least 85% of the collateral in ETH and ETH liquid staking tokens. B: at least 85% in UNI + LINK. Debt 100% in USD stablecoins; the yield-bearing wrappers sDAI and sUSDe count as stable collateral. A wallet's profile is the set of daily labels it shows inside $[t-30, t]$; hybrid wallets (A on some days, B on others) are dropped.
-# 6. **Auxiliary credibility classes.** The two profiles A and B are the segments of the thesis; three further classes of the same kind (`WBTC`, `AAVE` and `GOV`, the latter the tokens MKR, LDO, CRV, SNX, ENS, BAL, 1INCH, FXS, KNC, STG and RPL) exist only to estimate the structure shared across collateral classes in the Bühlmann-Straub credibility part (pre-registered in `docs/decisions.md`, 2026-10-31). They follow the rules of A and B (at least 85% of the collateral in the class, stablecoin debt only, USD 100 minimum debt, the rest of the collateral only in stablecoins, ETH core or WBTC) and are built **apart** from the A and B panel: a wallet that is ever A or B in the loaded window, or that falls in more than one auxiliary class, is left out. Nothing of A and B changes: their panel, chains, matrices and exports are the same objects as before (Sections 6.1 and 9.2).
+# 6. **Auxiliary credibility classes.** The two profiles A and B are the segments of the thesis; three further classes of the same kind (`WBTC`, `AAVE` and `GOV`, the latter the tokens MKR, LDO, CRV, SNX, ENS, BAL, 1INCH, FXS, KNC, STG and RPL) exist only to estimate the structure shared across collateral classes in the Bühlmann-Straub credibility part (pre-registered in `docs/decisions.md`, 2026-10-31). They follow the rules of A and B (at least 85% of the collateral in the class, stablecoin debt only, USD 100 minimum debt, the rest of the collateral only in stablecoins, ETH core or WBTC) and are built **apart** from the A and B panel: a wallet that is A or B on a day of the calibration window $[t-30, t]$, or that falls in more than one auxiliary class there, is left out (days after $t$ are never used to classify a wallet). Nothing of A and B changes: their panel, chains, matrices and exports are the same objects as before (Sections 6.1 and 9.2).
 #
 # **Outputs (Section 18, written to `data/02_interim/`, or to `data/sample/02_interim/` in a sample run).**
 #
@@ -64,7 +64,7 @@
 #
 # - **Window.** `HISTORY_DAYS` days before $t$ and `OOT_DAYS` days after $t$ are loaded; `CALIBRATION_DAYS` is the length of the production calibration window $[t-30, t]$. Days are indexed by `day` (`t-60 = 0`, `t-30 = CAL_START_IDX = 30`, `t = T_IDX = 60`, `t+30 = LAST_IDX = 90`) and wallets by `wid`; both are combined in the key `key = wid * DAY_STRIDE + day`, which turns "the same wallet on the next day" into `key + 1` and keeps the transition logic of Section 8 vectorised. The index of day 0 is the first loaded day (`DAY0_DATE`, $t-60$); the first day of the calibration window and of the "day-1" cohort is `CAL_START_DATE` ($t-30$). The notebook requires `HISTORY_DAYS >= CALIBRATION_DAYS`.
 # - **Production versus history.** Everything the exports depend on runs on the panel restricted to $[t-\text{CALIBRATION\_DAYS},\, t+\text{OOT\_DAYS}]$ (`CAL_START_IDX` onwards, Section 5), with the chain functions called with `first_day = CAL_START_IDX`, so their rules (spells, late entrants, exclusion after `S7`, censoring) are those of a notebook that only loads 61 days. Wallet codes are assigned first to the wallets of that window, in order of appearance, so that adding history does not change the codes nor the wallet order of the seeded bootstrap. The earlier days enter only the window-selection experiment of Section 12.2.
-# - **Credibility (Sections 15-17).** `N_BOOTSTRAP_CREDIBILITY` (replicates of the credibility bootstrap, which re-estimates $k$ in each one) and its own seed `CREDIBILITY_SEED`, one random stream per scenario and class.
+# - **Credibility (Sections 15-17).** `N_BOOTSTRAP_CREDIBILITY` (replicates of the credibility bootstrap, which re-estimates $k$ in each one) and its own seed `CREDIBILITY_SEED`, one random stream per scenario and class; `K_GRID` (the pre-registered grid of a common $k$ of the out-of-sample comparison, Section 17.2) and `K_BLOCK_DAYS` (block lengths of the diagnostic of $k$, Section 17.1). The out-of-sample comparison reuses `SELECTION_ORIGINS`, `JEFFREYS_PSEUDOCOUNT`, `N_BOOTSTRAP_SELECTION` and `SELECTION_SEED` of Section 12.2.
 # - **Window selection (Section 12).** `WINDOW_GRID` (candidate lengths $W$), `SELECTION_ORIGINS` (origins $t-30, \dots, t-1$), `JEFFREYS_PSEUDOCOUNT`, `N_BOOTSTRAP_SELECTION` and `SELECTION_SEED` for the out-of-sample selection; `HALF_WINDOW_DAYS`, `N_BOOTSTRAP_SUBWINDOW`, `ROLLING_WINDOW_DAYS` and `ROLLING_STEP_DAYS` for the sub-window comparison. The assertion on the parameter cell checks that the loaded history covers the longest candidate window.
 # - **Why the date filter.** The raw folders may hold more than $[t-60, t+30]$. Without a filter the earlier days would get negative `day` indices and collide with other wallets in the key. Every loader of Section 2 therefore keeps only the dates in $[t-\text{HISTORY\_DAYS},\, t+\text{OOT\_DAYS}]$ and asserts it.
 
@@ -245,6 +245,8 @@ MIN_DEBT_SENSITIVITY_USD = 1000.0
 # --- Credibility across collateral classes (Sections 15-17) ---------------------------------------------
 N_BOOTSTRAP_CREDIBILITY = 500  # wallet-bootstrap replicates of the credibility matrices and PD (Section 16); k is re-estimated in each one
 CREDIBILITY_SEED = 20241031  # own seed of the credibility bootstrap: one random stream per (scenario, class)
+K_GRID = [0.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0, 3000.0]  # Section 17.2: pre-registered grid of a common k for every row (0 = empirical row with the Jeffreys pseudo-count)
+K_BLOCK_DAYS = (3, 5)  # Section 17.1 (diagnostic): the days of the calibration window grouped in consecutive blocks of this many days
 
 # --- Export (Section 18) --------------------------------------------------------------------------------
 STOCHASTIC_TOLERANCE = 1e-9
@@ -926,25 +928,32 @@ print(
 # The credibility part (pre-registered in `docs/decisions.md`, 2026-10-31) needs three more classes of the same kind as A and B: `WBTC`, `AAVE` and `GOV` (`credibility_class`, Section 4). `auxiliary_class_panel` builds their panel **apart** from `hf_panel_df` and `pure_panel`, which are not touched:
 #
 # 1. **User-days.** Those of an auxiliary class with at least `MIN_DEBT_USD` of debt, on every loaded day $[t-60, t+30]$.
-# 2. **Wallets left out**, counted in this order: wallets that are A or B on **any** loaded day (the A and B panel of `hf_panel_full`), so that A and B stay as they are and the classes are disjoint; and wallets that fall in **more than one auxiliary class** on any loaded day. The table reports, per scenario and class, the candidate wallets and how many are left out for each reason.
-# 3. **Label.** `profile` carries the class, so that `run_chain` (Section 8) and the transition tables treat each class like a profile. Days on which a kept wallet is in no class are not in the panel: such a wallet leaves the filter and is censored or re-enters, exactly as an A or B wallet does.
+# 2. **Wallets left out**, counted in this order, **looking only at the calibration window $[t-30, t]$** (the information set of the calibration, as for the profile of an A or B wallet in Section 6: days after $t$ and the history before $t-30$ never decide an exclusion): wallets that are A or B on a day of the window (the A and B panel), so that A and B stay as they are and the classes are disjoint; and wallets that fall in **more than one auxiliary class** on a day of the window. The candidates are the wallets with an auxiliary label in the window, and the table reports, per scenario and class, the candidate wallets and how many are left out for each reason. `auxiliary_class_panel` takes the label window as parameters (`label_first_day`, `label_last_day`, by default the production window); Section 17.2 reuses it with the window of each forecast origin.
+# 3. **Label.** `profile` carries the class, so that `run_chain` (Section 8) and the transition tables treat each class like a profile. A kept wallet has one class (the one of its labels in the window); the days on which it is in no class or in another one (including days outside the window) are not in the panel: such a wallet leaves the filter and is censored or re-enters, exactly as an A or B wallet does.
 #
-# `aux_panel_full` holds every loaded day and `aux_panel_df` the production days $[t-30, t+30]$, like `hf_panel_full` and `hf_panel_df`.
+# `aux_panel_full` holds every loaded day of the kept wallets and `aux_panel_df` the production days $[t-30, t+30]$, like `hf_panel_full` and `hf_panel_df`.
 
 # %%
-def auxiliary_class_panel(users: pd.DataFrame, min_debt_usd: float = MIN_DEBT_USD) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """User-days of the auxiliary classes of wallets that are never A or B and in a single auxiliary class.
+def auxiliary_class_panel(
+    users: pd.DataFrame, min_debt_usd: float = MIN_DEBT_USD, label_first_day: int = CAL_START_IDX, label_last_day: int = T_IDX
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """User-days of the auxiliary classes of wallets that are never A or B and in a single auxiliary class, within a label window.
 
-    Works over every day of ``users`` (the loaded window). Returns the panel (``PANEL_COLUMNS`` plus
-    ``credibility_class``; ``profile`` is the class) and the table of candidate and excluded wallets.
+    The exclusions look only at the days ``[label_first_day, label_last_day]`` (by default the calibration window [t - 30, t]): a
+    wallet is left out when it is A or B on a day of the window (with the minimum debt) or has labels of several auxiliary classes
+    there; a wallet without an auxiliary label in the window is not a candidate. A kept wallet has one class, and only the days
+    of ``users`` on which it carries that label are returned. Returns the panel (``PANEL_COLUMNS`` plus ``credibility_class``;
+    ``profile`` is the class) and the table of candidate and excluded wallets.
     """
     qualifying = users["total_debt_usd"] >= min_debt_usd
     label = users["credibility_class"]
-    ab_wallets = pd.Index(users.loc[qualifying & label.isin(PROFILE_KEYS), "wid"].unique())
+    in_window = users["day"].between(label_first_day, label_last_day)
+    ab_wallets = pd.Index(users.loc[qualifying & in_window & label.isin(PROFILE_KEYS), "wid"].unique())
     aux = users.loc[qualifying & label.isin(AUX_CLASSES)]
+    aux_in_window = aux.loc[aux["day"].between(label_first_day, label_last_day)]
 
-    classes_per_wallet = aux.groupby("wid")["credibility_class"].nunique()
-    pairs = aux[["scenario", "wid", "credibility_class"]].drop_duplicates()
+    classes_per_wallet = aux_in_window.groupby("wid")["credibility_class"].nunique()
+    pairs = aux_in_window[["scenario", "wid", "credibility_class"]].drop_duplicates()
     ever_ab = pairs["wid"].isin(ab_wallets).to_numpy()
     several = (pairs["wid"].map(classes_per_wallet) > 1).to_numpy()
     pairs["status"] = np.select([ever_ab, several], ["excluded_ever_A_or_B", "excluded_several_classes"], default="kept")
@@ -959,8 +968,8 @@ def auxiliary_class_panel(users: pd.DataFrame, min_debt_usd: float = MIN_DEBT_US
         pd.MultiIndex.from_product([SCENARIO_PRINT_ORDER, AUX_CLASSES], names=["scenario", "credibility_class"]), fill_value=0
     )
 
-    kept_wallets = pairs.loc[pairs["status"] == "kept", "wid"].unique()
-    panel = aux.loc[aux["wid"].isin(kept_wallets)].copy()
+    kept_class = pairs.loc[pairs["status"] == "kept"].set_index("wid")["credibility_class"]  # one class per kept wallet
+    panel = aux.loc[aux["wid"].map(kept_class) == aux["credibility_class"]].copy()
     panel["profile"] = panel["credibility_class"]
     return panel[PANEL_COLUMNS + ["credibility_class"]].reset_index(drop=True), report
 
@@ -968,15 +977,15 @@ def auxiliary_class_panel(users: pd.DataFrame, min_debt_usd: float = MIN_DEBT_US
 assert set(hf_panel_full["wid"]) == set(user_day.loc[user_day["credibility_class"].isin(PROFILE_KEYS) & (user_day["total_debt_usd"] >= MIN_DEBT_USD), "wid"]), (
     "The A and B wallets of the class labels differ from the A and B panel."
 )
-aux_panel_full, aux_exclusions = auxiliary_class_panel(user_day)  # every loaded day (history included)
+aux_panel_full, aux_exclusions = auxiliary_class_panel(user_day)  # every loaded day of the kept wallets; exclusions from the labels of [t - 30, t]
 aux_panel_df = production_window(aux_panel_full)  # the production days [t - 30, t + 30]
 
-assert not set(aux_panel_full["wid"]) & set(hf_panel_full["wid"]), "An auxiliary-class wallet is also A or B."
+assert not set(aux_panel_full["wid"]) & set(hf_panel_full.loc[hf_panel_full["day"].between(CAL_START_IDX, T_IDX), "wid"]), "An auxiliary-class wallet is also A or B in the calibration window."
 assert aux_panel_full.groupby("wid")["credibility_class"].nunique().max() == 1, "An auxiliary-class wallet is in several classes."
 assert np.isfinite(aux_panel_df["health_factor"]).all() and (aux_panel_df["total_collateral_usd"] > 0).all()
 assert (aux_panel_df["total_debt_usd"] >= MIN_DEBT_USD).all() and aux_panel_df["key"].is_unique
 
-print("Auxiliary-class wallets (any loaded day): candidates and exclusions by scenario and class")
+print("Auxiliary-class wallets (with an auxiliary label in [t-30, t]): candidates and exclusions by scenario and class")
 display(aux_exclusions)
 for scenario_key, scenario_label in SCENARIO_KEYS:
     block = aux_panel_df.loc[aux_panel_df["scenario"] == scenario_key]
@@ -3306,14 +3315,19 @@ print(f"Credibility matrices built for {len(SCENARIO_LABELS)} scenarios x {len(A
 
 # %%
 def credibility_bootstrap(
-    scenario_index: int, scenario_label: str, n_bootstrap: int = N_BOOTSTRAP_CREDIBILITY, seed: int = CREDIBILITY_SEED
+    scenario_index: int,
+    scenario_label: str,
+    n_bootstrap: int = N_BOOTSTRAP_CREDIBILITY,
+    seed: int = CREDIBILITY_SEED,
+    k_override: np.ndarray | None = None,
 ) -> dict[str, np.ndarray]:
     """Wallet bootstrap of the credibility estimator of one scenario, with k re-estimated in every replicate.
 
     For each class, multinomial wallet weights are drawn within the class (stream ``[seed, scenario_index, class position in
     CREDIBILITY_CLASSES]``) and one matrix product gives, for all replicates, N, the daily transitions and the daily worsening
     transitions. Every replicate then goes through ``credibility_estimate``. Returns ``pd30`` (replicates, C, K), ``k`` and
-    ``vhm_nonpositive`` (replicates, rows) and ``z`` (replicates, C, rows).
+    ``vhm_nonpositive`` (replicates, rows) and ``z`` (replicates, C, rows). With ``k_override`` (one value per transient row,
+    Section 17) k is fixed across the replicates; Z and the collective are still re-estimated in each one.
     """
     n_classes = len(ACTIVE_CLASSES)
     boot_counts = np.zeros((n_bootstrap, n_classes, N_STATES, N_STATES))
@@ -3339,7 +3353,7 @@ def credibility_bootstrap(
     nonpositive_rep = np.empty((n_bootstrap, N_TRANSIENT), dtype=bool)
     z_rep = np.empty((n_bootstrap, n_classes, N_TRANSIENT))
     for b in range(n_bootstrap):
-        replicate = credibility_estimate(boot_counts[b], boot_w[b], boot_worse[b])
+        replicate = credibility_estimate(boot_counts[b], boot_w[b], boot_worse[b], k_override=k_override)
         p_cred[b], k_rep[b], z_rep[b], nonpositive_rep[b] = replicate["p_cred"], replicate["k"], replicate["z"], replicate["vhm_nonpositive"]
     pd30 = project_horizon(p_cred, HORIZON_DAYS)[..., S7_STATE_IDX]
     return {"pd30": pd30, "k": k_rep, "vhm_nonpositive": nonpositive_rep, "z": z_rep}
@@ -3547,7 +3561,476 @@ print(
 # %% [markdown]
 # ## 17. Out-of-sample validation and choice of $k$
 #
-# *Placeholder, completed in the next step: out-of-sample log score of the credibility matrix against the empirical one over a grid of $k$, the pre-registered rule for $k$ (the Bühlmann-Straub $k$ if its score is within 1 paired standard error of the best of the grid, otherwise the best of the grid) and the diagnostics of $k$. The result of the rule is stored in `SELECTED_K_SOURCE` (defined in Section 16).*
+# The Bühlmann-Straub constant $\hat k = \widehat{\text{EPV}} / \widehat{\text{VHM}}$ of Section 15 comes from a variance decomposition whose assumptions (independent periods, no shock shared by the classes) only hold approximately. This section does two things. **17.1** reports how $\hat k$ moves when the *periods* are defined differently: it is a diagnostic and it does not decide. **17.2** and **17.3** check **out of sample** whether credibility rows predict the next day of profiles A and B better than the empirical rows, and apply the rule pre-registered in `docs/decisions.md` (2026-10-31) to choose between $\hat k$ and the best common $k$ of a grid. The result is stored in `SELECTED_K_SOURCE` (`"bs"` or `"oos"`, defined in Section 16) and, if it is `"oos"`, the tables, the PD and the bootstrap of Section 16 are rebuilt with the selected $k$, so the export of Section 18 carries it.
+#
+# ### 17.1 Diagnostics of $k$
+#
+# The same variance components of Section 15 (`row_variance_components`) are recomputed on the same transitions with four definitions of the *period* $d$ of the model; only the way the transitions are grouped changes:
+#
+# | Periods | $w_{cd}$ and $X_{cd}$ |
+# |---|---|
+# | days (production) | one period per day of the calibration window $[t-30, t-1]$ (Section 15) |
+# | 3-day and 5-day blocks (`K_BLOCK_DAYS`) | transitions and worsening transitions are summed over consecutive blocks of 3 (resp. 5) origin days; 10 (resp. 6) periods |
+# | wallets | one period per wallet $w$ of the class: $X_{cw}$ is the share of its transitions from $i$ that worsen and $w_{cw}$ their number |
+#
+# Why these: days of a scenario share market shocks, which inflate the EPV computed from days in proportion to the exposure of the day and push $\hat k$ up (more smoothing). Longer blocks average part of that common shock inside the period, and wallets as periods remove the time dimension altogether (but a wallet's transitions are serially dependent). If $\hat k$ is stable across definitions the choice of the period is not driving the result; if it falls a lot, days are over-smoothing. Nothing here enters the rule of 17.3. $\hat k = \infty$ means a non-positive VHM (full pooling, $Z = 0$).
+
+# %%
+SECTION17_STARTED = time.perf_counter()
+A_IDX, B_IDX = ACTIVE_CLASSES.index("A"), ACTIVE_CLASSES.index("B")
+
+
+def block_sums(series: np.ndarray, block_days: int) -> np.ndarray:
+    """Sum a (classes, days, rows) series over consecutive blocks of ``block_days`` origin days (the last block may be shorter)."""
+    return np.add.reduceat(series, np.arange(0, series.shape[1], block_days), axis=1)
+
+
+def wallet_period_arrays(scenario_label: str) -> tuple[np.ndarray, np.ndarray]:
+    """Transitions and worsening transitions per class and wallet, (classes, wallets, rows), zero-padded to the largest class.
+
+    Wallets are the periods: a wallet without transitions from a state has weight 0 in that row and is dropped by
+    ``row_variance_components``.
+    """
+    per_class = []
+    for credibility_class in ACTIVE_CLASSES:
+        transitions_wdr, worse_wdr = CLASS_DAILY[(scenario_label, credibility_class)]
+        per_class.append((transitions_wdr.sum(axis=1), worse_wdr.sum(axis=1)))
+    padded_w = np.zeros((len(ACTIVE_CLASSES), max(max(w.shape[0] for w, _ in per_class), 1), N_TRANSIENT))
+    padded_worse = np.zeros_like(padded_w)
+    for c_idx, (w, worse) in enumerate(per_class):
+        padded_w[c_idx, : w.shape[0]] = w
+        padded_worse[c_idx, : w.shape[0]] = worse
+    return padded_w, padded_worse
+
+
+PERIOD_DEFINITIONS = ["days (production)"] + [f"{b}-day blocks" for b in K_BLOCK_DAYS] + ["wallets"]
+diagnostic_records, diagnostic_index = [], []
+for scenario_label in SCENARIO_LABELS:
+    _, daily_w_c, daily_worse_c = scenario_class_arrays(scenario_label)
+    period_series = [(daily_w_c, daily_worse_c)] + [(block_sums(daily_w_c, b), block_sums(daily_worse_c, b)) for b in K_BLOCK_DAYS] + [wallet_period_arrays(scenario_label)]
+    for r_idx, state in enumerate(TRANSIENT_STATES):
+        record = {}
+        for definition, (series_w, series_worse) in zip(PERIOD_DEFINITIONS, period_series):
+            comp = row_variance_components(series_w[:, :, r_idx], series_worse[:, :, r_idx])
+            record[(definition, "k")], record[(definition, "Z_A")], record[(definition, "Z_B")] = comp["k"], comp["z"][A_IDX], comp["z"][B_IDX]
+            if definition == PERIOD_DEFINITIONS[0]:  # the production definition is the one of Section 15
+                reference_k = variance_components.loc[(scenario_label, state), "k"]
+                assert comp["k"] == reference_k or np.isclose(comp["k"], reference_k, rtol=1e-12), "Days as periods differ from Section 15."
+        diagnostic_records.append(record)
+        diagnostic_index.append((scenario_label, state))
+k_diagnostics = pd.DataFrame(diagnostic_records, index=pd.MultiIndex.from_tuples(diagnostic_index, names=["scenario", "state"]))
+k_diagnostics.columns = pd.MultiIndex.from_tuples(k_diagnostics.columns, names=["periods", "quantity"])
+
+print("Diagnostic of k (not decisive): Bühlmann-Straub k and Z of profiles A and B by definition of the period (k = inf: non-positive VHM, Z = 0):")
+display(k_diagnostics.round(3))
+print("\nBy definition of the period, over the 10 (scenario, row) pairs:")
+for definition in PERIOD_DEFINITIONS:
+    k_values = k_diagnostics[(definition, "k")]
+    finite = k_values[np.isfinite(k_values)]
+    print(
+        f"  {definition:>18}: pairs with positive VHM {len(finite)}/{len(k_values)}, median finite k "
+        f"{finite.median() if len(finite) else np.nan:.4g}, mean Z_A {k_diagnostics[(definition, 'Z_A')].mean():.3f}, mean Z_B {k_diagnostics[(definition, 'Z_B')].mean():.3f}"
+    )
+
+# %% [markdown]
+# **Reading of 17.1.** On the development sample $\hat k$ does not fall when the periods are grouped: the median finite $\hat k$ is 99 with days, 109 with 3-day blocks, 185 with 5-day blocks and 221 with wallets, and the rows with a non-positive VHM stay at 4-5 of 10, so days as periods do not look like over-smoothing here (a functional check on a stratified sample, not an estimate); on the full data read the same table, and a markedly lower $\hat k$ with blocks or wallets would flag the common-shock inflation of the EPV.
+
+# %% [markdown]
+# ### 17.2 Out-of-sample score of the credibility estimators
+#
+# **Question.** Does borrowing strength from the other collateral classes predict the next day of A and B better than the class's own row, and which $k$ does it prefer? The comparison reuses the machinery of Section 12.2 (rolling origins, rebuilt chains, Jeffreys base, log score, paired wallet bootstrap) with the window fixed at $W^* = $ `CALIBRATION_DAYS` = 30.
+#
+# **Design.**
+#
+# 1. **Origins and window.** The origins are $s \in \{t-30, \dots, t-1\}$ (`SELECTION_ORIGINS`). For each one, `class_window_transitions` rebuilds the transitions of **all** the active classes on the panel truncated to $[s-30, s+1]$ with the rules of Section 12.2: for A and B it calls `window_transitions` (hybrid wallets dropped over the labels of $[s-30, s]$, liquidations before $s-30$ not used, spells and censoring inside the window); for the auxiliary classes it builds the panel of Section 6.1 (`auxiliary_class_panel`, the same function) with the label window $[s-30, s]$, restricts it to $[s-30, s+1]$ and runs the same chain (a wallet is left out when it is A or B on a day of $[s-30, s]$ or falls in several auxiliary classes there; AAVE is relabelled as in Section 9.2). The exclusions use the labels up to $s$ only, never later days, exactly as the production panel uses $[t-30, t]$. The A and B transitions are **identical** to those of Section 12.2 with $W = 30$ (checked: evaluation transitions, number of estimation transitions and the Jeffreys log and Brier scores of $k = 0$ against `selection_results`); the functions of Section 12.2 and their outputs are not changed.
+# 2. **Estimation and evaluation.** *Estimation*: the transitions of every active class with origin day in $[s-30, s-1]$ give the count matrices $\mathbf N_c$ and, for the variance components, the daily series $(w_{cd}, X_{cd})$ of Section 15 on those 30 days (**raw counts**). *Evaluation*: the transitions of A and B with origin day $s$ (transient origins S2-S6), each with the state realised on $s+1$.
+# 3. **Estimators.** Every estimator starts from the class counts plus the Jeffreys pseudo-count of 0.5 on each of the 7 cells of the transient rows (`JEFFREYS_PSEUDOCOUNT`), so every probability is positive and the log score is defined. With $n_{c,i}$ the raw transitions of class $c$ from $i$:
+#
+# $$\hat P_{c,i\cdot} = \frac{N_{c,i\cdot} + 0.5\cdot\mathbf 1 + k_i\,\hat P^{col}_{i\cdot}}{n_{c,i} + 3.5 + k_i}, \qquad \hat P^{col}_{i\cdot} = \frac{\sum_c Z_{c,i}\,\tilde P_{c,i\cdot}}{\sum_c Z_{c,i}}, \quad \tilde P_{c,i\cdot} = \frac{N_{c,i\cdot} + 0.5\cdot\mathbf 1}{n_{c,i} + 3.5}, \quad Z_{c,i} = \frac{n_{c,i}}{n_{c,i} + k_i}.$$
+#
+#    $k = 0$ is the Jeffreys estimator of Section 12.2 (the benchmark); $k_i = \infty$ is the collective row. $Z$ uses the raw exposure, so a class with no transitions from $i$ has $Z = 0$ and does not enter the collective; if every $Z$ is 0 the collective is the pooled row with the same pseudo-count. Two families, scored on the same transitions:
+#    - **(i) $k_{BS}$:** the Bühlmann-Straub $k$ **re-estimated in each window** from the raw daily series, specific to each scenario and row, days as periods (`row_variance_components`); a non-positive VHM gives $k = \infty$.
+#    - **(ii) common $k$:** the same $k$ for every row, $k \in$ `K_GRID` $= \{0, 3, 10, 30, 100, 300, 1000, 3000\}$ ($k = 0$ is the empirical estimator with Jeffreys smoothing).
+# 4. **Score.** The **log score** (mean of $\ln \hat P_{i \to j}$ over the evaluation transitions, higher is better) is the primary metric and the multi-class **Brier** score the secondary one, **pooled** over the four A/B segments (scenario $\times$ profile, each scored with the rows of its own scenario and class) and **per segment**.
+# 5. **Standard error.** The same wallet bootstrap as Section 12.2 (`N_BOOTSTRAP_SELECTION`, `SELECTION_SEED`): scores are summed per wallet and segment, wallets are resampled with multinomial weights, one weight vector per replicate **shared by every estimator**. The paired standard error of an estimator is that of its difference against the **best common $k$ of the grid** (highest pooled log score).
+
+# %%
+OOS_WINDOW = CALIBRATION_DAYS  # W* of the out-of-sample comparison
+assert OOS_WINDOW in WINDOW_GRID and K_GRID[0] == 0.0 and min(SELECTION_ORIGINS) - OOS_WINDOW >= 0
+N_CLASSES, N_SCENARIOS = len(ACTIVE_CLASSES), len(SCENARIO_KEYS)
+assert ACTIVE_CLASSES[: len(PROFILE_KEYS)] == PROFILE_KEYS, "A and B must be the first classes: the segment code of Section 12.2 relies on it."
+CLASS_CODE = {name: code for code, name in enumerate(ACTIVE_CLASSES)}
+EST_NAMES = ["BS"] + [f"k={k:g}" for k in K_GRID]  # estimator 0 = k_BS re-estimated per window; then the common-k grid
+N_ESTIMATORS = len(EST_NAMES)
+K0_EST = 1  # index of k = 0 (Jeffreys benchmark of Section 12.2)
+
+# Day-level class labels of every qualifying user-day (A, B and the auxiliary classes) over all loaded days.
+CLASS_DAYS_FULL = user_day.loc[
+    (user_day["total_debt_usd"] >= MIN_DEBT_USD) & user_day["credibility_class"].isin(CREDIBILITY_CLASSES),
+    [column for column in PANEL_COLUMNS if column != "profile"] + ["credibility_class"],
+]
+
+
+def aux_window_panel(first_day: int, last_day: int, label_last_day: int) -> pd.DataFrame:
+    """Panel of the auxiliary classes on [first_day, last_day]; wallet exclusions from the labels on [first_day, label_last_day].
+
+    ``auxiliary_class_panel`` (Section 6.1) with the label window of the origin, restricted to the days of the chain window, so
+    nothing after the origin decides who is left out. A kept wallet carries its class on the days of the window on which it has that
+    label; the days up to ``last_day`` after ``label_last_day`` are added with the same rule.
+    """
+    labelled_days = CLASS_DAYS_FULL.loc[CLASS_DAYS_FULL["day"].between(first_day, label_last_day)]
+    if not labelled_days["credibility_class"].isin(AUX_CLASSES).any():
+        return CLASS_DAYS_FULL.iloc[0:0].assign(profile="")[PANEL_COLUMNS + ["credibility_class"]]
+    panel, _ = auxiliary_class_panel(CLASS_DAYS_FULL, label_first_day=first_day, label_last_day=label_last_day)
+    return panel.loc[panel["day"].between(first_day, last_day)].reset_index(drop=True)
+
+
+def class_window_transitions(first_day: int, last_day: int, label_last_day: int) -> pd.DataFrame:
+    """Counted transitions of ALL the active classes of the window [first_day, last_day] (same rules as ``window_transitions``).
+
+    A and B come from ``window_transitions`` itself; the auxiliary classes from ``run_chain`` on ``aux_window_panel``, relabelled
+    with ``CLASS_RELABEL`` (AAVE into GOV when merged). ``profile`` is the class.
+    """
+    profiles = window_transitions(first_day, last_day, label_last_day)
+    aux_panel = aux_window_panel(first_day, last_day, label_last_day)
+    if aux_panel.empty:
+        return profiles
+    aux_panel["state_hf"] = map_health_factor_to_state(aux_panel["health_factor"])
+    auxiliary = run_chain(aux_panel, first_day, last_day, full_summary=False)["transitions"]
+    auxiliary = auxiliary.assign(profile=auxiliary["profile"].replace(CLASS_RELABEL))
+    return pd.concat([profiles, auxiliary], ignore_index=True)
+
+
+def encode_class_transitions(transitions: pd.DataFrame) -> dict[str, np.ndarray]:
+    """Integer codes of the transitions: wallet, origin day, scenario, class, origin and next state."""
+    assert set(transitions["profile"]) <= set(ACTIVE_CLASSES), "A transition of a class that is not active."
+    return {
+        "wid": transitions["wid"].to_numpy(dtype=np.int64),
+        "day": transitions["day"].to_numpy(dtype=np.int64),
+        "scenario": transitions["scenario"].map(SCENARIO_CODE).to_numpy(dtype=np.int64),
+        "cls": transitions["profile"].map(CLASS_CODE).to_numpy(dtype=np.int64),
+        "origin": transitions["state"].map(STATE_INDEX).to_numpy(dtype=np.int64),
+        "target": transitions["next_state"].map(STATE_INDEX).to_numpy(dtype=np.int64),
+    }
+
+
+def estimation_arrays(coded: dict[str, np.ndarray], origin_day: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """N (scenarios, C, K, K) and daily series (scenarios, C, days, rows) of the transitions with origin day in [s - W, s - 1]."""
+    use = coded["day"] < origin_day
+    scenario, cls, origin, target = (coded[name][use] for name in ("scenario", "cls", "origin", "target"))
+    row = ROW_OF_STATE[origin]
+    assert (row >= 0).all() and ((coded["day"][use] >= origin_day - OOS_WINDOW)).all(), "A transition outside the transient rows or the window."
+    flat_counts = ((scenario * N_CLASSES + cls) * N_STATES + origin) * N_STATES + target
+    counts = np.bincount(flat_counts, minlength=N_SCENARIOS * N_CLASSES * N_STATES**2).reshape(N_SCENARIOS, N_CLASSES, N_STATES, N_STATES).astype(np.float64)
+    day_index = coded["day"][use] - (origin_day - OOS_WINDOW)
+    flat_daily = ((scenario * N_CLASSES + cls) * OOS_WINDOW + day_index) * N_TRANSIENT + row
+    shape = (N_SCENARIOS, N_CLASSES, OOS_WINDOW, N_TRANSIENT)
+    daily_w = np.bincount(flat_daily, minlength=int(np.prod(shape))).reshape(shape).astype(np.float64)
+    daily_worse = np.bincount(flat_daily[target > origin], minlength=int(np.prod(shape))).reshape(shape).astype(np.float64)
+    assert np.array_equal(daily_w.sum(axis=2), counts[:, :, TRANSIENT_IDX, :].sum(axis=3)), "The daily series do not add up to N."
+    return counts, daily_w, daily_worse
+
+
+def jeffreys_credibility_rows(counts: np.ndarray, k_rows: np.ndarray) -> np.ndarray:
+    """Rows S2-S6 of the credibility matrix of every class of ONE scenario with the Jeffreys base, shape (C, rows, K).
+
+    ``counts`` is (C, K, K) with RAW counts; ``k_rows`` has one value per transient row (``inf`` allowed). See Section 17.2 for the
+    formula: Z from the raw exposure, collective Z-weighted over the Jeffreys rows (pooled with the pseudo-count if every Z is 0),
+    and the fictitious-transitions row on the pseudo-counted N (``credibility_matrix``).
+    """
+    transient = counts[:, TRANSIENT_IDX, :]
+    exposure = transient.sum(axis=-1)  # (C, rows) raw transitions
+    smoothed_counts = counts.copy()
+    smoothed_counts[:, TRANSIENT_IDX, :] += JEFFREYS_PSEUDOCOUNT
+    jeffreys_rows = smoothed_counts[:, TRANSIENT_IDX, :] / smoothed_counts[:, TRANSIENT_IDX, :].sum(axis=-1, keepdims=True)
+    collective = np.empty((N_TRANSIENT, N_STATES))
+    for r_idx in range(N_TRANSIENT):
+        z = credibility_factor(exposure[:, r_idx], k_rows[r_idx])
+        if z.sum() > 0.0:
+            collective[r_idx] = collective_rows(jeffreys_rows[:, r_idx, :], z, transient[:, r_idx, :])
+        else:  # no class has credibility in this row: pooled row with the pseudo-count (uniform if nothing was observed)
+            pooled = transient[:, r_idx, :].sum(axis=0) + JEFFREYS_PSEUDOCOUNT
+            collective[r_idx] = pooled / pooled.sum()
+    rows = np.stack([credibility_matrix(smoothed_counts[c], k_rows, collective, TRANSIENT_IDX, ABSORBING_IDX)[TRANSIENT_IDX] for c in range(counts.shape[0])])
+    assert (rows > 0.0).all(), "A Jeffreys credibility row has a zero probability."
+    return rows
+
+
+oos_log, oos_brier, oos_wid, oos_segment, oos_k_bs = [], [], [], [], {}
+oos_build_seconds = []
+oos_estimation_transitions = 0
+for origin_day in SELECTION_ORIGINS:
+    started = time.perf_counter()
+    coded = encode_class_transitions(class_window_transitions(origin_day - OOS_WINDOW, origin_day + 1, origin_day))
+    oos_build_seconds.append(time.perf_counter() - started)
+    counts_s, daily_w_s, daily_worse_s = estimation_arrays(coded, origin_day)
+
+    # k of every estimator, scenario and row: (estimators, scenarios, rows)
+    k_all = np.empty((N_ESTIMATORS, N_SCENARIOS, N_TRANSIENT))
+    for scenario_code in range(N_SCENARIOS):
+        for r_idx in range(N_TRANSIENT):
+            comp = row_variance_components(daily_w_s[scenario_code, :, :, r_idx], daily_worse_s[scenario_code, :, :, r_idx])
+            k_all[0, scenario_code, r_idx] = comp["k"]
+        oos_k_bs[(origin_day, scenario_code)] = k_all[0, scenario_code].copy()
+    k_all[1:] = np.array(K_GRID)[:, None, None]
+    p_all = np.stack([[jeffreys_credibility_rows(counts_s[scenario_code], k_all[e, scenario_code]) for scenario_code in range(N_SCENARIOS)] for e in range(N_ESTIMATORS)])  # (E, S, C, rows, K)
+
+    # evaluation: transitions of A and B with origin day s
+    evaluation = (coded["day"] == origin_day) & (coded["cls"] < len(PROFILE_KEYS))
+    scenario, cls, origin, target = (coded[name][evaluation] for name in ("scenario", "cls", "origin", "target"))
+    row = ROW_OF_STATE[origin]
+    assert (row >= 0).all(), "An evaluation transition starts in an absorbing state."
+    probabilities = p_all[:, scenario, cls, row, :]  # (E, n_eval, K)
+    realised = np.take_along_axis(probabilities, target[None, :, None], axis=2)[..., 0]
+    log_score, brier = np.log(realised), (probabilities**2).sum(axis=2) - 2.0 * realised + 1.0
+    segment = scenario * len(PROFILE_KEYS) + cls
+
+    # A and B are exactly the transitions of Section 12.2 with W = 30, and k = 0 is its Jeffreys benchmark
+    reference = selection_results[(origin_day, OOS_WINDOW)]
+    assert np.array_equal(coded["wid"][evaluation], reference["wid"]) and np.array_equal(segment, reference["segment"]), "Evaluation transitions differ from Section 12.2."
+    assert np.array_equal(origin, reference["origin"]) and np.array_equal(target, reference["target"])
+    is_profile = coded["cls"] < len(PROFILE_KEYS)
+    assert int((is_profile & (coded["day"] < origin_day)).sum()) == int(reference["n_estimation"][0]), "Estimation transitions differ from Section 12.2."
+    assert np.allclose(log_score[K0_EST], reference["log_score"], rtol=0.0, atol=1e-12) and np.allclose(brier[K0_EST], reference["brier"], rtol=0.0, atol=1e-12), (
+        "k = 0 does not reproduce the Jeffreys score of Section 12.2."
+    )
+    oos_estimation_transitions += int((coded["day"] < origin_day).sum())
+    oos_log.append(log_score)
+    oos_brier.append(brier)
+    oos_wid.append(coded["wid"][evaluation])
+    oos_segment.append(segment)
+
+oos_log, oos_brier = np.concatenate(oos_log, axis=1), np.concatenate(oos_brier, axis=1)
+oos_wid, oos_segment = np.concatenate(oos_wid), np.concatenate(oos_segment)
+print(
+    f"{len(SELECTION_ORIGINS)} chain builds of all classes ({OOS_WINDOW}-day windows): {sum(oos_build_seconds):.1f} s in total, {np.mean(oos_build_seconds):.2f} s per origin "
+    f"[{'sample' if IS_SAMPLE_RUN else 'full data'} run]"
+)
+print(
+    f"Evaluation transitions (A and B, all origins): {len(oos_wid):,} from {len(np.unique(oos_wid)):,} wallets; estimation transitions of all classes summed over origins: {oos_estimation_transitions:,}. "
+    "Check passed: A and B transitions and the k = 0 Jeffreys scores equal those of Section 12.2 with W = 30."
+)
+
+# %%
+# Per-wallet sums by segment (a wallet can be A at one origin and B at another, so the segment is kept) and the paired wallet bootstrap.
+oos_wallet_ids, oos_wallet_index = np.unique(oos_wid, return_inverse=True)
+oos_n_wallets = len(oos_wallet_ids)
+oos_cell = oos_wallet_index * N_SEGMENTS + oos_segment
+
+
+def oos_wallet_sums(values: np.ndarray | None) -> np.ndarray:
+    """Sum of ``values`` (or count if None) by wallet and segment, shape (wallets, segments)."""
+    return np.bincount(oos_cell, weights=values, minlength=oos_n_wallets * N_SEGMENTS).reshape(oos_n_wallets, N_SEGMENTS)
+
+
+oos_count_by_wallet = oos_wallet_sums(None)
+oos_log_by_wallet = np.stack([oos_wallet_sums(oos_log[e]) for e in range(N_ESTIMATORS)])  # (estimators, wallets, segments)
+oos_brier_by_wallet = np.stack([oos_wallet_sums(oos_brier[e]) for e in range(N_ESTIMATORS)])
+oos_rng = np.random.default_rng(SELECTION_SEED)
+oos_boot_weights = oos_rng.multinomial(oos_n_wallets, np.full(oos_n_wallets, 1.0 / oos_n_wallets), size=N_BOOTSTRAP_SELECTION).astype(np.float64)  # one vector per replicate, shared by every estimator
+oos_boot_count = oos_boot_weights @ oos_count_by_wallet  # (replicates, segments)
+oos_segment_n = oos_count_by_wallet.sum(axis=0)  # (segments,)
+
+with np.errstate(invalid="ignore", divide="ignore"):
+    point_log_segment = oos_log_by_wallet.sum(axis=1) / oos_segment_n  # (estimators, segments)
+    point_brier_segment = oos_brier_by_wallet.sum(axis=1) / oos_segment_n
+    boot_log_sums = np.einsum("bw,ews->ebs", oos_boot_weights, oos_log_by_wallet)  # (estimators, replicates, segments)
+    boot_brier_sums = np.einsum("bw,ews->ebs", oos_boot_weights, oos_brier_by_wallet)
+    boot_log_segment = boot_log_sums / oos_boot_count[None]
+point_log = oos_log_by_wallet.sum(axis=(1, 2)) / oos_segment_n.sum()  # pooled over the four segments
+point_brier = oos_brier_by_wallet.sum(axis=(1, 2)) / oos_segment_n.sum()
+boot_log = boot_log_sums.sum(axis=2) / oos_boot_count.sum(axis=1)[None]  # (estimators, replicates)
+boot_brier = boot_brier_sums.sum(axis=2) / oos_boot_count.sum(axis=1)[None]
+
+# best common k of the grid (highest pooled log score) and the paired differences against it
+BEST_GRID_EST = 1 + int(np.argmax(point_log[1:]))
+BEST_GRID_K = float(K_GRID[BEST_GRID_EST - 1])
+oos_rows = []
+for e, name in enumerate(EST_NAMES):
+    diff_boot = boot_log[e] - boot_log[BEST_GRID_EST]
+    brier_diff_boot = boot_brier[e] - boot_brier[BEST_GRID_EST]
+    oos_rows.append(
+        {
+            "estimator": name,
+            "k": np.nan if e == 0 else K_GRID[e - 1],
+            "n_eval": int(oos_segment_n.sum()),
+            "mean_log_score": point_log[e],
+            "se_log_score": float(np.std(boot_log[e], ddof=1)),
+            "diff_vs_best_grid": point_log[e] - point_log[BEST_GRID_EST],
+            "se_paired": float(np.std(diff_boot, ddof=1)) if e != BEST_GRID_EST else 0.0,
+            "mean_brier": point_brier[e],
+            "brier_diff_vs_best_grid": point_brier[e] - point_brier[BEST_GRID_EST],
+            "se_paired_brier": float(np.std(brier_diff_boot, ddof=1)) if e != BEST_GRID_EST else 0.0,
+        }
+    )
+oos_table = pd.DataFrame(oos_rows).set_index("estimator")
+oos_segment_log = pd.DataFrame(point_log_segment.T, index=SEGMENT_NAMES, columns=EST_NAMES)
+oos_segment_brier = pd.DataFrame(point_brier_segment.T, index=SEGMENT_NAMES, columns=EST_NAMES)
+
+# credibility against the empirical estimator (k = 0), by segment: Bühlmann-Straub k and the best common k
+effect_rows = []
+for segment_idx, segment_name in enumerate(SEGMENT_NAMES):
+    for e in (0, BEST_GRID_EST):
+        diff_boot = boot_log_segment[e][:, segment_idx] - boot_log_segment[K0_EST][:, segment_idx]
+        diff = point_log_segment[e, segment_idx] - point_log_segment[K0_EST, segment_idx]
+        se = float(np.nanstd(diff_boot, ddof=1))
+        effect_rows.append(
+            {
+                "segment": segment_name, "estimator": EST_NAMES[e], "n_eval": int(oos_segment_n[segment_idx]),
+                "log_score_k0": point_log_segment[K0_EST, segment_idx], "log_score": point_log_segment[e, segment_idx],
+                "diff_vs_k0": diff, "se_paired": se,
+                "verdict": "better" if diff > se else ("worse" if diff < -se else "same (within 1 SE)"),
+            }
+        )  # fmt: skip
+oos_effect = pd.DataFrame(effect_rows).set_index(["segment", "estimator"])
+
+print(f"Out-of-sample score by estimator (origins t-30 ... t-1, W = {OOS_WINDOW}, B = {N_BOOTSTRAP_SELECTION} paired wallet-bootstrap replicates; Jeffreys base 0.5):")
+display(oos_table.round(5))
+print(f"Best common k of the grid by pooled log score: k = {BEST_GRID_K:g}.")
+print("\nLog score by segment (higher is better):")
+display(oos_segment_log.round(5))
+print("Brier score by segment (lower is better):")
+display(oos_segment_brier.round(5))
+print("Evaluation transitions by segment:")
+display(pd.Series(oos_segment_n.astype(int), index=SEGMENT_NAMES, name="n_eval").to_frame().T)
+print("Credibility against the empirical estimator (k = 0), by segment (difference of mean log score, paired SE):")
+display(oos_effect.round(5))
+
+k_bs_rows = []
+for scenario_code, (scenario_key, scenario_label) in enumerate(SCENARIO_KEYS):
+    for r_idx, state in enumerate(TRANSIENT_STATES):
+        values = np.array([oos_k_bs[(origin_day, scenario_code)][r_idx] for origin_day in SELECTION_ORIGINS])
+        finite = values[np.isfinite(values)]
+        k_bs_rows.append(
+            {
+                "scenario": scenario_label, "state": state, "share_k_infinite": float(np.mean(~np.isfinite(values))),
+                "k_median_finite": float(np.median(finite)) if len(finite) else np.nan, "k_min": float(finite.min()) if len(finite) else np.nan,
+                "k_max": float(finite.max()) if len(finite) else np.nan,
+            }
+        )  # fmt: skip
+print("\nk_BS re-estimated in the 30 windows of the origins (k = inf: non-positive VHM, the row is the collective):")
+display(pd.DataFrame(k_bs_rows).set_index(["scenario", "state"]).round(3))
+if IS_SAMPLE_RUN:
+    print("SAMPLE RUN: the sample is stratified (liquidated and repaid wallets are over-represented), so the scores above are not estimates.")
+
+# %%
+GRID_X = np.where(np.array(K_GRID) == 0.0, 1.0, np.array(K_GRID))  # k = 0 drawn at the left edge of the log axis (x = 1)
+GRID_LABELS = ["0"] + [f"{k:g}" for k in K_GRID[1:]]
+BEST_GRID_X = GRID_X[BEST_GRID_EST - 1]
+se_bs_vs_best = oos_table.loc["BS", "se_paired"]
+
+
+def draw_k_axis(ax, grid_scores: np.ndarray, bs_score: float, band: float | None, title: str, best_idx: int | None = None) -> None:
+    """Mean log score against the common k (log axis, k = 0 at the left edge), with the k_BS score as a horizontal line and its band."""
+    ax.plot(GRID_X, grid_scores, "o-", color=SERIES_BLUE, label="Common k (grid)")
+    if best_idx is not None:
+        ax.scatter([GRID_X[best_idx]], [grid_scores[best_idx]], s=150, facecolors="none", edgecolors="black", label=f"best grid k = {K_GRID[best_idx]:g}")
+    ax.axhline(bs_score, color=SERIES_ORANGE, label="Bühlmann-Straub k (re-estimated, by row)")
+    if band is not None:
+        ax.axhspan(bs_score - band, bs_score + band, color=SERIES_ORANGE, alpha=0.18, label="k_BS ± 1 paired SE (vs best grid k)")
+    ax.set_xscale("log")
+    ax.set_xticks(GRID_X)
+    ax.set_xticklabels(GRID_LABELS)
+    ax.minorticks_off()
+    ax.set_xlabel("Common k of every row (0 = empirical)")
+    ax.set_ylabel("Mean log score (higher is better)")
+    ax.set_title(title)
+
+
+fig, ax = plt.subplots(figsize=(9, 5.2))
+draw_k_axis(
+    ax, point_log[1:], point_log[0], se_bs_vs_best,
+    f"Out-of-sample log score, A and B pooled (n = {int(oos_segment_n.sum()):,})", best_idx=BEST_GRID_EST - 1,
+)  # fmt: skip
+ax.axhline(point_log[BEST_GRID_EST], color="grey", linestyle=":", linewidth=1)
+ax.legend(loc="best", fontsize=9)
+plt.tight_layout()
+plt.show()
+
+fig, axes = plt.subplots(2, 2, figsize=(14, 9), sharex=True)
+for segment_idx, ax in enumerate(axes.ravel()):
+    se_segment = float(np.nanstd(boot_log_segment[0][:, segment_idx] - boot_log_segment[BEST_GRID_EST][:, segment_idx], ddof=1))
+    draw_k_axis(
+        ax, point_log_segment[1:, segment_idx], point_log_segment[0, segment_idx], se_segment,
+        f"{SEGMENT_NAMES[segment_idx]}  (n = {int(oos_segment_n[segment_idx]):,})", best_idx=int(np.argmax(point_log_segment[1:, segment_idx])),
+    )  # fmt: skip
+    ax.legend(fontsize=8)
+fig.suptitle("Diagnostic: out-of-sample log score by segment (the rule of 17.3 uses the pooled score)", fontsize=14)
+plt.tight_layout()
+plt.show()
+
+# %% [markdown]
+# ### 17.3 Rule for $k$ (pre-registered)
+#
+# Fixed in `docs/decisions.md` (2026-10-31) before any result was seen and applied mechanically, one rule for the four segments. Let $\bar s(k)$ be the pooled out-of-sample mean log score of 17.2, $k_{best}$ the common $k$ of `K_GRID` with the highest pooled score and $\text{SE}_{paired}$ the bootstrap standard error of $\bar s(k_{BS}) - \bar s(k_{best})$ (same wallets in every replicate):
+#
+# - if $\bar s(k_{BS}) \ge \bar s(k_{best}) - \text{SE}_{paired}$: the Bühlmann-Straub $k$ is kept, `SELECTED_K_SOURCE = "bs"`, and nothing in Section 16 changes;
+# - otherwise `SELECTED_K_SOURCE = "oos"` and `K_SELECTED` $= k_{best}$ is applied to **every row** and scenario. The credibility table, the 30-day PD and the bootstrap of Section 16 are rebuilt with `k_override`: $k$ is fixed across the replicates, and $Z$ and the collective are re-estimated in each one (so the intervals still carry the uncertainty of the data, but no longer that of $k$).
+#
+# It is the same 1-SE logic as the selection of $W^*$ (Section 12.2): among estimators that cannot be told apart from the best, the Bühlmann-Straub $k$ is preferred because it is data-driven by row and does not depend on a grid. The segment scores below are descriptive (does credibility hurt A? does it help B?) and do not enter the rule.
+
+# %%
+score_bs, score_best, se_bs = float(point_log[0]), float(point_log[BEST_GRID_EST]), float(oos_table.loc["BS", "se_paired"])
+RULE_BS_PASSES = bool(score_bs >= score_best - se_bs)
+SELECTED_K_SOURCE = "bs" if RULE_BS_PASSES else "oos"
+K_SELECTED = None if RULE_BS_PASSES else BEST_GRID_K
+
+print("Pre-registered rule (pooled out-of-sample log score, A and B in both scenarios):")
+print(f"  score(k_BS)            = {score_bs:.5f}")
+print(f"  score(best grid k={BEST_GRID_K:g}) = {score_best:.5f}   (k = 0, the empirical estimator: {point_log[K0_EST]:.5f})")
+print(f"  paired SE (k_BS - best) = {se_bs:.5f};  threshold score(best) - SE = {score_best - se_bs:.5f}")
+print(f"  score(k_BS) >= threshold: {RULE_BS_PASSES}  ->  SELECTED_K_SOURCE = '{SELECTED_K_SOURCE}'" + ("" if RULE_BS_PASSES else f", K_SELECTED = {K_SELECTED:g} for every row"))
+print("Pooled mean log score and paired SE against the best grid k:")
+print("  " + ", ".join(f"{name}: {oos_table.loc[name, 'mean_log_score']:.5f} (diff {oos_table.loc[name, 'diff_vs_best_grid']:+.5f}, SE {oos_table.loc[name, 'se_paired']:.5f})" for name in EST_NAMES))
+print("Mean log score by segment, k = 0 / k_BS / best grid k (credibility against the empirical row):")
+for segment_idx, segment_name in enumerate(SEGMENT_NAMES):
+    effect = oos_effect.loc[segment_name]
+    print(
+        f"  {segment_name}: k=0 {point_log_segment[K0_EST, segment_idx]:.5f}, k_BS {point_log_segment[0, segment_idx]:.5f} "
+        f"({effect.loc['BS', 'diff_vs_k0']:+.5f} +- {effect.loc['BS', 'se_paired']:.5f}, {effect.loc['BS', 'verdict']}), "
+        f"k={BEST_GRID_K:g} {point_log_segment[BEST_GRID_EST, segment_idx]:.5f} ({effect.loc[EST_NAMES[BEST_GRID_EST], 'diff_vs_k0']:+.5f} +- {effect.loc[EST_NAMES[BEST_GRID_EST], 'se_paired']:.5f}, {effect.loc[EST_NAMES[BEST_GRID_EST], 'verdict']})"
+    )  # fmt: skip
+
+if SELECTED_K_SOURCE == "oos":
+    # Rebuild Section 16 with the selected k: point estimate, bootstrap (k fixed, Z and the collective re-estimated), table, PD30.
+    k_fixed = np.full(N_TRANSIENT, K_SELECTED)
+    rebuild_started = time.perf_counter()
+    for scenario_index, (scenario_key, scenario_label) in enumerate(SCENARIO_KEYS):
+        counts_c, daily_w_c, daily_worse_c = scenario_class_arrays(scenario_label)
+        estimate = credibility_estimate(counts_c, daily_w_c, daily_worse_c, k_override=k_fixed)
+        estimate["counts"] = counts_c
+        has_rows = estimate["exposure"] > 0.0
+        assert np.allclose(estimate["p_cred"].sum(axis=-1), 1.0, rtol=0.0, atol=STOCHASTIC_TOLERANCE) and (estimate["p_cred"] >= 0.0).all()
+        assert ((estimate["z"] >= 0.0) & (estimate["z"] <= 1.0)).all() and (estimate["z"][~has_rows] == 0.0).all()
+        assert np.array_equal(estimate["k"], k_fixed)
+        CRED_POINT[scenario_label] = estimate
+        CRED_BOOT[scenario_label] = credibility_bootstrap(scenario_index, scenario_label, k_override=k_fixed)
+        boot = CRED_BOOT[scenario_label]
+        assert np.isfinite(boot["pd30"]).all() and (boot["pd30"] >= 0.0).all() and (boot["pd30"] <= 1.0 + STOCHASTIC_TOLERANCE).all()
+        assert ((boot["z"] >= 0.0) & (boot["z"] <= 1.0)).all() and (boot["k"] == K_SELECTED).all(), "k is not fixed in the bootstrap replicates."
+    credibility_table = build_credibility_table(SELECTED_K_SOURCE)
+    credibility_view = credibility_table.set_index(["scenario", "class", "state"])
+    pd30_comparison = build_pd30_comparison()
+    assert (credibility_table["k"] == K_SELECTED).all() and (credibility_table["k_source"] == "oos").all()
+    assert np.allclose(credibility_table[[f"p_cred_{s}" for s in STATE_ORDER]].sum(axis=1), 1.0, rtol=0.0, atol=STOCHASTIC_TOLERANCE)
+    print(f"\nSection 16 rebuilt with k = {K_SELECTED:g} in every row ({time.perf_counter() - rebuild_started:.1f} s). Profiles A and B, PD30 and credibility factors:")
+    display(credibility_view.loc[credibility_view["role"] == "profile", ["n", "k", "z", "pd30_emp", "pd30_cred", "pd30_cred_lo", "pd30_cred_hi"]].round(6))
+else:
+    print(f"\nThe Bühlmann-Straub k is kept: the credibility table, PD30 and bootstrap of Section 16 stay as they are (k_source = '{SELECTED_K_SOURCE}').")
+assert (credibility_table["k_source"] == SELECTED_K_SOURCE).all()
+
+SECTION17_SECONDS = time.perf_counter() - SECTION17_STARTED
+print(f"Section 17 (diagnostics, {len(SELECTION_ORIGINS)} chain rebuilds of all classes, out-of-sample score, rule" + (", rebuild of Section 16" if SELECTED_K_SOURCE == "oos" else "") + f"): {SECTION17_SECONDS:.1f} s")
+
+# %% [markdown]
+# **Reading of 17.** What the development sample shows (a functional check, not an estimate: about 390 evaluation wallets, stratified, and the numbers will change on the full data).
+#
+# - **Rule.** The pooled log score of the Bühlmann-Straub $k$ (re-estimated in each of the 30 windows) is -0.4142, above the best common $k$ of the grid ($k = 300$: -0.4155) and the empirical estimator ($k = 0$: -0.4164); the paired SE of its difference with the best grid $k$ is 0.0005, so the rule keeps `SELECTED_K_SOURCE = "bs"` and Section 16 is unchanged. The score is flat in the common $k$ (the whole grid spans 0.001 of log score) and the gain of credibility over the empirical rows is small, about 0.002 per transition.
+# - **Does credibility hurt A?** No. In baseline A it helps (+0.0028, 2.4 paired SE); in stress A it is indistinguishable from the empirical row (+0.0001 with $k_{BS}$). A large common $k$ does hurt stress A (its curve falls beyond $k = 30$ and $k = 300$ loses 0.0007), which is consistent with a row-specific $k$ (pooling only where the classes do not differ) being a better bet than one $k$ for all rows.
+# - **Does it help B?** In the point estimate yes, in both scenarios: +0.0030 in baseline and +0.0075 in stress with $k_{BS}$, which beats every common $k$ in stress B; but B has about 900 evaluation transitions per scenario and the gains are within about 1 paired SE (1.2 in stress), so on the sample this is suggestive, not conclusive. The conclusion for B has to come from the full run.
+# - **Instability of $k_{BS}$.** In the 30 windows the VHM is not positive (so $k = \infty$ and the rows are the collective) in 0-43% of the windows depending on the row (80% for stress S4); that is the price of estimating the variance of the hypothetical means from 30 daily records per class, and the reason the rule compares the whole estimator and not only a value of $k$.
+#
+# The branch `"oos"` (best grid $k$ for every row, Section 16 rebuilt with `k_override`) was exercised once by forcing the rule on the sample: the point estimate, the bootstrap (with $k$ fixed and $Z$ and the collective re-estimated per replicate), the table and the export (`k_source = "oos"`, $k = 300$) work and keep the A and B exports of Section 18 unchanged.
 
 # %% [markdown]
 # # Part G. Export and summary
@@ -3565,7 +4048,7 @@ print(
 #
 # Collateral is split by asset group (`eth_core_usd` includes the ETH liquid staking tokens, `wbtc_usd`, `uni_usd`, `link_usd`, `stable_usd`) and summarised by the collateral-weighted `lt_w` and `lb_w`. For every `S7` entry linked to a row, `s7_trigger` gives its trigger (`hf` or `liquidation_call`), `hf_at_s7_entry` the Health Factor of the entry day, and `days_s7_to_liquidation` the days from the first snapshot with $HF \le 1$ to the first `liquidationCall`. If the entry was triggered by a `liquidationCall` and the snapshot $HF$ of that day is above 1 (the liquidation already restored it), `hf_at_s7_entry` takes the $HF$ of the previous day's snapshot and `hf_at_s7_entry_prev_day` is `True`. A `liquidationCall` entry has no snapshot with $HF \le 1$ (crossing and liquidation fall in the same daily interval), so its `days_s7_to_liquidation` is 0; for an `hf` entry it is `NaN` when no liquidation follows within the window. **Use of the trigger downstream:** the previous-day $HF$ of a `liquidation_call` entry is above 1 by construction, so the LGD module should treat those entries with $HF_{entry} = 1$ (the Health Factor at the moment of the liquidation) and keep the observed $HF$ for `hf` entries.
 #
-# **3. `markov_credibility_not_for_prod.csv`.** One row per `(scenario, class, state)` with the class in `ACTIVE_CLASSES` (A, B and the auxiliary classes; `role` is `profile` or `auxiliary`) and the origin state S2-S6: the exposure `n` (transitions from the state), the Bühlmann-Straub variance components of the row (`epv`, `vhm`, `vhm_nonpositive`), the credibility constant `k` with its source `k_source` (`SELECTED_K_SOURCE`, Section 16) and the credibility factor `z`; the daily row of the empirical matrix of the class (`p_emp_S1..p_emp_S7`, empty where `n` is 0), of the collective (`p_col_S1..p_col_S7`, the same for every class of the scenario) and of the credibility matrix (`p_cred_S1..p_cred_S7`); and the 30-day PD of the empirical and of the credibility matrix (`pd30_emp`, `pd30_cred`) with the 95% wallet-bootstrap interval of the latter (`pd30_cred_lo`, `pd30_cred_hi`, the bootstrap that re-estimates $k$). It is written by a separate cell after the two files above, which are not touched; `validate_credibility_table` checks the column set, that the probabilities are in $[0, 1]$ and that the rows sum to 1, before and after the exact round trip.
+# **3. `markov_credibility_not_for_prod.csv`.** One row per `(scenario, class, state)` with the class in `ACTIVE_CLASSES` (A, B and the auxiliary classes; `role` is `profile` or `auxiliary`) and the origin state S2-S6: the exposure `n` (transitions from the state), the Bühlmann-Straub variance components of the row (`epv`, `vhm`, `vhm_nonpositive`), the credibility constant `k` with its source `k_source` (`SELECTED_K_SOURCE`, Sections 16-17: `bs` or `oos`) and the credibility factor `z`; the daily row of the empirical matrix of the class (`p_emp_S1..p_emp_S7`, empty where `n` is 0), of the collective (`p_col_S1..p_col_S7`, the same for every class of the scenario) and of the credibility matrix (`p_cred_S1..p_cred_S7`); and the 30-day PD of the empirical and of the credibility matrix (`pd30_emp`, `pd30_cred`) with the 95% wallet-bootstrap interval of the latter (`pd30_cred_lo`, `pd30_cred_hi`, the bootstrap that re-estimates $k$). It is written by a separate cell after the two files above, which are not touched; `validate_credibility_table` checks the column set, that the probabilities are in $[0, 1]$ and that the rows sum to 1, before and after the exact round trip.
 #
 # Before writing, the cell checks the tables; after writing, both files are read back to confirm an exact round trip, and $\mathbf{N}$, $\mathbf{P}^{30}$, the intervals and the `exit_reason` counts are recomputed from the files and compared with the values in memory.
 
