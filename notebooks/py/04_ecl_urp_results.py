@@ -25,7 +25,7 @@
 # The notebook has two parts.
 #
 # - **Part 1 (Sections 1-5): the PD side.** It loads the exports of notebooks 02 and 03, validates them, describes the valuation cohort (the wallets observed at $t$), shows the daily $\mathbf{P}$ with the depth of every cell, the 30-day $\mathbf{P}^{30}$ and the PD by state with its bootstrap interval (Section 4.1), and the **credibility PD** (Section 4.2): the Buhlmann-Straub estimator across collateral classes of notebook 02 (its Sections 15-17), which is validated here (rows sum to 1, $\mathbf{P}_{cred}^{30}$ reproduces the exported PD) and compared with the empirical one. Section 5 runs the **in-sample backtest** on the day-1 cohort with both estimators.
-# - **Part 2 (Sections 6-9, the Appendix and Section 10): LGD and ECL for the three retained LGD alternatives.** **LGD1** (the ES 99% price shock plugged into the LGD formula), **LGD6** (the LGD averaged over the tail, i.e. the ES of the loss) and **LGD7** (LGD6 evaluated on the conditional quantiles of a GARCH-EVT model, notebook 03 Section 19). A fourth column, **LGD1-cond** (the conditional ES price shock plugged into the LGD formula), exists only to decompose the step from LGD1 to LGD7. The main results (Sections 7-8) cross the two PD estimators (empirical, credibility) with the three LGDs; the headline is PD$_{cred}$ $	imes$ {LGD1, LGD6, LGD7}. The discarded variants and sensitivities are in the **Appendix**. Section 10 exports **all 19 variants of the previous flow** (the retained LGD1 and LGD6 and the discarded ones) to `data/02_interim/ecl_variants_not_for_prod.csv` (unchanged by the credibility and the GARCH-EVT additions) and the main results to `data/02_interim/ecl_main_not_for_prod.csv`. **One optional sensitivity** (credibility PD with the wallets as the periods of the Buhlmann-Straub decomposition, notebook 02 Section 17.4) is shown in Sections 4.2.1 and 8.5 and appended to the main export (Section 10.2) under `pd_estimator = "credibility_wallets"`; it does not change any table of the main flow and is skipped if its file is absent.
+# - **Part 2 (Sections 6-9, the Appendix and Section 10): LGD and ECL for the three retained LGD alternatives.** **LGD1** (the ES 99% price shock plugged into the LGD formula), **LGD6** (the LGD averaged over the tail, i.e. the ES of the loss) and **LGD7** (LGD6 evaluated on the conditional quantiles of a GARCH-EVT model, notebook 03 Section 19). A fourth column, **LGD1-cond** (the conditional ES price shock plugged into the LGD formula), exists only to decompose the step from LGD1 to LGD7. The main results (Sections 7-8) cross the two PD estimators (empirical, credibility) with the three LGDs; the headline is PD$_{cred}$ $	imes$ {LGD1, LGD6, LGD7}. The discarded variants and sensitivities are in the **Appendix**. Section 10 exports **all 19 variants of the previous flow** (the retained LGD1 and LGD6 and the discarded ones) to `data/02_interim/ecl_variants_not_for_prod.csv` (unchanged by the credibility and the GARCH-EVT additions) and the main results to `data/02_interim/ecl_main_not_for_prod.csv`. **One optional sensitivity** (credibility PD with the wallets as the periods of the Buhlmann-Straub decomposition, notebook 02 Section 17.4) is shown in Sections 4.2.1 and 8.5 and appended to the main export (Section 10.2) under `pd_estimator = "credibility_wallets"`; it does not change any table of the main flow and is skipped if its file is absent. A second optional sensitivity, LGD6 and LGD7 with the GPD shape $\xi$ fixed at zero and at the bounds of its Wald interval (notebook 03 Section 19.9), is in Section 8.6; it is not exported and is skipped if its file is absent.
 #
 # **Assumptions (all inherited from `docs/decisions.md`; none is re-litigated here).**
 #
@@ -87,6 +87,7 @@ TAIL_NODES_PATH = INTERIM_DATA_DIR / "evt_tail_shock_nodes_not_for_prod.csv"
 CREDIBILITY_PATH = INTERIM_DATA_DIR / "markov_credibility_not_for_prod.csv"  # read and validated in Section 4.2
 CREDIBILITY_WALLETS_PATH = INTERIM_DATA_DIR / "markov_credibility_wallets_not_for_prod.csv"  # optional sensitivity, read in Section 4.2.1 if it exists
 GARCH_PARAMS_PATH = INTERIM_DATA_DIR / "evt_garch_params_not_for_prod.csv"  # read and validated in Section 6.4
+XI_NODES_PATH = INTERIM_DATA_DIR / "evt_xi_sensitivity_nodes_not_for_prod.csv"  # optional sensitivity, read in Section 8.6 if it exists
 ECL_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_variants_not_for_prod.csv"
 ECL_MAIN_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_main_not_for_prod.csv"
 
@@ -1938,6 +1939,56 @@ else:
 
 # %% [markdown]
 # **Reading of 8.5 (structure; the numbers come from the full run).** The wallets estimator changes only the transient rows of the chain, so the ordering of the three LGD alternatives and every statement about the LGD (Sections 6 and 9, items 1, 2 and 4) hold under any of the PD estimators; what the sensitivity shows is whether a verdict that rests on the **PD** survives the change of estimator. Notebook 02 (Section 17.4, full run) reports that in the baseline B is below A in every state with every estimator, so H2 is not supported there whichever PD is used, and that in stress the production credibility PD of B is above that of A only in the first state while the wallets estimator keeps B above A in the five states, because it gives stress B a much larger credibility factor. The H2 rows of the tables above are the consequence on the ECL: the verdict of H2 in stress can only change through the PD, since the LGD is the same, and it is overturned or not depending on whether the PD ratio of B to A under the wallets estimator outweighs the lower LGD of the UNI/LINK collateral of B (Section 9, item 2). The conclusion on H2 in stress is therefore **conditional on the estimator**, and the production result and this sensitivity should be reported together. The H1 rows and the ordering of the LGD alternatives show, in the same tables, whether those conclusions are insensitive to the estimator.
+
+# %% [markdown]
+# ### 8.6 Sensitivity: LGD6 and LGD7 to the GPD shape $\xi$
+#
+# Most of LGD6 and LGD7 comes from tail quantiles beyond the 730 observations, so they rest on the extrapolated shape $\hat\xi$, whose Wald interval includes zero in most fits. Notebook 03 (Section 19.9) refits the GPD of the losses (the nodes of LGD6) and of the GARCH residuals (the nodes of LGD7) with the shape fixed at zero and at the bounds of its 95% Wald interval, re-estimating the scale by profile likelihood, and exports the tail nodes of every case (`evt_xi_sensitivity_nodes_not_for_prod.csv`, Section 24.6). Here they replace the nodes of Sections 6.3-6.4 in `lgd_tail_average`, with the same $HF_{entry}$, $LT_w$, $LB_w$, comonotonic coupling and LST rule, and the ECL is aggregated with the production PD (credibility). The `mle` case must reproduce LGD6 and LGD7 of every wallet ($10^{-9}$). It is a **sensitivity, not a variant**: nothing is exported, and the section is skipped if the file is absent. Every asset is at its own bound at the same time, the conservative reading for a portfolio.
+
+# %%
+XI_CASES = ["mle", "zero", "ci_low", "ci_high"]
+XI_METHOD_VARIANT = {"closed_form": "V1t", "garch_evt": "V7t"}  # tail nodes of LGD6 and LGD7
+
+xi_nodes = pd.read_csv(XI_NODES_PATH, float_precision="round_trip") if XI_NODES_PATH.exists() else None
+if xi_nodes is None:
+    print(f"{XI_NODES_PATH.name} not found: Section 8.6 skipped.")
+else:
+
+    def xi_node_matrix(scenario: str, method: str, case: str) -> np.ndarray:
+        """Price shock of the five collateral groups at the tail nodes of a shape case, shape (5, n_nodes); stablecoins at 0, LSTs at ETH."""
+        rows = xi_nodes.loc[(xi_nodes["scenario"] == scenario) & (xi_nodes["method"] == method) & (xi_nodes["xi_case"] == case)]
+        by_asset = rows.pivot(index="node", columns="asset", values="price_shock").sort_index()
+        assert set(by_asset.columns) == {"ETH", "BTC", "UNI", "LINK"} and by_asset.notna().all().all(), f"{scenario}/{method}/{case}: incomplete nodes."
+        return np.vstack([by_asset[GROUP_ASSET[group]].to_numpy() if GROUP_ASSET[group] else np.zeros(len(by_asset)) for group in COLLATERAL_GROUPS])
+
+    xi_tables: dict[tuple[str, str], pd.DataFrame] = {}
+    for method, variant in XI_METHOD_VARIANT.items():
+        for case in XI_CASES:
+            matrices = {scenario: xi_node_matrix(scenario, method, case) for scenario in SCENARIOS}
+            lgd_case = lgd_tail_average(hf_entry_v1, lt_w, lb_w, collateral_retention_nodes(valuation, matrices))
+            assert np.isfinite(lgd_case).all() and (lgd_case >= 0).all() and (lgd_case <= 1).all(), f"{method}/{case}: LGD outside [0, 1]."
+            if case == "mle":
+                gap = float(np.abs(lgd_case - lgd[variant]).max())
+                assert gap <= 1e-9, f"{method}: the mle case differs from {VARIANT_LABELS[variant]} by {gap:.2e}."
+            xi_tables[(VARIANT_LABELS[variant], case)] = aggregate_variant(valuation, lgd_case, pd_column=PD_ESTIMATORS[MAIN_ESTIMATOR])
+    print("Section 8.6: the mle case reproduces LGD6 and LGD7 of every wallet within 1e-9.")
+
+    xi_shapes = xi_nodes.groupby(["scenario", "asset", "method", "xi_case"])["xi"].first().unstack("xi_case")[XI_CASES]
+    display(xi_shapes.style.format("{:.3f}").set_caption("Shape xi of every case (closed_form: losses, nodes of LGD6; garch_evt: GARCH residuals, nodes of LGD7)"))
+    xi_s2s6 = {
+        metric: pd.DataFrame({key: table.xs("S2-S6", level="state")[metric] * scale for key, table in xi_tables.items()})
+        for metric, scale in [("lgd_mean", 100.0), ("ecl_over_ead", 1e4)]
+    }
+    for metric, frame in xi_s2s6.items():
+        frame.columns = pd.MultiIndex.from_tuples(frame.columns, names=["LGD", "xi case"])
+    display(xi_s2s6["lgd_mean"].style.format("{:.3f}").set_caption("EAD-weighted mean LGD of S2-S6 (%) under every shape case"))
+    display(
+        xi_s2s6["ecl_over_ead"].style.format("{:.2f}")
+        .set_caption("ECL/EAD of S2-S6 (bp) with the credibility PD, LGD6 and LGD7 under every shape case (mle = Section 8.2)")
+    )
+
+# %% [markdown]
+# **Reading of 8.6 (full-data run).** The level of the tail-averaged ECL is very sensitive to the shape: for stress A, LGD7 gives 19.58 bp at the MLE, 11.49 bp with $\xi = 0$ and 5.81 to 59.18 bp across the Wald interval (LGD6: 12.30, 2.90, and 1.65 to 51.81 bp). The conclusions that compare segments barely move: under LGD6 and LGD7 the stress ECL of profile A is above the baseline one in every case, and B stays below A in every case. For profile B the stress ECL is above the baseline one except at the lower bound, where both are close to zero (LGD6: 0.01 against 0.02 bp). One case moves against the others: for stress B, $\xi = 0$ raises LGD7 (from 0.05 to 1.46 bp), because the residual $\hat\xi$ of UNI in stress is negative ($-0.20$), so the exponential tail is heavier than the fitted one. Every asset is at its own bound at the same time, which is the conservative reading; the interval is a statement about the level, not about the ranking.
 
 # %% [markdown]
 # ## 9. Economic-sense checklist
