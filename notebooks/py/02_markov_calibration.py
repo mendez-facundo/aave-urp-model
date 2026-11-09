@@ -51,7 +51,7 @@
 # - `markov_wallet_cohorts_not_for_prod.csv`: one row per wallet and cohort. The `valuation` cohort (wallets observed on $t$: state and EAD) feeds notebook 04; the `day1` cohort feeds its in-sample backtest; `s7_trigger`, `hf_at_s7_entry`, `lt_w` and `lb_w` are for the LGD module, and the `oot_*` columns for the later out-of-time backtest.
 # - `markov_credibility_not_for_prod.csv`: per scenario, collateral class (the profiles A and B and the auxiliary classes) and origin state S2-S6, the exposure $n$, the Bühlmann-Straub variance components, $k$ and its source, the credibility factor $Z$, the empirical, collective and credibility rows of the daily matrix, and the 30-day PD of the empirical and of the credibility matrix (with the wallet-bootstrap interval of the latter, which re-estimates $k$). Input of the final ECL tables of notebook 04.
 #
-# **Layout.** Part A, inputs (Sections 1-2). Part B, panel (3-6; 6.1 builds the auxiliary-class panel). Part C, states and trajectories (7-9; 9.2 runs the auxiliary-class chains and reports the class sizes). Part D, estimation of $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$ and the PD (10-11; the end of 11.2 exposes the per-class transitions and per-wallet counts for the credibility part, and 11.3 audits the data sufficiency of every origin state: events, rule of three, interval width, concentration and the sample size a $\pm 50\%$ interval would need). Part E, robustness and calibration window (12-14): sub-window comparison and out-of-sample selection of the window length (12), Health Factor cut points (13), minimum debt (14). Part F, credibility across collateral classes, Bühlmann-Straub (15-17): the daily worsening series and the variance components of every origin state (15), the credibility matrices, the PD and the bootstrap that re-estimates $k$ (16), and the out-of-sample validation and the choice of $k$ (17). Part G, export and summary (18-19).
+# **Layout.** Part A, inputs (Sections 1-2). Part B, panel (3-6; 6.1 builds the auxiliary-class panel). Part C, states and trajectories (7-9; 9.2 runs the auxiliary-class chains and reports the class sizes). Part D, estimation of $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$ and the PD (10-11; the end of 11.2 exposes the per-class transitions and per-wallet counts for the credibility part, and 11.3 audits the data sufficiency of every origin state: events, rule of three, interval width, concentration and the sample size a $\pm 50\%$ interval would need). Part E, robustness and calibration window (12-14): sub-window comparison and out-of-sample selection of the window length (12), Health Factor cut points (13), minimum debt (14). Part F, credibility across collateral classes, Bühlmann-Straub (15-17): the daily worsening series and the variance components of every origin state (15), the credibility matrices, the PD and the bootstrap that re-estimates $k$ (16), and the out-of-sample validation and the choice of $k$ (17; 17.5 shows the daily and 30-day credibility matrices of the two candidate estimators, $k = 3000$ and wallets as periods). Part G, export and summary (18-19).
 #
 # **Development.** The raw folder is configurable through `RAW_DATA_DIR` (default `../data/01_raw`; set the environment variable `MARKOV_RAW_DATA_DIR=../data/sample` to develop on the small sample). A run on the sample writes its exports under `data/sample/02_interim/` so that it can never be mistaken for a full run.
 
@@ -78,6 +78,7 @@ from functools import reduce
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+from matplotlib.colors import SymLogNorm
 import numpy as np
 import pandas as pd
 import seaborn as sns
@@ -3026,7 +3027,7 @@ display(min_debt_sensitivity.groupby(["scenario", "profile"])[[f"N_min{MIN_DEBT_
 # | EPV | how much the experience of one class varies from day to day: sampling noise plus daily volatility |
 # | VHM | how much the classes truly differ, net of that noise |
 #
-# **Layout of the part.** Section 15 builds the daily series and the variance components; Section 16 builds the credibility matrices, the 30-day PD and its bootstrap interval; Section 17 validates out of sample and fixes the rule for $k$.
+# **Layout of the part.** Section 15 builds the daily series and the variance components; Section 16 builds the credibility matrices, the 30-day PD and its bootstrap interval; Section 17 validates out of sample and fixes the rule for $k$; 17.5 shows the credibility matrices of the two candidate estimators of the out-of-time backtest.
 
 # %% [markdown]
 # ## 15. Daily worsening series and variance components
@@ -4491,6 +4492,200 @@ print(f"\nSection 17.4 (extended grid, wallets as periods in the out-of-sample c
 # - **Limits.** One window per scenario; the variance of the wallet periods ignores the serial dependence of the transitions of a wallet; the per-segment best $k$ are chosen on the evaluation data themselves; and the score is that of one-day transitions, not of the 30-day PD. The estimator with wallets as periods is exported apart (`markov_credibility_wallets_not_for_prod.csv`, `k_source = "bs_wallets"`).
 
 # %% [markdown]
+# ### 17.5 Credibility transition matrices of the two candidate estimators
+#
+# The out-of-time backtest pre-registered in `docs/decisions.md` (2026-11-01) chooses between two credibility estimators: (i) $k = 3000$ in every row (the production result of the rule of 17.3 on the full data) and (ii) Bühlmann-Straub with wallets as periods (row-specific $k$, 17.4). This subsection shows, for the four segments (baseline/stress $\times$ A/B) and for each estimator:
+#
+# - (a) the daily credibility matrix $\hat P^{cred}$;
+# - (b) its difference with the empirical matrix of Section 10.1, $\hat P^{cred} - \hat P^{emp}$, in percentage points;
+# - (c) the 30-day matrix $(\hat P^{cred})^{30}$, whose S7 column is the PD30 of Sections 16 and 17.4;
+# - (d) a table of $k$, exposure $n$ and $Z$ of A and B by origin state.
+#
+# Nothing here changes the production objects or the exports. The $k = 3000$ matrices are computed with `k_override` whatever the rule of 17.3 selected, so a sample run also shows $k = 3000$ (on the full run they equal the production matrices, checked). S1 and S7 are absorbing. A row where the class has no transitions (e.g. baseline B S6 on the full data) has no empirical row: its credibility row is the collective row of the scenario, and it is masked in the difference plots.
+
+# %%
+# --- 17.5 Build the candidate matrices and check them --------------------------------------------------------------------
+K_CANDIDATE = 3000.0  # production k of 17.3 on the full run; one of the two candidates of the out-of-time backtest (decisions.md, 2026-11-01)
+assert K_CANDIDATE in K_GRID
+CANDIDATE_ESTIMATORS = {"k3000": f"k = {K_CANDIDATE:g} (every row)", "wallets": "Bühlmann-Straub, wallets as periods"}
+
+CANDIDATE_POINT: dict[tuple[str, str], dict[str, np.ndarray]] = {}
+for _, scenario_label in SCENARIO_KEYS:
+    CANDIDATE_POINT[("k3000", scenario_label)] = credibility_estimate(*scenario_class_arrays(scenario_label), k_override=np.full(N_TRANSIENT, K_CANDIDATE))
+    CANDIDATE_POINT[("wallets", scenario_label)] = CRED_WALLETS_POINT[scenario_label]
+
+CLASS_INDEX = {"A": A_IDX, "B": B_IDX}
+
+
+def as_state_frame(matrix: np.ndarray) -> pd.DataFrame:
+    """Wrap a (K, K) array in a DataFrame indexed by the current state and columned by the next state."""
+    frame = pd.DataFrame(np.asarray(matrix, dtype=float), index=STATE_ORDER, columns=STATE_ORDER)
+    frame.index.name = "current_state"
+    frame.columns.name = "next_state"
+    return frame
+
+
+cred_daily_P: dict[tuple[str, str, str], pd.DataFrame] = {}
+cred_P30: dict[tuple[str, str, str], pd.DataFrame] = {}
+cred_emp_P: dict[tuple[str, str, str], pd.DataFrame] = {}
+for estimator in CANDIDATE_ESTIMATORS:
+    for _, scenario_label in SCENARIO_KEYS:
+        estimate = CANDIDATE_POINT[(estimator, scenario_label)]
+        for profile in PROFILE_KEYS:
+            c_idx = CLASS_INDEX[profile]
+            key = (estimator, scenario_label, profile)
+            daily = np.asarray(estimate["p_cred"][c_idx], dtype=float)
+            cred_daily_P[key] = as_state_frame(daily)
+            cred_P30[key] = as_state_frame(project_horizon(daily, HORIZON_DAYS))
+            cred_emp_P[key] = as_state_frame(estimate["p_emp"][c_idx])
+
+            # Checks: stochastic rows, absorbing states, non-negativity, empirical rows equal to Section 10.1
+            for name, frame in (("daily", cred_daily_P[key]), ("30-day", cred_P30[key])):
+                assert np.allclose(frame.sum(axis=1), 1.0, rtol=0.0, atol=STOCHASTIC_TOLERANCE), f"{key}: a {name} row does not sum to 1."
+                assert (frame.to_numpy() >= -STOCHASTIC_TOLERANCE).all(), f"{key}: negative {name} probability."
+            for idx in ABSORBING_IDX:
+                assert np.array_equal(cred_daily_P[key].to_numpy()[idx], np.eye(N_STATES)[idx]), f"{key}: absorbing row {STATE_ORDER[idx]} is not the identity."
+            observed = cred_emp_P[key].notna().all(axis=1).to_numpy()
+            assert np.allclose(cred_emp_P[key].to_numpy()[observed], empirical_P[(scenario_label, profile)].to_numpy()[observed], rtol=0.0, atol=1e-12), f"{key}: p_emp differs from Section 10.1."
+
+            if estimator == "wallets":
+                wallet_rows = credibility_wallets_view.loc[[(scenario_label, profile, state) for state in TRANSIENT_STATES]]
+                assert np.allclose(cred_daily_P[key].loc[TRANSIENT_STATES].to_numpy(), wallet_rows[[f"p_cred_{s}" for s in STATE_ORDER]].to_numpy(), rtol=0.0, atol=1e-12), f"{key}: daily rows differ from credibility_wallets_view."
+                assert np.allclose(cred_P30[key].loc[TRANSIENT_STATES, "S7"].to_numpy(), wallet_rows["pd30_cred"].to_numpy(), rtol=0.0, atol=1e-12), f"{key}: PD30 differs from credibility_wallets_view."
+
+# The k = 3000 matrices equal the production ones when the rule of 17.3 kept k = 3000
+if SELECTED_K_SOURCE == "oos" and K_SELECTED == K_CANDIDATE:
+    for _, scenario_label in SCENARIO_KEYS:
+        assert np.allclose(CANDIDATE_POINT[("k3000", scenario_label)]["p_cred"], CRED_POINT[scenario_label]["p_cred"], rtol=0.0, atol=1e-12), "k = 3000 differs from the production p_cred."
+        for profile in PROFILE_KEYS:
+            production_pd30 = credibility_view.loc[[(scenario_label, profile, state) for state in TRANSIENT_STATES], "pd30_cred"].to_numpy()
+            assert np.allclose(cred_P30[("k3000", scenario_label, profile)].loc[TRANSIENT_STATES, "S7"].to_numpy(), production_pd30, rtol=0.0, atol=1e-12), "k = 3000 PD30 differs from the production PD30."
+    print("Check against the production credibility matrices (k = 3000): done.")
+else:
+    print(f"Check against the production credibility matrices: skipped (the rule of 17.3 selected k_source = '{SELECTED_K_SOURCE}', K_SELECTED = {K_SELECTED}).")
+
+# k, exposure and Z of A and B by origin state
+kz_columns: dict[tuple[str, str], list[float]] = {}
+kz_index = pd.MultiIndex.from_product([SCENARIO_LABELS, TRANSIENT_STATES], names=["scenario", "state"])
+for estimator, estimator_label in CANDIDATE_ESTIMATORS.items():
+    series: dict[str, list[float]] = {"k": [], "n_A": [], "Z_A": [], "n_B": [], "Z_B": []}
+    for scenario_label in SCENARIO_LABELS:
+        estimate = CANDIDATE_POINT[(estimator, scenario_label)]
+        series["k"].extend(np.asarray(estimate["k"], dtype=float).tolist())
+        for profile in PROFILE_KEYS:
+            c_idx = CLASS_INDEX[profile]
+            series[f"n_{profile}"].extend(np.rint(np.asarray(estimate["exposure"][c_idx], dtype=float)).astype(int).tolist())
+            series[f"Z_{profile}"].extend(np.asarray(estimate["z"][c_idx], dtype=float).tolist())
+    for quantity, values in series.items():
+        kz_columns[(estimator_label, quantity)] = values
+candidate_kz_table = pd.DataFrame(kz_columns, index=kz_index)
+candidate_kz_table.columns = pd.MultiIndex.from_tuples(candidate_kz_table.columns, names=["estimator", "quantity"])
+print("k, exposure n (transitions from the state) and credibility factor Z of A and B, by scenario and origin state:")
+display(candidate_kz_table.round(4))
+
+# %%
+# --- 17.5 Daily credibility matrices ---------------------------------------------------------------------------------------
+def probability_labels(values: np.ndarray) -> np.ndarray:
+    """Annotation labels of a probability matrix: exact 0 as '0', four decimals from 1e-3, scientific notation below."""
+    labels = np.empty(values.shape, dtype=object)
+    for pos, value in np.ndenumerate(values):
+        labels[pos] = "0" if value == 0.0 else (f"{value:.4f}" if value >= 1e-3 else f"{value:.1e}")
+    return labels
+
+
+def difference_labels(values_pp: np.ndarray) -> np.ndarray:
+    """Annotation labels of a difference matrix in percentage points: empty for NaN, '0' for exact 0, signed otherwise."""
+    labels = np.empty(values_pp.shape, dtype=object)
+    for pos, value in np.ndenumerate(values_pp):
+        if np.isnan(value):
+            labels[pos] = ""
+        elif value == 0.0:
+            labels[pos] = "0"
+        else:
+            labels[pos] = f"{value:+.2f}" if abs(value) >= 0.01 else f"{value:+.1e}"
+    return labels
+
+
+def plot_segment_matrices(matrices: dict[tuple[str, str], pd.DataFrame], suptitle: str, *, mode: str = "prob", diff_limit: float | None = None) -> None:
+    """2 x 2 heatmaps (rows = scenarios, columns = profiles). ``mode='prob'`` for probabilities, ``mode='diff'`` for differences in pp (symlog scale)."""
+    assert mode in ("prob", "diff")
+    fig, axes = plt.subplots(len(SCENARIO_KEYS), len(PROFILE_KEYS), figsize=(14, 12))
+    for row_idx, (_, scenario_label) in enumerate(SCENARIO_KEYS):
+        for col_idx, profile in enumerate(PROFILE_KEYS):
+            ax = axes[row_idx, col_idx]
+            frame = matrices[(scenario_label, profile)]
+            if mode == "prob":
+                sns.heatmap(frame, ax=ax, annot=probability_labels(frame.to_numpy()), fmt="", cmap="Blues", vmin=0.0, vmax=1.0, linewidths=0.4, cbar_kws={"label": "Transition probability"})
+            else:
+                assert diff_limit is not None
+                sns.heatmap(
+                    frame, ax=ax, mask=frame.isna(), annot=difference_labels(frame.to_numpy()), fmt="", cmap="RdBu_r",
+                    norm=SymLogNorm(linthresh=0.1, vmin=-diff_limit, vmax=diff_limit), linewidths=0.4, cbar_kws={"label": "Credibility minus empirical (pp)"},
+                )
+            ax.grid(False)  # the style's grid would show through the masked cells
+            ax.set_title(f"{scenario_label}  |  {PROFILE_TITLES[profile]}")
+            ax.set_xlabel("Next state")
+            ax.set_ylabel("Current state")
+    fig.suptitle(suptitle, fontsize=14)
+    plt.tight_layout()
+    plt.show()
+
+
+for estimator, estimator_label in CANDIDATE_ESTIMATORS.items():
+    plot_segment_matrices({(s, p): cred_daily_P[(estimator, s, p)] for s in SCENARIO_LABELS for p in PROFILE_KEYS}, f"Credibility daily P: {estimator_label}")
+
+# %%
+# --- 17.5 Credibility minus empirical daily matrix (percentage points) ---------------------------------------------------
+cred_diff_pp: dict[tuple[str, str, str], pd.DataFrame] = {}
+masked_rows: dict[tuple[str, str, str], list[str]] = {}
+for key, cred_frame in cred_daily_P.items():
+    diff = (cred_frame - cred_emp_P[key]) * 100.0
+    for state in ABSORBING_STATES:  # absorbing rows have no estimate to compare: the difference is 0
+        diff.loc[state] = 0.0
+    cred_diff_pp[key] = diff
+    masked_rows[key] = [state for state in TRANSIENT_STATES if diff.loc[state].isna().all()]
+
+finite_diffs = np.concatenate([frame.to_numpy()[np.isfinite(frame.to_numpy())] for frame in cred_diff_pp.values()])
+diff_limit = float(np.abs(finite_diffs).max()) if finite_diffs.size else 1.0
+if diff_limit == 0.0:
+    diff_limit = 1.0
+print(f"Common symmetric limit of the difference scale: +/- {diff_limit:.2f} pp (symlog scale, linear below 0.1 pp).")
+
+for estimator, estimator_label in CANDIDATE_ESTIMATORS.items():
+    plot_segment_matrices(
+        {(s, p): cred_diff_pp[(estimator, s, p)] for s in SCENARIO_LABELS for p in PROFILE_KEYS},
+        f"Credibility minus empirical daily P (percentage points): {estimator_label}", mode="diff", diff_limit=diff_limit,
+    )
+
+any_masked = False
+for (estimator, scenario_label, profile), states in masked_rows.items():
+    if states:
+        any_masked = True
+        print(f"{CANDIDATE_ESTIMATORS[estimator]} | {scenario_label} | {profile} rows [{', '.join(states)}]: no transitions of the class; the credibility row is the collective row.")
+if not any_masked:
+    print("No masked rows.")
+
+# %%
+# --- 17.5 30-day credibility matrices and closing checks -----------------------------------------------------------------
+for estimator, estimator_label in CANDIDATE_ESTIMATORS.items():
+    plot_segment_matrices(
+        {(s, p): cred_P30[(estimator, s, p)] for s in SCENARIO_LABELS for p in PROFILE_KEYS},
+        f"Credibility {HORIZON_DAYS}-day matrix P^{HORIZON_DAYS}: {estimator_label} (S7 column = PD{HORIZON_DAYS})",
+    )
+
+# --- 17.5 changes no production object ---------------------------------------------------------------------------------
+assert SELECTED_K_SOURCE == PRODUCTION_SNAPSHOT[0] and K_SELECTED == PRODUCTION_SNAPSHOT[1], "17.5 changed the decision of 17.3."
+pd.testing.assert_frame_equal(credibility_table, PRODUCTION_SNAPSHOT[2], check_dtype=False, rtol=0, atol=0)
+print(f"Section 17.5: daily, difference and {HORIZON_DAYS}-day credibility matrices of the two candidate estimators. Production objects unchanged: SELECTED_K_SOURCE = '{SELECTED_K_SOURCE}'.")
+
+# %% [markdown]
+# **Reading of 17.5** (full run: the numbers are those of the exports of 2026-10-31, from which the matrices of this subsection are rebuilt exactly; a sample run shows other numbers). The choice between the two estimators is left to the pre-registered out-of-time backtest; nothing here changes production.
+#
+# - **Credibility factors.** The estimators differ mainly in stress. With wallets as periods $Z$ of stress B is 0.75 to 0.89 across S2-S6, against 0.61 falling to 0.01 with $k = 3000$; for stress A it is 0.98 to 0.99, against 0.95 falling to 0.27. In baseline the $Z$ of the two estimators move in both directions (B: 0.67 against 0.45 in S2, 0.35 against 0.54 in S3, 0.03 against 0.17 in S5); in baseline S6 the VHM with wallets is not positive ($Z = 0$ for every class, the pooled row) and with $k = 3000$ $Z_A$ is 0.05.
+# - **Daily matrices.** In baseline the two credibility matrices are almost indistinguishable: the largest cell gap is 0.08 pp in A and 1.2 pp in B, both in the S5 row. The visible differences are in the S6 rows of stress: in stress B the daily $p(S6 \to S7)$ is 0.394 empirical, 0.134 with $k = 3000$ and 0.345 with wallets, and the total-variation distance of the S6 row to the empirical row is 0.282 and 0.054 (stress A: 0.0195 and 0.0005). In stress the wallets row is closer to the empirical row in all ten rows. Baseline B S6 has no empirical row (masked in the difference plots) and takes the collective row under both estimators.
+# - **30-day matrices.** The PD30 of stress B in S6 is 0.762 empirical, 0.428 with $k = 3000$ and 0.716 with wallets (interval [0.550, 0.911]). Stress A with wallets reproduces the empirical PD30 almost exactly (S6: 0.4846 against 0.4846; $k = 3000$: 0.4524). In stress, PD30(B) − PD30(A) is positive in the five states with wallets and negative from S3 on with $k = 3000$ (intervals in 17.4).
+
+# %% [markdown]
 # # Part G. Export and summary
 #
 # ## 18. Export of segment parameters, wallet cohorts and credibility results (not for production)
@@ -4875,7 +5070,7 @@ display(credibility_wallets_export_df.head(10).round(6))
 # - **Auxiliary credibility classes (Sections 6.1, 9.2 and the end of 11.2).** The WBTC, AAVE and GOV classes (panel, chains, class sizes against the pre-registered minimum of 50 wallets on $t$, and the AAVE-into-GOV rule) and the objects `CLASS_TRANSITIONS` and `CLASS_WALLET_COUNTS` for the five classes. They enter only the credibility part (Sections 15-17) and its export; the A and B exports of Section 18 are unchanged.
 # - **Calibration window (Section 12).** The sub-window comparison (days 1-15 versus 16-30, and rolling 10-day windows) shows whether the PD by state moves inside the 30-day window. The out-of-sample selection compares the window lengths of `WINDOW_GRID` by the one-day-ahead log score over the origins $t-30, \dots, t-1$ and applies the 1-SE rule to pick one $W^*$; Section 12.3 shows its impact on the PD. `CALIBRATION_DAYS` stays 30 until the author and the tutor decide, and the 30 extra days of history are used only for this selection.
 # - **Robustness (Part E).** Section 13 shows how the PD moves when the intermediate cut points are shifted by $\pm 0.05$ and Section 14 when the minimum debt rises to USD 1,000: they tell whether those choices matter for the thesis.
-# - **Credibility across collateral classes (Part F, Sections 15-17).** The daily worsening series of every class, origin state and day, the Bühlmann-Straub variance components of each row and scenario (EPV, VHM, $k$, $Z$), the credibility matrices of the five classes with the collective of the scenario, the 30-day PD of the credibility matrix against the empirical one with a wallet bootstrap that re-estimates $k$, the out-of-sample validation and the rule for $k$, and the sensitivities reported in 17.4 (extended grid of $k$, Bühlmann-Straub with wallets as periods), which do not change the decision of 17.3. Profiles A and B are the segments of the thesis; the auxiliary classes only inform the variance components and the collective and appear in an annex.
+# - **Credibility across collateral classes (Part F, Sections 15-17).** The daily worsening series of every class, origin state and day, the Bühlmann-Straub variance components of each row and scenario (EPV, VHM, $k$, $Z$), the credibility matrices of the five classes with the collective of the scenario, the 30-day PD of the credibility matrix against the empirical one with a wallet bootstrap that re-estimates $k$, the out-of-sample validation and the rule for $k$, and the sensitivities reported in 17.4 (extended grid of $k$, Bühlmann-Straub with wallets as periods), which do not change the decision of 17.3. Section 17.5 shows the daily and 30-day credibility matrices of $k = 3000$ and of wallets as periods for the four segments, and their difference with the empirical matrices. Profiles A and B are the segments of the thesis; the auxiliary classes only inform the variance components and the collective and appear in an annex.
 # - **Exports (Section 18).** `markov_segment_params_not_for_prod.csv`, `markov_wallet_cohorts_not_for_prod.csv` and `markov_credibility_not_for_prod.csv`, checked by an exact round trip. A fourth file, `markov_credibility_wallets_not_for_prod.csv`, holds the sensitivity of the credibility estimator with wallets as periods (Section 17.4) with the same schema and `k_source = "bs_wallets"`; it is not the production estimate. A sample run writes under `data/sample/02_interim/` and its figures are not estimates (the sample is stratified, not representative).
 #
 # Open points: the out-of-time backtest uses the `oot_*` columns of the cohort export; the `S7` outcomes without an entry transition (Section 9.1) should be reported apart in the in-sample backtest.
