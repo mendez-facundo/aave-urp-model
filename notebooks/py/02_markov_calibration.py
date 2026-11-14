@@ -47,7 +47,7 @@
 # 7. **The event.** `S7` is a composite event, *liquidation or eligibility for liquidation*: $HF \le 1$ in the snapshot that ends the interval, or a `liquidationCall` in the interval. The 30-day PD is the probability of the first arrival at `S7`; it is not the probability that the protocol ends with bad debt. Section 9.3 splits the arrivals into only $HF \le 1$, only `liquidationCall` and both, and reconciles the different counts of `S7` that a reader meets.
 # 8. **Credibility estimators.** Two estimators of the credibility matrices are reported side by side at the same level: the Bühlmann-Straub estimator with a common $k$ taken from the out-of-sample grid (the result of Section 17.3 is $k = 3000$) and the one with wallets as periods and a $k$ per row. Neither is selected here: the choice is deferred to evaluations at valuation dates before $t$, and $(t, t+30]$ stays as the final test (Sections 16-17).
 #
-# **Outputs (Section 18, written to `data/02_interim/`, or to `data/sample/02_interim/` in a sample run). Seven files:**
+# **Outputs (Section 18, written to `data/02_interim/`, or to `data/sample/02_interim/` in a sample run). Nine files:**
 #
 # - `markov_segment_params_not_for_prod.csv`: per scenario, profile and origin state, the counts $n_{S1..S7}$, the full row of $\mathbf{P}^{30}$, the 30-day PD with its wallet-bootstrap interval and the row depth. Consumed by notebook 04 (PD side of the ECL).
 # - `markov_wallet_cohorts_not_for_prod.csv`: one row per wallet and cohort. The `valuation` cohort (wallets observed on $t$: state and EAD) feeds notebook 04; the `day1` cohort feeds its in-sample backtest; `s7_trigger`, `hf_at_s7_entry`, `lt_w` and `lb_w` are for the LGD module (the last five columns, `lb_eth_core`, `lb_wbtc`, `lb_uni`, `lb_link` and `lb_stable`, give the collateral-weighted liquidation bonus of each collateral group of the wallet-day, empty where the wallet holds none of it), and the `oot_*` columns for the later out-of-time backtest. Four columns at the end (`followed_final_state`, `followed_event_date`, `followed_s7_trigger`, `filter_exit_cause`, Section 9.6) give the outcome of the day-1 wallets that left the profile filter, followed up to $t$ with the snapshots of all borrowers.
@@ -55,8 +55,10 @@
 # - `markov_credibility_wallets_not_for_prod.csv`: the same schema for the second estimator, Bühlmann-Straub with wallets as periods (`k_source = bs_wallets`).
 # - `markov_liquidation_observations_not_for_prod.csv` and `markov_liquidation_daily_risk_not_for_prod.csv` (Section 9.4): the `liquidationCall` events dated in $[t-60, t-1]$ valued with the oracle price of the event date, one row per wallet, day and collateral group with the snapshots of $d$ and $d+1$, and the wallets at risk and liquidated by calendar day and group. Inputs of the severity modules of notebooks 03 and 04.
 # - `markov_partial_liquidations_not_for_prod.csv` (Section 9.5): one row per scenario, wallet and day with a liquidation call before $t$: the share of the debt covered, the number of calls, the position on $d+1$ (closed, or open by $C/D$ against 1 and $1 + LB$), the later liquidation dates of the wallet inside the window and where the uncovered debt appears. Descriptive: it delimits the scope of the one-liquidation assumption of the LGD.
+# - `markov_event_scores_not_for_prod.csv` (Section 17.6): for the arrivals at `S7` and `S1`, the expected and observed events, the mean binary log score and Brier score of the three estimators (empirical, $k = 3000$, wallets as periods) on the one-day evaluation of 17.2, by segment and aggregated, and their paired differences with wallet-bootstrap standard errors. Descriptive.
+# - `markov_calibration_30d_not_for_prod.csv` (Section 17.7): expected and observed first arrivals at `S7` and `S1` by day 1-30 for each estimator calibrated on $[t-60, t-30]$, under the chain's and the followed outcome definitions, with the Poisson-binomial interval at day 30. Descriptive; it reads nothing after $t$.
 #
-# **Layout.** Part A, inputs (Sections 1-2; 2.6 is the timeline of the valuation: blocks, last calibration interval, first validation interval and the events that each one absorbs). Part B, panel (3-6; 6.1 builds the auxiliary-class panel and checks that no day after $t$ enters the labels). Part C, states and trajectories (7-9; 9.1 classifies the `S7` outcomes without an entry transition, 9.2 runs the auxiliary-class chains and reports the class sizes, 9.3 splits the arrivals at `S7` into only $HF \le 1$, only `liquidationCall` and both and reconciles the counts, 9.4 describes the liquidation calls before $t$: collateral seized, debt covered and the snapshots around each event, 9.5 describes the partial liquidations: share of the debt covered, position left open on $d+1$, repeated liquidations and where the uncovered debt appears, and 9.6 follows the day-1 cohort outside the profile filter). Part D, estimation of $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$ and the PD (10-11; the end of 11.2 exposes the per-class transitions and per-wallet counts for the credibility part, and 11.3 audits the data sufficiency of every origin state: events, rule of three, interval width, concentration and the sample size a $\pm 50\%$ interval would need). Part E, robustness and calibration window (12-14): sub-window comparison and out-of-sample selection of the window length (12), Health Factor cut points (13), minimum debt (14). Part F, credibility across collateral classes, Bühlmann-Straub (15-17): the daily worsening series and the variance components of every origin state (15), the credibility matrices, the PD, the rule when the variance of the hypothetical means is not positive and the bootstrap that re-estimates $k$ (16), and the out-of-sample validation of the credibility estimators and the evidence on $k$ (17; 17.5 shows the daily and 30-day credibility matrices of the two estimators that are reported, $k = 3000$ and wallets as periods). Part G, export and summary (18-19).
+# **Layout.** Part A, inputs (Sections 1-2; 2.6 is the timeline of the valuation: blocks, last calibration interval, first validation interval and the events that each one absorbs). Part B, panel (3-6; 6.1 builds the auxiliary-class panel and checks that no day after $t$ enters the labels). Part C, states and trajectories (7-9; 9.1 classifies the `S7` outcomes without an entry transition, 9.2 runs the auxiliary-class chains and reports the class sizes, 9.3 splits the arrivals at `S7` into only $HF \le 1$, only `liquidationCall` and both and reconciles the counts, 9.4 describes the liquidation calls before $t$: collateral seized, debt covered and the snapshots around each event, 9.5 describes the partial liquidations: share of the debt covered, position left open on $d+1$, repeated liquidations and where the uncovered debt appears, and 9.6 follows the day-1 cohort outside the profile filter). Part D, estimation of $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$ and the PD (10-11; the end of 11.2 exposes the per-class transitions and per-wallet counts for the credibility part, and 11.3 audits the data sufficiency of every origin state: events, rule of three, interval width, concentration and the sample size a $\pm 50\%$ interval would need). Part E, robustness and calibration window (12-14): sub-window comparison and out-of-sample selection of the window length (12), Health Factor cut points (13), minimum debt (14). Part F, credibility across collateral classes, Bühlmann-Straub (15-17): the daily worsening series and the variance components of every origin state (15), the credibility matrices, the PD, the rule when the variance of the hypothetical means is not positive and the bootstrap that re-estimates $k$ (16), and the out-of-sample validation of the credibility estimators and the evidence on $k$ (17; 17.5 shows the daily and 30-day credibility matrices of the two estimators that are reported, $k = 3000$ and wallets as periods; 17.6 scores the arrivals at `S7` and `S1` at one day and 17.7 compares expected and observed arrivals at 30 days from the origin $t-30$, both descriptive). Part G, export and summary (18-19).
 #
 # **Development.** The raw folder is configurable through `RAW_DATA_DIR` (default `../data/01_raw`; set the environment variable `MARKOV_RAW_DATA_DIR=../data/sample` to develop on the small sample). A run on the sample writes its exports under `data/sample/02_interim/` so that it can never be mistaken for a full run.
 
@@ -5732,11 +5734,427 @@ print(f"Section 17.5: daily, difference and {HORIZON_DAYS}-day credibility matri
 # - **30-day matrices.** The PD30 of stress B in S6 is 0.762 empirical, 0.428 with $k = 3000$ and 0.716 with wallets (interval [0.550, 0.911]). Stress A with wallets reproduces the empirical PD30 almost exactly (S6: 0.4846 against 0.4846; $k = 3000$: 0.4524). In stress, PD30(B) − PD30(A) is positive in the five states with wallets and negative from S3 on with $k = 3000$ (intervals in 17.4).
 
 # %% [markdown]
+# ### 17.6 Event-specific scores for S7 and S1 at one day
+#
+# The multi-class log score of 17.2 is dominated by the transitions between transient states (staying in the state or moving one band): it says little about the two events that matter for the thesis, the arrival at `S7` (liquidation or eligibility for liquidation) and at `S1` (observed repayment). A better prediction of the frequent moves can coexist with a poor estimate of those two events (tutor, point 4). This section scores them apart. It is descriptive: **it does not select between the estimators**, which stay side by side (decisions of 2026-11-12 and 2026-11-14), and no existing number or export changes (own seed for the bootstrap).
+#
+# **Design.** Exactly the evaluation of 17.2: origins $s \in \{t-30, \dots, t-1\}$ (`SELECTION_ORIGINS`), estimation window $[s-30, s]$ with the labels up to $s$, the same evaluation transitions (A and B, transient origin state on day $s$, next state on $s+1$) and the same Jeffreys pseudo-count of 0.5 on every cell of the transient rows. The rows are built with the same functions as 17.2 and 17.4 (`class_window_transitions`, `estimation_arrays`, `wallet_window_arrays`, `row_variance_components`, `jeffreys_credibility_rows`), and the cell checks that the probability of the realised state reproduces the scores of 17.2 and 17.4 exactly. Three estimators: **empirical** ($k = 0$ with the Jeffreys pseudo-count), **credibility with $k = 3{,}000$** and **Bühlmann-Straub with wallets as periods** ($k$ per row, re-estimated in each window).
+#
+# **Measures.** For each event $E \in \{S7, S1\}$ and each evaluated transition, with $p$ the predicted probability of $E$ from the origin state and $y$ the indicator of $E$: the **binary log score** $y \ln p + (1 - y)\ln(1 - p)$ (higher is better), the **Brier score** $(p - y)^2$ (lower is better), and the **expected events** $\sum p$ against the observed $\sum y$. By segment (scenario $\times$ profile) and aggregated over the four segments.
+#
+# **Paired differences and standard errors.** For each pair of estimators the difference of the mean score per transition. The standard error comes from a wallet bootstrap (`N_BOOTSTRAP_SELECTION` = 500 replicates, own seed `EVENT_SCORE_SEED`): the scores are summed per wallet and segment (one wallet is evaluated at several origins and those transitions are dependent), the wallets of 17.2 are resampled with multinomial weights, and one weight vector per replicate is shared by every estimator, so the differences are paired. A difference above two standard errors is flagged; with three pairs, two events and five scopes the flag is a description, not a test.
+#
+# **Limits.** The evaluation transitions are those of $(t-30, t]$, the production calibration window, which is also the stretch used to choose $W = 30$ and $k = 3{,}000$: they are not independent evidence for those choices. The bootstrap resamples wallets inside one market period and does not capture the common component of the period. The events are rare (the baseline has few `S7` transitions and profile B almost none), so the scores of those segments rest on few events.
+#
+# **Output.** `event_scores_df`, exported in Section 18 as `markov_event_scores_not_for_prod.csv` in long format: one row per scope (`scenario`, `profile`; `all` is the aggregate), `event` and `estimator` with `row_type = score` (`n_transitions`, `n_events`, `expected`, `mean_log_score`, `mean_brier` and the bootstrap standard errors of the two means) and one row per pair with `row_type = paired_difference` (`estimator` = "A minus B"; `expected`, `mean_log_score` and `mean_brier` hold the differences, `se_log_score` and `se_brier` the paired standard errors).
+
+# %%
+EVENT_SCORE_SEED = 20261114  # own stream of the paired bootstrap of 17.6; the seeds of 17.2 and 16 are not consumed
+EVENT_NAMES = ["S7", "S1"]
+EVENT_STATE_IDX = {event: STATE_INDEX[event] for event in EVENT_NAMES}
+EVENT_ESTIMATORS = ["empirical", "k=3000", "BS_wallets"]
+EVENT_PAIRS = [("k=3000", "empirical"), ("BS_wallets", "empirical"), ("BS_wallets", "k=3000")]
+assert K_CANDIDATE in K_GRID and K_GRID[0] == 0.0
+K_COMMON_EST = 1 + K_GRID.index(K_CANDIDATE)  # column of k = 3000 in the scores of 17.2 (column 0 is k_BS with days)
+EVENT_SCORE_COLUMNS = [
+    "scenario", "profile", "event", "row_type", "estimator", "n_transitions", "n_events", "expected",
+    "mean_log_score", "mean_brier", "se_log_score", "se_brier",
+]  # fmt: skip
+
+
+def binary_event_scores(p: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Binary log score y ln p + (1 - y) ln(1 - p) and Brier score (p - y)^2 of each transition (p strictly inside (0, 1), y in {0, 1})."""
+    p, y = np.asarray(p, dtype=np.float64), np.asarray(y, dtype=np.float64)
+    if p.shape != y.shape:
+        raise ValueError("p and y must have the same shape.")
+    if ((p <= 0.0) | (p >= 1.0)).any() or not np.isin(y, (0.0, 1.0)).all():
+        raise ValueError("p must be strictly inside (0, 1) and y must be 0 or 1.")
+    return y * np.log(p) + (1.0 - y) * np.log1p(-p), (p - y) ** 2
+
+
+def event_predictions(origin_day: int) -> dict[str, np.ndarray]:
+    """Predictive rows of the three estimators on the evaluation transitions of one origin: the same as 17.2 and 17.4, with their k.
+
+    Returns ``p`` (estimators, evaluation transitions, K) with the Jeffreys credibility rows of the empirical estimator (k = 0), k = 3000 and
+    Bühlmann-Straub with wallets as periods, and ``wid``, ``segment``, ``target`` of the evaluation transitions.
+    """
+    coded = encode_class_transitions(class_window_transitions(origin_day - OOS_WINDOW, origin_day + 1, origin_day))
+    counts_s, daily_w_s, daily_worse_s = estimation_arrays(coded, origin_day)
+    wallet_w_s, wallet_worse_s = wallet_window_arrays(coded, origin_day)
+    k_wallets = np.array([[row_variance_components(wallet_w_s[sc, :, :, r], wallet_worse_s[sc, :, :, r])["k"] for r in range(N_TRANSIENT)] for sc in range(N_SCENARIOS)])
+    k_by_estimator = [np.zeros((N_SCENARIOS, N_TRANSIENT)), np.full((N_SCENARIOS, N_TRANSIENT), K_CANDIDATE), k_wallets]
+    p_all = np.stack([[jeffreys_credibility_rows(counts_s[sc], k_e[sc]) for sc in range(N_SCENARIOS)] for k_e in k_by_estimator])  # (E, S, C, rows, K)
+    evaluation = (coded["day"] == origin_day) & (coded["cls"] < len(PROFILE_KEYS))
+    scenario, cls, origin, target = (coded[name][evaluation] for name in ("scenario", "cls", "origin", "target"))
+    row = ROW_OF_STATE[origin]
+    assert (row >= 0).all(), "An evaluation transition starts in an absorbing state."
+    return {"p": p_all[:, scenario, cls, row, :], "wid": coded["wid"][evaluation], "segment": scenario * len(PROFILE_KEYS) + cls, "target": target}
+
+
+event_parts = [event_predictions(origin_day) for origin_day in SELECTION_ORIGINS]
+event_p = np.concatenate([part["p"] for part in event_parts], axis=1)  # (estimators, evaluation transitions, K)
+event_target = np.concatenate([part["target"] for part in event_parts])
+assert np.array_equal(np.concatenate([part["wid"] for part in event_parts]), oos_wid) and np.array_equal(np.concatenate([part["segment"] for part in event_parts]), oos_segment), "Evaluation transitions differ from 17.2."
+realised_p = np.take_along_axis(event_p, event_target[None, :, None], axis=2)[..., 0]
+assert np.allclose(np.log(realised_p[0]), oos_log[K0_EST], rtol=0.0, atol=1e-12), "The empirical rows do not reproduce the k = 0 score of 17.2."
+assert np.allclose(np.log(realised_p[1]), oos_log[K_COMMON_EST], rtol=0.0, atol=1e-12), "The k = 3000 rows do not reproduce the score of 17.2."
+assert np.allclose(np.log(realised_p[2]), ext_log[1], rtol=0.0, atol=1e-12), "The wallets-as-periods rows do not reproduce the score of 17.4."
+assert np.allclose(event_p.sum(axis=2), 1.0, rtol=0.0, atol=1e-9), "A predictive row does not sum to 1."
+
+# Scores per transition: (estimators, events, transitions)
+event_y = np.stack([(event_target == EVENT_STATE_IDX[event]).astype(np.float64) for event in EVENT_NAMES])
+event_log = np.empty((len(EVENT_ESTIMATORS), len(EVENT_NAMES), len(event_target)))
+event_brier = np.empty_like(event_log)
+event_expected = np.empty_like(event_log)
+for j, event in enumerate(EVENT_NAMES):
+    for e in range(len(EVENT_ESTIMATORS)):
+        event_log[e, j], event_brier[e, j] = binary_event_scores(event_p[e, :, EVENT_STATE_IDX[event]], event_y[j])
+        event_expected[e, j] = event_p[e, :, EVENT_STATE_IDX[event]]
+
+# Per wallet and segment, and the paired wallet bootstrap of the wallets of 17.2 (one weight vector per replicate, shared by every estimator).
+by_wallet = {
+    name: np.stack([[oos_wallet_sums(values[e, j]) for j in range(len(EVENT_NAMES))] for e in range(len(EVENT_ESTIMATORS))])
+    for name, values in (("log", event_log), ("brier", event_brier), ("expected", event_expected))
+}  # each (estimators, events, wallets, segments)
+observed_by_wallet = np.stack([oos_wallet_sums(event_y[j]) for j in range(len(EVENT_NAMES))])  # (events, wallets, segments)
+event_rng = np.random.default_rng(EVENT_SCORE_SEED)
+event_weights = event_rng.multinomial(oos_n_wallets, np.full(oos_n_wallets, 1.0 / oos_n_wallets), size=N_BOOTSTRAP_SELECTION).astype(np.float64)
+
+
+def with_aggregate(values: np.ndarray) -> np.ndarray:
+    """Append the sum over the four segments as the last element of the last axis."""
+    return np.concatenate([values, values.sum(axis=-1, keepdims=True)], axis=-1)
+
+
+event_point = {name: with_aggregate(array.sum(axis=2)) for name, array in by_wallet.items()}  # (estimators, events, segments + all)
+event_boot = {name: with_aggregate(np.einsum("bw,evws->evbs", event_weights, array)) for name, array in by_wallet.items()}  # (estimators, events, B, segments + all)
+event_observed = with_aggregate(observed_by_wallet.sum(axis=1))  # (events, segments + all)
+n_by_scope = with_aggregate(oos_segment_n.astype(np.float64))
+n_boot_by_scope = with_aggregate(event_weights @ oos_count_by_wallet)  # (B, segments + all)
+assert np.allclose(event_point["log"][0, 0, -1] / n_by_scope[-1], np.mean(event_log[0, 0])), "The aggregate does not match the mean over transitions."
+SCOPE_LABELS = [(SCENARIO_LABEL[scenario_key], profile) for scenario_key, profile in SEGMENTS] + [("all", "all")]
+
+event_rows = []
+with np.errstate(invalid="ignore", divide="ignore"):
+    mean_point = {name: event_point[name] / n_by_scope for name in ("log", "brier")}
+    mean_boot = {name: event_boot[name] / n_boot_by_scope[None, None] for name in ("log", "brier")}
+    for scope, (scenario_label, profile) in enumerate(SCOPE_LABELS):
+        for j, event in enumerate(EVENT_NAMES):
+            common = {"scenario": scenario_label, "profile": profile, "event": event, "n_transitions": int(n_by_scope[scope]), "n_events": int(event_observed[j, scope])}
+            for e, name in enumerate(EVENT_ESTIMATORS):
+                event_rows.append(
+                    {
+                        **common, "row_type": "score", "estimator": name, "expected": float(event_point["expected"][e, j, scope]),
+                        "mean_log_score": float(mean_point["log"][e, j, scope]), "mean_brier": float(mean_point["brier"][e, j, scope]),
+                        "se_log_score": float(np.nanstd(mean_boot["log"][e, j, :, scope], ddof=1)), "se_brier": float(np.nanstd(mean_boot["brier"][e, j, :, scope], ddof=1)),
+                    }
+                )  # fmt: skip
+            for first, second in EVENT_PAIRS:
+                a, b = EVENT_ESTIMATORS.index(first), EVENT_ESTIMATORS.index(second)
+                event_rows.append(
+                    {
+                        **common, "row_type": "paired_difference", "estimator": f"{first} minus {second}",
+                        "expected": float(event_point["expected"][a, j, scope] - event_point["expected"][b, j, scope]),
+                        "mean_log_score": float(mean_point["log"][a, j, scope] - mean_point["log"][b, j, scope]),
+                        "mean_brier": float(mean_point["brier"][a, j, scope] - mean_point["brier"][b, j, scope]),
+                        "se_log_score": float(np.nanstd(mean_boot["log"][a, j, :, scope] - mean_boot["log"][b, j, :, scope], ddof=1)),
+                        "se_brier": float(np.nanstd(mean_boot["brier"][a, j, :, scope] - mean_boot["brier"][b, j, :, scope], ddof=1)),
+                    }
+                )  # fmt: skip
+event_scores_df = pd.DataFrame(event_rows)[EVENT_SCORE_COLUMNS]
+assert not event_scores_df.duplicated(["scenario", "profile", "event", "row_type", "estimator"]).any()
+
+score_view = event_scores_df.loc[event_scores_df["row_type"] == "score"].set_index(["event", "scenario", "profile", "estimator"]).drop(columns="row_type")
+paired_view = event_scores_df.loc[event_scores_df["row_type"] == "paired_difference"].set_index(["event", "scenario", "profile", "estimator"]).drop(columns="row_type")
+paired_view = paired_view.assign(
+    z_log_score=paired_view["mean_log_score"] / paired_view["se_log_score"].where(paired_view["se_log_score"] > 0),
+    z_brier=paired_view["mean_brier"] / paired_view["se_brier"].where(paired_view["se_brier"] > 0),
+)
+paired_view["flag_log_2se"] = paired_view["z_log_score"].abs() > 2.0
+paired_view["flag_brier_2se"] = paired_view["z_brier"].abs() > 2.0
+print(f"Event-specific scores at one day: {len(event_target):,} evaluation transitions (A and B, origins t-30 ... t-1), B = {N_BOOTSTRAP_SELECTION} paired wallet-bootstrap replicates.")
+print("Expected (sum of p) against observed (sum of y), mean binary log score (higher is better) and mean Brier score (lower is better), by scope, event and estimator:")
+display(score_view.drop(columns=["n_transitions"]).round(6))
+print("Paired differences (first minus second estimator; mean per transition; SE from the paired wallet bootstrap; z = difference / SE, flagged above 2 in absolute value):")
+display(paired_view.drop(columns=["n_transitions", "expected"]).round(6))
+if IS_SAMPLE_RUN:
+    print("SAMPLE RUN: the sample is stratified (liquidated and repaid wallets are over-represented), so these scores are not estimates.")
+
+# %% [markdown]
+# **Reading of 17.6** (full run on the production data, run of 2026-11-14; the numbers change if the data or the seeds change). 207,320 evaluation transitions (A and B, origins $t-30, \dots, t-1$), with 157 transitions into `S7` and 893 into `S1`. Order of the estimators below: empirical, $k = 3000$, wallets as periods.
+#
+# - **Expected against observed, aggregated.** `S7`: 157 observed against 142.1, 132.3 and 142.9 expected (the three are 10%, 16% and 9% below); `S1`: 893 observed against 786.6, 797.4 and 796.2 (12%, 11% and 11% below). By segment, `S7` in baseline A: 18 against 10.9, 13.0 and 12.2; stress A: 128 against 107.2, 109.1 and 110.7; baseline B: none observed against 2.8, 2.1 and 2.4; stress B: 11 against 21.1, 8.2 and 17.7 (the only segment where the three estimators are on both sides of the observed count). `S1`: baseline A 384 against 325.0, 330.4 and 328.2; stress A 461 against 399.1, 397.7 and 400.1; baseline B 31 against 31.7, 34.2 and 34.7; stress B 17 against 30.8, 35.2 and 33.3. The two large segments are under-predicted for both events by every estimator.
+# - **Scores.** The aggregated mean log score is $-0.00241$, $-0.00243$ and $-0.00240$ for `S7` and $-0.02774$, $-0.02772$ and $-0.02773$ for `S1`; the aggregated Brier score is 0.00060, 0.00061 and 0.00060 for `S7` and 0.00429 for the three in `S1`. The scores of an event are small because it is rare, and the estimators are closer to one another than the standard errors of the means themselves (0.0002 for `S7`, 0.0008 for `S1`); only the paired differences can show anything.
+# - **Paired differences.** They are tiny: at most 0.0003 of log score in any scope (stress B `S7`: wallets over empirical, $+0.0002$, 2.5 SE; baseline B `S1`: $+0.0003$ for both credibility estimators over empirical, 1.2 to 1.3 SE). Aggregated, $k = 3000$ is above the empirical estimator for `S1` by 0.000028 (2.4 SE; Brier also lower, 2.7 SE) and below wallets as periods for `S7` by 0.000031 (2.1 SE for the log score; Brier 1.9 SE); in `S1` wallets as periods is below $k = 3000$ by 0.000012 (2.7 SE; Brier 2.1 SE). Of the 30 paired differences of the log score (3 pairs $\times$ 2 events $\times$ 5 scopes), 13 exceed 2 SE: baseline A `S1` ($k = 3000$ over empirical, 2.1), baseline B `S7` (all three pairs, 4.8 to 7.3; with no event the score only measures how much probability each estimator puts on it), stress A `S7` ($k = 3000$ below empirical, $-2.3$, and below wallets, 4.9), stress A `S1` (all three pairs, 2.8 to 3.3), stress B `S7` (wallets over empirical, 2.5) and the three aggregated ones above. The sign changes with the segment and the event, so no estimator is better everywhere.
+# - **Reading.** The three estimators differ little on the two events at one day, and which one is ahead depends on the segment and the event; the differences that exceed 2 SE are of the order of $10^{-5}$ in the log score (0.1% of the `S1` score). The count of exceedances is a description (the pairs are not independent and there are 60 comparisons with the Brier score). What the table does show is the **level**: every estimator under-predicts the arrivals at `S7` and `S1` in the two large segments by 9% to 16% in the aggregate, so the choice among the three does not change that. The evaluated stretch is the production calibration window, so this is not independent evidence for $W = 30$ or $k = 3000$.
+
+# %% [markdown]
+# ### 17.7 Calibration at 30 days from an origin before t
+#
+# Does the 30-day matrix of each estimator reproduce the arrivals at `S7` and `S1` that were then observed? The one-day scores of 17.6 do not answer it: the production quantity is $\mathbf{P}^{30}$. This section calibrates each estimator at an origin $s = t-30$ with the data of $[t-60, t-30]$ **only** and compares the expected number of arrivals over $(s, s+30]$, that is up to the snapshot of $t$, with the observed one. It is descriptive and selects nothing; the estimators stay side by side.
+#
+# **Calibration.** Each estimator is built in its **production form** (no pseudo-count) with the rules of the notebook and the labels up to $s$: the empirical matrix of Section 10 (`row_normalize`, identity for `S1`, `S7` and for a transient row without transitions), the credibility matrix with $k = 3{,}000$ in every row and the Bühlmann-Straub matrix with wallets as periods (`credibility_estimate`, as in Section 16 and 17.4), from the transitions with origin day in $[s-30, s-1]$ of the five classes (`class_window_transitions`). Nothing after $s$ enters the matrices.
+#
+# **Cohort.** The wallets that are A or B on the snapshot of $s$ by the information up to $s$ (a wallet is pure A or pure B on the labels of $[s-30, s]$, as in Section 12.2), in the filter on $s$ (debt of at least `MIN_DEBT_USD`), **not in `S7`** on $s$, and not already absorbed earlier in the window (a wallet that arrived at `S7` before $s$ and re-entered the filter is not at risk of a *first* arrival). The cell compares it with the day-1 cohort of production (wallets observed on $t-30$ with the labels of $[t-30, t]$): the two are the same calendar day and should be close. They can differ for three reasons, which the cell counts: the label information is up to $s$ instead of up to $t$ (a wallet can be pure A or B in one window and hybrid in the other); the production chain ignores every event dated before its first day (Section 7), so a wallet liquidated on $s-1$ is transient on day 1 in production and already in `S7` on $s$ here; and a wallet with an absorbing event earlier in $[t-60, t-30]$ is not at risk of a first arrival here but is a day-1 wallet in production.
+#
+# **Outcomes over $(s, s+30]$.** (a) **The chain's**: the first absorption of the spell inside the filter, with the rules of Section 8 and its censoring (a wallet that leaves the filter without an event is not counted). (b) **The followed one**: the outcome of `followed_outcome` (Section 9.6) with the snapshots of all borrowers and the events dated up to $t-1$, whether or not the wallet stays A or B. The rules are the ones of 9.6 and are not restated: `S7` by a `liquidationCall` or by $HF \le 1$ with a debt of at least USD 100, `S1` by a `repay` with a debt of at most USD 1 on the next snapshot or the wallet absent from it.
+#
+# **Measures** (for `S7` and for `S1`, by segment and estimator). The **expected** count is the sum over the cohort of $[\mathbf{P}^{30}]_{i_w, E}$ with $i_w$ the state of wallet $w$ on $s$; the **observed** count under (a) and (b); the **5%-95% interval of the Poisson-binomial** distribution of the count with the wallets' probabilities, under independence (**indicative only**: the wallets of a scenario share the market shocks of the period, so the independence interval is narrower than the true uncertainty); whether the observed count falls inside; and the **cumulative curve** by day $\tau = 1, \dots, 30$: the expected first arrivals $\sum_w [\mathbf{P}^\tau]_{i_w, E}$ against the observed ones (the first arrival on day $\le s + \tau$).
+#
+# **Limits.** (i) It evaluates the **method** at an earlier date, not the production matrix at $t$. (ii) The evaluated stretch $(t-30, t]$ is the production calibration window and the one used to choose $W = 30$ and $k = 3{,}000$ (17.2-17.3): it is not independent evidence for those choices. (iii) A homogeneous chain is an approximation, and choosing the window by its one-day performance does not show that the matrix holds for 30 days (tutor, point 5). (iv) Whether the observed count falls inside the interval has no consequence for any choice.
+#
+# **Reusable functions.** `calibration_experiment(origin_day, horizon_days)` and the pieces it calls take the origin and the horizon, so they can be applied to other dates later. Here they are **not** applied to $(t, t+30]$: `assert_protected_stretch` stops any origin whose horizon ends after $t$ (any snapshot after $t$ or event dated $t$ or later) and the cell asserts it on the data it reads.
+#
+# **Output.** `calibration_30d_df`, exported in Section 18 as `markov_calibration_30d_not_for_prod.csv`: one row per scenario, profile, estimator, event, outcome definition (`chain` or `followed`) and day $\tau$, with `expected`, `observed` and `n_cohort`; at $\tau = 30$ also the interval bounds (`interval_low`, `interval_high`) and `interval_status` (`inside` or `outside`).
+
+# %%
+CAL30_ESTIMATORS = EVENT_ESTIMATORS  # the same three estimators as 17.6, in their production form (no pseudo-count)
+CAL30_OUTCOMES = ["chain", "followed"]
+CAL30_COLUMNS = [
+    "scenario", "profile", "estimator", "event", "outcome", "tau", "expected", "observed", "n_cohort", "interval_low", "interval_high", "interval_status",
+]  # fmt: skip
+
+
+def assert_protected_stretch(origin_day: int, horizon_days: int, last_allowed_day: int = T_IDX) -> None:
+    """Stop any evaluation whose window starts before the loaded history or whose horizon ends after the valuation date t."""
+    assert origin_day - OOS_WINDOW >= 0, "The calibration window starts before the loaded history."
+    assert horizon_days >= 1 and origin_day + horizon_days <= last_allowed_day, "The horizon ends after t: a snapshot after t or an event dated t or later would be read."
+
+
+def poisson_binomial_pmf(probabilities: np.ndarray) -> np.ndarray:
+    """Distribution of the number of successes of independent Bernoulli trials with the given probabilities (length n + 1)."""
+    pmf = np.array([1.0])
+    for p in np.asarray(probabilities, dtype=np.float64):
+        pmf = np.convolve(pmf, [1.0 - p, p])
+    return pmf
+
+
+def poisson_binomial_interval(probabilities: np.ndarray, lower: float = 0.05, upper: float = 0.95) -> tuple[int, int]:
+    """Smallest counts x with cdf(x) >= ``lower`` and cdf(x) >= ``upper``: the 5%-95% interval of the Poisson-binomial count."""
+    cdf = np.cumsum(poisson_binomial_pmf(probabilities))
+    return int(np.argmax(cdf >= lower - 1e-12)), int(np.argmax(cdf >= upper - 1e-12))
+
+
+def expected_cumulative_arrivals(daily: np.ndarray, start_counts: np.ndarray, target: int, horizon_days: int) -> np.ndarray:
+    """Expected first arrivals at ``target`` by day tau = 1..horizon_days: sum over wallets of [P^tau]_{i, target} (``start_counts`` wallets per state)."""
+    power, out = np.eye(daily.shape[0]), np.empty(horizon_days)
+    for tau in range(horizon_days):
+        power = power @ daily
+        out[tau] = float(start_counts @ power[:, target])
+    return out
+
+
+def observed_cumulative_arrivals(arrival_day: np.ndarray, horizon_days: int) -> np.ndarray:
+    """Number of wallets with a first arrival on a day <= tau, tau = 1..horizon_days (``arrival_day`` NaN for no arrival)."""
+    arrival = np.asarray(arrival_day, dtype=np.float64)
+    return np.array([int((arrival <= tau).sum()) for tau in range(1, horizon_days + 1)])
+
+
+def production_form_matrices(origin_day: int) -> dict[str, np.ndarray]:
+    """Daily matrices (scenarios, C, K, K) of the three estimators calibrated on [s - 30, s]: production form, labels and transitions up to s."""
+    coded = encode_class_transitions(class_window_transitions(origin_day - OOS_WINDOW, origin_day, origin_day))
+    assert coded["day"].size == 0 or int(coded["day"].max()) < origin_day, "A calibration transition from the origin day or later."
+    counts_s, daily_w_s, daily_worse_s = estimation_arrays(coded, origin_day)
+    wallet_w_s, wallet_worse_s = wallet_window_arrays(coded, origin_day)
+    empirical = fill_empty_rows(set_absorbing_rows(row_normalize(counts_s, np.nan)))
+    common_k = np.stack([credibility_estimate(counts_s[sc], daily_w_s[sc], daily_worse_s[sc], k_override=np.full(N_TRANSIENT, K_CANDIDATE))["p_cred"] for sc in range(N_SCENARIOS)])
+    wallets = np.stack([credibility_estimate(counts_s[sc], wallet_w_s[sc], wallet_worse_s[sc])["p_cred"] for sc in range(N_SCENARIOS)])
+    matrices = {"empirical": empirical, "k=3000": common_k, "BS_wallets": wallets}
+    for matrix in matrices.values():
+        assert np.allclose(matrix.sum(axis=-1), 1.0, rtol=0.0, atol=STOCHASTIC_TOLERANCE) and (matrix >= 0.0).all(), "A calibration row is not stochastic."
+    return matrices
+
+
+def calibration_cohort(origin_day: int, horizon_days: int, last_allowed_day: int = T_IDX) -> tuple[pd.DataFrame, dict[str, int], pd.DataFrame]:
+    """Cohort at the origin (A or B by the labels up to s, in the filter, not in S7) with its outcomes over (s, s + horizon_days].
+
+    Columns: ``state`` on s, ``chain_event`` / ``chain_tau`` (first absorption of the spell inside the filter, Section 8) and
+    ``followed_event`` / ``followed_tau`` (``followed_outcome``, Section 9.6); the event is "S7", "S1" or "" and tau the day of arrival minus s.
+    """
+    assert_protected_stretch(origin_day, horizon_days, last_allowed_day)
+    end_day = origin_day + horizon_days
+    window = selection_panel.loc[selection_panel["day"].between(origin_day - OOS_WINDOW, end_day)]
+    assert window.empty or int(window["day"].max()) <= last_allowed_day, "A panel day after t."
+    pure, _ = drop_hybrid_wallets(window, origin_day - OOS_WINDOW, origin_day)  # labels up to s only
+    traj = run_chain(pure, origin_day - OOS_WINDOW, end_day, full_summary=False)["traj"]
+    events = traj["events"].loc[lambda frame: frame["landing"] <= end_day]  # the interval t -> t + 1 of the last row is flagged by the builder; its landing is after t
+    assert events.empty or int(events["landing"].max()) <= last_allowed_day, "An arrival after t (an event dated t or later)."  # an event dated d lands on d + 1
+    obs_s = traj["obs"].loc[traj["obs"]["day"] == origin_day]
+    in_s7 = obs_s["state"] == "S7"
+    first_before = first_absorption(events, origin_day - OOS_WINDOW, origin_day).reindex(obs_s["sid"])
+    absorbed_before = first_before["type"].notna().to_numpy() & ~in_s7.to_numpy()
+    cohort = obs_s.loc[~in_s7.to_numpy() & ~absorbed_before, ["scenario", "profile", "wid", "sid", "state"]].reset_index(drop=True)
+    counts = {"observed_on_s": len(obs_s), "in_s7_on_s": int(in_s7.sum()), "absorbed_before_s": int(absorbed_before.sum()), "cohort": len(cohort)}
+    left_out = in_s7.to_numpy() | absorbed_before
+    excluded = obs_s.loc[left_out, ["scenario", "profile", "wid"]].assign(reason=np.where(in_s7.to_numpy(), "in S7 on s", "absorbed earlier in the window")[left_out])
+    # (a) the chain's outcome: first absorption of the spell in (s, s + horizon]
+    first_after = first_absorption(events, origin_day + 1, end_day).reindex(cohort["sid"])
+    chain_type = first_after["type"].to_numpy(dtype=object)
+    cohort["chain_event"] = np.where(pd.isna(chain_type), "", np.where(pd.Series(chain_type).fillna("").str.startswith("S7"), "S7", "S1"))
+    cohort["chain_tau"] = (first_after["landing"].to_numpy(dtype=np.float64) - origin_day)
+    # (b) the followed outcome: all borrowers' snapshots up to t and events dated up to t - 1
+    assert end_day <= last_allowed_day, "A snapshot after t."
+    liquidation_days = event_days_by_wallet(liquidation_calls, end_day - 1)  # events dated up to t - 1 only
+    repay_days = event_days_by_wallet(repays, end_day - 1)
+    outcomes = []
+    for wid in cohort["wid"].to_numpy(dtype=np.int64):
+        days = np.arange(origin_day + 1, end_day + 1)
+        position = UD_INDEX.get_indexer(wid * DAY_STRIDE + days)
+        present = position >= 0
+        outcomes.append(
+            followed_outcome(
+                days[present], UD_DEBT[position[present]], UD_HF[position[present]], liquidation_days.get(int(wid), EMPTY_DAYS), repay_days.get(int(wid), EMPTY_DAYS),
+                origin_day, end_day,
+            )
+        )  # fmt: skip
+    followed_frame = pd.DataFrame(outcomes, columns=["outcome", "followed_day", "trigger", "dust_hf_le_1", "debt_end", "hf_end"])
+    cohort["followed_event"] = np.where(followed_frame["outcome"].isin(["S7", "S1"]), followed_frame["outcome"], "")
+    cohort["followed_tau"] = np.where(cohort["followed_event"] != "", followed_frame["followed_day"] - origin_day, np.nan)
+    cohort["followed_outcome"] = followed_frame["outcome"]
+    for column in ("chain", "followed"):
+        tau = cohort[f"{column}_tau"].dropna()
+        assert tau.empty or (tau.min() >= 1 and tau.max() <= horizon_days), "An arrival outside (s, s + horizon]."
+    return cohort, counts, excluded
+
+
+def calibration_experiment(origin_day: int, horizon_days: int, last_allowed_day: int = T_IDX) -> dict[str, object]:
+    """Expected and observed arrivals at S7 and S1 over (s, s + horizon] for the three estimators calibrated on [s - 30, s]."""
+    assert_protected_stretch(origin_day, horizon_days, last_allowed_day)
+    matrices = production_form_matrices(origin_day)
+    cohort, counts, excluded = calibration_cohort(origin_day, horizon_days, last_allowed_day)
+    rows = []
+    for scenario_key, profile in SEGMENTS:
+        block = cohort.loc[(cohort["scenario"] == scenario_key) & (cohort["profile"] == profile)]
+        state_idx = block["state"].map(STATE_INDEX).to_numpy(dtype=np.int64)
+        start_counts = np.bincount(state_idx, minlength=N_STATES).astype(np.float64)
+        for estimator in CAL30_ESTIMATORS:
+            daily = matrices[estimator][SCENARIO_CODE[scenario_key], CLASS_CODE[profile]]
+            horizon_matrix = project_horizon(daily, horizon_days)
+            for event in EVENT_NAMES:
+                target = EVENT_STATE_IDX[event]
+                expected = expected_cumulative_arrivals(daily, start_counts, target, horizon_days)
+                assert np.isclose(expected[-1], float(horizon_matrix[state_idx, target].sum()), rtol=1e-9, atol=1e-9), "The cumulative curve does not end at the sum of P^horizon."
+                low, high = poisson_binomial_interval(horizon_matrix[state_idx, target])
+                for outcome in CAL30_OUTCOMES:
+                    observed = observed_cumulative_arrivals(np.where(block[f"{outcome}_event"] == event, block[f"{outcome}_tau"], np.nan), horizon_days)
+                    for tau in range(1, horizon_days + 1):
+                        last = tau == horizon_days
+                        rows.append(
+                            {
+                                "scenario": SCENARIO_LABEL[scenario_key], "profile": profile, "estimator": estimator, "event": event, "outcome": outcome, "tau": tau,
+                                "expected": float(expected[tau - 1]), "observed": int(observed[tau - 1]), "n_cohort": len(block),
+                                "interval_low": float(low) if last else np.nan, "interval_high": float(high) if last else np.nan,
+                                "interval_status": ("inside" if low <= observed[tau - 1] <= high else "outside") if last else np.nan,
+                            }
+                        )  # fmt: skip
+    return {"cohort": cohort, "counts": counts, "excluded": excluded, "table": pd.DataFrame(rows)[CAL30_COLUMNS], "matrices": matrices}
+
+
+CAL30_ORIGIN = CAL_START_IDX  # s = t - 30
+CAL30 = calibration_experiment(CAL30_ORIGIN, HORIZON_DAYS)
+calibration_30d_df = CAL30["table"]
+cal30_cohort = CAL30["cohort"]
+assert CAL30_ORIGIN + HORIZON_DAYS == T_IDX, "The evaluated stretch must end on the snapshot of t."
+assert cal30_cohort[["chain_tau", "followed_tau"]].max().max() <= HORIZON_DAYS, "An arrival after s + horizon."
+
+# Parity check: the same function at the production origin t reproduces the production matrices (empirical, k = 3000, wallets as periods)
+parity = production_form_matrices(T_IDX)
+for scenario_index, (scenario_key, scenario_label) in enumerate(SCENARIO_KEYS):
+    production_empirical = fill_empty_rows(set_absorbing_rows(CANDIDATE_POINT[("k3000", scenario_label)]["p_emp"]))
+    assert np.allclose(parity["empirical"][scenario_index], production_empirical, rtol=0.0, atol=1e-12), "The empirical matrices differ from the production ones."
+    assert np.allclose(parity["k=3000"][scenario_index], CANDIDATE_POINT[("k3000", scenario_label)]["p_cred"], rtol=0.0, atol=1e-12), "The k = 3000 matrices differ from the production ones."
+    assert np.allclose(parity["BS_wallets"][scenario_index], CRED_WALLETS_POINT[scenario_label]["p_cred"], rtol=0.0, atol=1e-12), "The wallets-as-periods matrices differ from the production ones."
+print("Parity check: production_form_matrices(t) reproduces the production matrices of the three estimators.")
+
+# Cohort against the day-1 cohort of production
+day1_obs = chain["traj"]["obs"].loc[chain["traj"]["obs"]["day"] == CAL_START_IDX]
+day1_not_s7 = day1_obs.loc[day1_obs["state"] != "S7"]
+comparison_rows = []
+for scenario_key, profile in SEGMENTS:
+    prod_all = day1_obs.loc[(day1_obs["scenario"] == scenario_key) & (day1_obs["profile"] == profile), "wid"]
+    prod_not_s7 = day1_not_s7.loc[(day1_not_s7["scenario"] == scenario_key) & (day1_not_s7["profile"] == profile), "wid"]
+    block = cal30_cohort.loc[(cal30_cohort["scenario"] == scenario_key) & (cal30_cohort["profile"] == profile), "wid"]
+    comparison_rows.append(
+        {
+            "scenario": SCENARIO_LABEL[scenario_key], "profile": profile, "day-1 cohort (production)": len(prod_all), "of which not S7 on day 1": len(prod_not_s7),
+            "cohort at s (17.7)": len(block), "in both": len(set(block) & set(prod_not_s7)), "only in 17.7": len(set(block) - set(prod_not_s7)),
+            "only in day-1 (not S7)": len(set(prod_not_s7) - set(block)),
+        }
+    )  # fmt: skip
+print(f"Calibration at 30 days: origin s = t - {T_IDX - CAL30_ORIGIN} (day {CAL30_ORIGIN}), calibration window [t-60, t-30], outcomes over (s, s+{HORIZON_DAYS}] = up to the snapshot of t.")
+print("Cohort selection on s (all A/B wallets in the filter on s by the labels up to s):", CAL30["counts"])
+print("Cohort of 17.7 against the day-1 cohort of production (labels up to s versus up to t):")
+display(pd.DataFrame(comparison_rows).set_index(["scenario", "profile"]))
+missing_day1 = day1_not_s7.loc[~day1_not_s7["wid"].isin(set(cal30_cohort["wid"]))]
+missing_reason = missing_day1["wid"].map(CAL30["excluded"].set_index("wid")["reason"]).fillna("not pure A/B or not in the filter on s (labels of [s-30, s])")
+print("Why the day-1 wallets (not in S7 on day 1) are not in the cohort of 17.7:")
+display(missing_reason.groupby([missing_day1["scenario"].map(SCENARIO_LABEL), missing_day1["profile"], missing_reason.rename("reason")]).size().unstack("reason", fill_value=0))
+
+# Where the arrivals fall: the chain's first arrivals (every wallet of the segments, labels up to s, landing <= t) in the calibration window, the rest of the stretch and day t
+arrivals = window_transitions(CAL30_ORIGIN - OOS_WINDOW, T_IDX, CAL30_ORIGIN)
+arrivals = arrivals.loc[arrivals["next_state"].isin(EVENT_NAMES)].assign(landing=lambda frame: frame["day"] + 1)
+assert int(arrivals["landing"].max()) <= T_IDX, "An arrival after t."
+arrivals["period"] = np.select(
+    [arrivals["landing"] <= CAL30_ORIGIN, arrivals["landing"] < T_IDX],
+    [f"calibration window (landing <= day {CAL30_ORIGIN})", f"outcome stretch before t (days {CAL30_ORIGIN + 1} to {T_IDX - 1})"],
+    default="day t",
+)
+arrival_periods = arrivals.groupby(["next_state", "scenario", "profile", "period"]).size().unstack("period", fill_value=0)
+arrival_periods = arrival_periods.reindex(columns=[c for c in arrival_periods.columns if c.startswith("calibration")] + [c for c in arrival_periods.columns if c.startswith("outcome")] + ["day t"], fill_value=0)
+busiest = (
+    arrivals.loc[arrivals["landing"] <= CAL30_ORIGIN].groupby(["next_state", "scenario", "profile", "landing"]).size().groupby(level=[0, 1, 2]).agg(["max", "idxmax"])
+)  # fmt: skip
+arrival_periods["busiest calibration day (arrivals)"] = busiest["max"]
+arrival_periods["busiest calibration day (date)"] = [
+    (DAY0_DATE[scenario_key] + pd.Timedelta(days=int(index[3]))).strftime(DATE_FORMAT) for index, scenario_key in zip(busiest["idxmax"], busiest.index.get_level_values(1))
+]
+print("First arrivals at S7 and S1 of the chain (all wallets of each segment, labels up to s) by period; the busiest day of the calibration window is the day with most arrivals:")
+display(arrival_periods)
+
+at_30 = calibration_30d_df.loc[calibration_30d_df["tau"] == HORIZON_DAYS]
+at_30_view = at_30.loc[at_30["outcome"] == "chain"].set_index(["event", "scenario", "profile", "estimator"])[["n_cohort", "expected", "interval_low", "interval_high"]].join(
+    at_30.loc[at_30["outcome"] == "chain"].set_index(["event", "scenario", "profile", "estimator"])[["observed", "interval_status"]].rename(columns={"observed": "observed (chain)", "interval_status": "chain"})
+).join(at_30.loc[at_30["outcome"] == "followed"].set_index(["event", "scenario", "profile", "estimator"])[["observed", "interval_status"]].rename(columns={"observed": "observed (followed)", "interval_status": "followed"}))  # fmt: skip
+print("Expected and observed arrivals at tau = 30 (interval: 5%-95% of the Poisson-binomial under independence, indicative only):")
+display(at_30_view.round(2))
+
+# %%
+CAL30_COLORS = {"empirical": "#2a78d6", "k=3000": "#eb6834", "BS_wallets": "#2a9d6e"}
+for event in EVENT_NAMES:
+    fig, axes = plt.subplots(len(SCENARIO_KEYS), len(PROFILE_KEYS), figsize=(12, 8), sharex=True)
+    for ax, (scenario_key, profile) in zip(axes.ravel(), SEGMENTS):
+        scenario_label = SCENARIO_LABEL[scenario_key]
+        block = calibration_30d_df.loc[(calibration_30d_df["scenario"] == scenario_label) & (calibration_30d_df["profile"] == profile) & (calibration_30d_df["event"] == event)]
+        for estimator in CAL30_ESTIMATORS:
+            curve = block.loc[(block["estimator"] == estimator) & (block["outcome"] == "chain")]
+            ax.plot(curve["tau"], curve["expected"], color=CAL30_COLORS[estimator], label=f"expected, {estimator}")
+        for outcome, style in (("chain", "-"), ("followed", "--")):
+            curve = block.loc[(block["estimator"] == "empirical") & (block["outcome"] == outcome)]
+            ax.step(curve["tau"], curve["observed"], where="post", color="black", linestyle=style, label=f"observed ({outcome})")
+        ax.set_title(f"{scenario_label} | {profile}  (cohort n = {int(block['n_cohort'].iloc[0]) if len(block) else 0:,})", fontsize=10)
+        ax.set_xlabel("day tau after s = t-30")
+        ax.set_ylabel(f"cumulative first arrivals at {event}")
+    axes[0, 0].legend(fontsize=8)
+    fig.suptitle(f"Calibration at 30 days from s = t-30: expected and observed arrivals at {event}", fontsize=13)
+    plt.tight_layout()
+    plt.show()
+
+# %% [markdown]
+# **Reading of 17.7** (full run on the production data, run of 2026-11-14; the numbers change if the data or the seeds change). Origin $s = t-30$ (2024-02-14 in the baseline, 2024-07-06 in the stress), calibration on $[t-60, t-30]$, outcomes up to the snapshot of $t$. Order of the estimators: empirical, $k = 3000$, wallets as periods. "Outside" means outside the 5%-95% interval of the Poisson-binomial under independence, which is narrower than the true uncertainty (the wallets share the market shocks), so a count inside it says little and a count far outside it says more.
+#
+# - **Cohort.** 6,804 A or B wallets are in the filter on $s$ by the labels up to $s$; 119 are in `S7` on $s$ and 51 had an absorbing event earlier in the window, leaving **6,634**: 2,502 (baseline A), 264 (baseline B), 3,553 (stress A) and 315 (stress B). The day-1 cohort of production has 2,519, 264 (266 with 2 in `S7`), 3,674 (3,679) and 340: 165 more wallets that are not in `S7`, and 2 wallets only in the 17.7 cohort (baseline A). The 165 are the two history rules and not labels: 112 are in `S7` on $s$ because of a liquidation dated $s-1$ (production ignores events before its first day), 51 had an absorbing event earlier in $[t-60, t-30)$, and only 2 are not pure A or B on the labels of $[s-30, s]$. Label information up to $s$ rather than up to $t$ explains a handful of wallets (2 in each direction).
+# - **Baseline: the counts fall inside, with two exceptions of one or two wallets.** Baseline A, `S7`: 13.2, 12.8 and 13.2 expected against 14 observed (chain and followed), inside [8, 19], [7, 19] and [8, 19]. `S1`: 262.2, 269.3 and 267.9 expected against 275 (chain) and 285 (followed), inside the intervals ([237, 288], [244, 295], [243, 294]). Baseline B (264 wallets), `S7`: 2.0, 1.6 and 1.9 against 1, inside; `S1`: 28.4, 30.9 and 31.5 against 21 (chain) and 22 (followed): inside for the empirical estimator ([20, 37]) and **outside** for $k = 3000$ and wallets ([23, 40]), by 2 (chain) and 1 (followed) wallets.
+# - **Stress: the counts fall outside, below the expectation.** Stress A (3,553 wallets), `S7`: 274.6, 277.8 and 278.5 expected against **73** (chain) and 75 (followed), below the lower bounds (250, 253, 254) by 177 to 181 (chain); the observed count is 27% of the expected. `S1`: 336.5, 328.9 and 336.3 against 280 and 286, below the lower bounds (308, 301, 308) by 28, 21 and 28 (chain) and by 22, 15 and 22 (followed). Stress B (315), `S7`: 40.6, 28.5 and 39.2 against 7, below the lower bounds (31, 21, 30) by 24, 14 and 23; `S1`: 29.9, 33.1 and 30.6 against 13, below (22, 24, 22) by 9, 11 and 9. All three estimators miss in the same direction and by similar amounts; $k = 3000$ is closest for stress B `S7` because it has the lowest expectation.
+# - **Where the stress count comes from.** The curves show that the observed cumulative count of `S7` in stress A stays near zero until the last days (4 at $\tau = 25$ against 226.5 expected for the empirical estimator) and jumps at $\tau = 30$, the snapshot of $t$. The table of first arrivals by period shows the same from the chain's side: 70 first arrivals at `S7` land on $t$ in stress A (5 in stress B), against 7 (2) in the 29 days before $t$, while the calibration window has 138 (29), of which **64 (21) on one day, 2024-07-06** (arrivals from events dated 2024-07-05, the day before $s$). The homogeneous chain turns the arrivals of that one day into a constant daily hazard, and the cohort then lives through a quiet month followed by the stress of $t$. The same day also holds 45 of the 311 `S1` arrivals of the calibration window in stress A. In the baseline the busiest calibration day (2024-01-23) holds 11 of 25 `S7` arrivals in A, so the concentration is not exclusive to the stress; there the expected and observed counts agree. This reading is a description of where the arrivals fall: it does not show that the estimators would have predicted the stretch had the window been different.
+# - **Followed against chain.** The followed outcome adds 2 `S7` and 17 `S1` arrivals to the chain's in the four segments (97 against 95 and 606 against 589; 10 of the 17 in baseline A `S1`): the wallets that leave the filter and are then liquidated or repay are few, and the conclusion (inside in the baseline, outside below in the stress) is the same under both definitions, with the baseline B `S1` count one wallet closer to the interval under (b).
+# - **Limits of this reading.** One origin and two scenarios: the stress result rests on a single calibration window dominated by one day, and the baseline on a window with one busy day. The interval assumes independence. The evaluated stretch is the production calibration window, so it is not independent of the choices of $W$ and $k$. A homogeneous chain calibrated on 30 days that holds for one-day prediction (17.2) does not by itself hold for 30 days, and the stress shows a case where the matrix of the previous 30 days does not reproduce the next 30. Nothing here selects an estimator, and the matrix at $t$ is not evaluated.
+
+# %% [markdown]
 # # Part G. Export and summary
 #
 # ## 18. Export of segment parameters, wallet cohorts and credibility results (not for production)
 #
-# One export step writes seven files to `data/02_interim/` (to `data/sample/02_interim/` in a sample run). The previous `notebook_export_*` files are left untouched.
+# One export step writes nine files to `data/02_interim/` (to `data/sample/02_interim/` in a sample run). The previous `notebook_export_*` files are left untouched.
 #
 # **1. `markov_segment_params_not_for_prod.csv`.** One row per `(scenario, profile, current_state)`: the transition counts `n_S1..n_S7` (Section 10.2), the full row of $\mathbf{P}^{30}$ (`p30_S1..p30_S7`, from the Section 10 matrices), the 30-day PD `pd30_point` with its wallet-bootstrap interval `pd30_ci_low` / `pd30_ci_high` (Section 11.2), `min_debt_usd`, `row_depth` (the number of transitions behind the row) and `row_empty`. Rows of `S1` and `S7` are identity by definition. A transient state without observed transitions has no estimate: `row_empty` is `True` and its `p30_*` and `pd30_*` are left empty (the cell prints a warning that lists them).
 #
@@ -6185,6 +6603,62 @@ pd.testing.assert_frame_equal(file7_by_wallet_day.sort_index(), by_wallet_day.so
 print(f"  partial liquidations: {PARTIAL_LIQ_EXPORT_PATH.resolve()}  ({len(partial_liquidations_reloaded):,} rows; exact round trip OK)")
 
 # %% [markdown]
+# **8. `markov_event_scores_not_for_prod.csv` (Section 17.6).** Long format, one row per scope, event and estimator (`row_type = score`) or pair of estimators (`row_type = paired_difference`). Columns (`EVENT_SCORE_COLUMNS`): `scenario` and `profile` (`all` for the aggregate of the four segments), `event` (`S7`, `S1`), `row_type`, `estimator` (`empirical`, `k=3000`, `BS_wallets`, or "first minus second" for a pair), `n_transitions` (evaluation transitions of 17.2), `n_events` (observed arrivals at the event among them), `expected` (sum of the predicted probabilities; for a pair, the difference), `mean_log_score` and `mean_brier` (mean per transition; for a pair, the difference) and `se_log_score` and `se_brier` (standard errors of those means from the paired wallet bootstrap of 17.6). It is a description of the one-day evaluation of 17.2 for the two events, not an estimate used downstream.
+#
+# **9. `markov_calibration_30d_not_for_prod.csv` (Section 17.7).** One row per scenario, profile, estimator, event, outcome definition (`chain`: first absorption inside the filter with censoring; `followed`: the rules of Section 9.6) and day `tau` = 1..30 after the origin $s = t-30$. Columns (`CAL30_COLUMNS`): `expected` (sum over the cohort of $[\mathbf{P}^{\tau}]_{i,E}$ with the estimator calibrated on $[t-60, t-30]$ in production form), `observed` (cumulative first arrivals up to day $\tau$), `n_cohort` (on every row); at $\tau = 30$ also `interval_low` and `interval_high` (5%-95% of the Poisson-binomial under independence, indicative only) and `interval_status` (`inside` or `outside`; empty for $\tau < 30$). The expected values do not depend on the outcome definition, so they repeat. It reads nothing after the snapshot of $t$.
+
+# %%
+# --- 8 and 9. event scores (17.6) and calibration at 30 days (17.7); written after the seven files above, which they do not touch ---------------
+EVENT_SCORES_EXPORT_PATH = INTERIM_DATA_DIR / "markov_event_scores_not_for_prod.csv"
+CALIBRATION_30D_EXPORT_PATH = INTERIM_DATA_DIR / "markov_calibration_30d_not_for_prod.csv"
+
+
+def validate_event_scores(table: pd.DataFrame) -> None:
+    """Schema, uniqueness, common event counts and the arithmetic of the paired differences of the 17.6 export."""
+    assert list(table.columns) == EVENT_SCORE_COLUMNS, "Unexpected columns in the event-score file."
+    assert not table.duplicated(["scenario", "profile", "event", "row_type", "estimator"]).any(), "Duplicated key in the event-score file."
+    assert set(table["row_type"]) == {"score", "paired_difference"} and set(table["event"]) == set(EVENT_NAMES)
+    scores = table.loc[table["row_type"] == "score"].set_index(["scenario", "profile", "event", "estimator"])
+    assert (scores["n_events"].groupby(level=[0, 1, 2]).nunique() == 1).all(), "The event count differs between estimators."
+    assert (scores["n_events"] <= scores["n_transitions"]).all() and (scores["expected"] >= 0.0).all() and (scores["mean_log_score"].dropna() <= 0.0).all()
+    for first, second in EVENT_PAIRS:
+        pair = table.loc[(table["row_type"] == "paired_difference") & (table["estimator"] == f"{first} minus {second}")].set_index(["scenario", "profile", "event"])
+        for column in ("expected", "mean_log_score", "mean_brier"):
+            gap = scores.xs(first, level="estimator")[column] - scores.xs(second, level="estimator")[column]
+            assert np.allclose(pair[column].to_numpy(), gap.reindex(pair.index).to_numpy(), rtol=0.0, atol=1e-12, equal_nan=True), f"Paired difference of {column} is not the difference of the scores."
+
+
+def validate_calibration_30d(table: pd.DataFrame) -> None:
+    """Schema, complete curves, monotone cumulative counts, the interval at tau = 30 and the independence of the expected values from the outcome."""
+    assert list(table.columns) == CAL30_COLUMNS, "Unexpected columns in the 30-day calibration file."
+    keys = ["scenario", "profile", "estimator", "event", "outcome"]
+    assert not table.duplicated(keys + ["tau"]).any(), "Duplicated key in the 30-day calibration file."
+    assert (table.groupby(keys)["tau"].apply(lambda tau: list(tau) == list(range(1, HORIZON_DAYS + 1)))).all(), "Incomplete curve."
+    assert set(table["outcome"]) == set(CAL30_OUTCOMES) and set(table["estimator"]) == set(CAL30_ESTIMATORS) and set(table["event"]) == set(EVENT_NAMES)
+    for _, curve in table.groupby(keys):
+        assert (np.diff(curve["expected"].to_numpy()) >= -1e-12).all() and (np.diff(curve["observed"].to_numpy()) >= 0).all(), "A cumulative curve decreases."
+    assert (table["expected"] <= table["n_cohort"] + 1e-9).all() and (table["observed"] <= table["n_cohort"]).all(), "More arrivals than wallets."
+    last = table["tau"] == HORIZON_DAYS
+    assert table.loc[last, ["interval_low", "interval_high", "interval_status"]].notna().all().all() and table.loc[~last, ["interval_low", "interval_high", "interval_status"]].isna().all().all()
+    assert (table.loc[last, "interval_low"] <= table.loc[last, "interval_high"]).all()
+    inside = (table.loc[last, "observed"] >= table.loc[last, "interval_low"]) & (table.loc[last, "observed"] <= table.loc[last, "interval_high"])
+    assert (inside == (table.loc[last, "interval_status"] == "inside")).all(), "interval_status is inconsistent with the bounds."
+    by_outcome = table.pivot_table(index=["scenario", "profile", "estimator", "event", "tau"], columns="outcome", values="expected")
+    assert np.allclose(by_outcome["chain"], by_outcome["followed"], rtol=0.0, atol=1e-12), "The expected curve depends on the outcome definition."
+
+
+validate_event_scores(event_scores_df)
+event_scores_reloaded = write_csv_exact(event_scores_df, EVENT_SCORES_EXPORT_PATH)
+pd.testing.assert_frame_equal(event_scores_reloaded, event_scores_df, check_dtype=False, rtol=0, atol=0)
+validate_event_scores(event_scores_reloaded)
+validate_calibration_30d(calibration_30d_df)
+calibration_30d_reloaded = write_csv_exact(calibration_30d_df, CALIBRATION_30D_EXPORT_PATH)
+pd.testing.assert_frame_equal(calibration_30d_reloaded, calibration_30d_df, check_dtype=False, rtol=0, atol=0)
+validate_calibration_30d(calibration_30d_reloaded)
+print(f"  event scores: {EVENT_SCORES_EXPORT_PATH.resolve()}  ({len(event_scores_reloaded)} rows; exact round trip OK)")
+print(f"  calibration at 30 days: {CALIBRATION_30D_EXPORT_PATH.resolve()}  ({len(calibration_30d_reloaded):,} rows; exact round trip OK)")
+
+# %% [markdown]
 # ## 19. Results summary
 #
 # What the notebook delivers, section by section (no new numbers: the figures are in the tables above and in the exports).
@@ -6195,7 +6669,7 @@ print(f"  partial liquidations: {PARTIAL_LIQ_EXPORT_PATH.resolve()}  ({len(parti
 # - **Auxiliary credibility classes (Sections 6.1, 9.2 and the end of 11.2).** The WBTC, AAVE and GOV classes (panel, chains, class sizes against the pre-registered minimum of 50 wallets on $t$, and the AAVE-into-GOV rule) and the objects `CLASS_TRANSITIONS` and `CLASS_WALLET_COUNTS` for the five classes. They enter only the credibility part (Sections 15-17) and its export; the A and B exports of Section 18 are unchanged.
 # - **Calibration window (Section 12).** The sub-window comparison (days 1-15 versus 16-30, and rolling 10-day windows) shows whether the PD by state moves inside the 30-day window. The out-of-sample selection compares the window lengths of `WINDOW_GRID` by the one-day-ahead log score over the origins $t-30, \dots, t-1$ and applies the 1-SE rule to pick one $W^*$; Section 12.3 shows its impact on the PD. `CALIBRATION_DAYS` stays 30 until the author and the tutor decide, and the 30 extra days of history are used only for this selection.
 # - **Robustness (Part E).** Section 13 shows how the PD moves when the intermediate cut points are shifted by $\pm 0.05$ and Section 14 when the minimum debt rises to USD 1,000: they tell whether those choices matter for the thesis.
-# - **Credibility across collateral classes (Part F, Sections 15-17).** The daily worsening series of every class, origin state and day, the Bühlmann-Straub variance components of each row and scenario (EPV, VHM, $k$, $Z$), the credibility matrices of the five classes with the collective of the scenario, the 30-day PD of the credibility matrix against the empirical one with a wallet bootstrap that re-estimates $k$, the rule when the variance of the hypothetical means is not positive, the out-of-sample evaluation and the pre-registered rule for the common $k$, and the extensions reported in 17.4 (extended grid of $k$, Bühlmann-Straub with wallets as periods, the case of every row), which do not change the result of 17.3. Section 17.5 shows the daily and 30-day credibility matrices of $k = 3000$ and of wallets as periods for the four segments, and their difference with the empirical matrices; the two estimators are reported side by side and neither is selected here. Profiles A and B are the segments of the thesis; the auxiliary classes only inform the variance components and the collective and appear in an annex.
-# - **Exports (Section 18).** `markov_segment_params_not_for_prod.csv`, `markov_wallet_cohorts_not_for_prod.csv` (with the liquidation bonus of each collateral group and the four followed columns of Section 9.6) and `markov_credibility_not_for_prod.csv`, checked by an exact round trip. `markov_credibility_wallets_not_for_prod.csv` holds the second credibility estimator, wallets as periods (Section 17.4), with the same schema and `k_source = "bs_wallets"`; the two are reported at the same level. `markov_liquidation_observations_not_for_prod.csv` and `markov_liquidation_daily_risk_not_for_prod.csv` hold the liquidation calls dated in $[t-60, t-1]$ (Section 9.4), and `markov_partial_liquidations_not_for_prod.csv` the same calls by wallet and day with the position left open on $d+1$ and the later liquidation dates (Section 9.5). A sample run writes under `data/sample/02_interim/` and its figures are not estimates (the sample is stratified, not representative).
+# - **Credibility across collateral classes (Part F, Sections 15-17).** The daily worsening series of every class, origin state and day, the Bühlmann-Straub variance components of each row and scenario (EPV, VHM, $k$, $Z$), the credibility matrices of the five classes with the collective of the scenario, the 30-day PD of the credibility matrix against the empirical one with a wallet bootstrap that re-estimates $k$, the rule when the variance of the hypothetical means is not positive, the out-of-sample evaluation and the pre-registered rule for the common $k$, and the extensions reported in 17.4 (extended grid of $k$, Bühlmann-Straub with wallets as periods, the case of every row), which do not change the result of 17.3. Section 17.5 shows the daily and 30-day credibility matrices of $k = 3000$ and of wallets as periods for the four segments, and their difference with the empirical matrices; the two estimators are reported side by side and neither is selected here. Sections 17.6 and 17.7 are descriptive and select nothing: the scores of the arrivals at `S7` and `S1` at one day for the empirical, $k = 3000$ and wallets-as-periods estimators, and the comparison of expected and observed arrivals at 30 days from the origin $t-30$. Profiles A and B are the segments of the thesis; the auxiliary classes only inform the variance components and the collective and appear in an annex.
+# - **Exports (Section 18).** `markov_segment_params_not_for_prod.csv`, `markov_wallet_cohorts_not_for_prod.csv` (with the liquidation bonus of each collateral group and the four followed columns of Section 9.6) and `markov_credibility_not_for_prod.csv`, checked by an exact round trip. `markov_credibility_wallets_not_for_prod.csv` holds the second credibility estimator, wallets as periods (Section 17.4), with the same schema and `k_source = "bs_wallets"`; the two are reported at the same level. `markov_liquidation_observations_not_for_prod.csv` and `markov_liquidation_daily_risk_not_for_prod.csv` hold the liquidation calls dated in $[t-60, t-1]$ (Section 9.4), and `markov_partial_liquidations_not_for_prod.csv` the same calls by wallet and day with the position left open on $d+1$ and the later liquidation dates (Section 9.5). `markov_event_scores_not_for_prod.csv` (Section 17.6) and `markov_calibration_30d_not_for_prod.csv` (Section 17.7) are descriptive: event-specific scores of the three estimators at one day and expected against observed arrivals at 30 days from the origin $t-30$. A sample run writes under `data/sample/02_interim/` and its figures are not estimates (the sample is stratified, not representative).
 #
 # Open points: the out-of-time backtest (the final test) uses the `oot_*` columns of the cohort export; the choice between the two credibility estimators is left to temporal evaluations at valuation dates before $t$; the `S7` outcomes without an entry transition (Sections 9.1 and 9.3) should be reported apart in the in-sample backtest.

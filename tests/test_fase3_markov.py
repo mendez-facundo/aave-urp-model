@@ -264,6 +264,82 @@ def test_exit_cause_order() -> None:
     assert list(classify(np.array([True]), np.array([500.0]), np.array([True]), np.array([False]), np.array([True]))) == ["in_filter_UNEXPECTED"]
     assert list(classify(np.array([True]), np.array([100.0]), np.array([True]), np.array([True]), np.array([True]))) == ["in_filter_UNEXPECTED"]  # in its own filter: not a leaver
 
+
+# --- Sections 17.6 and 17.7: binary event scores, Poisson-binomial interval, expected cumulative curve --------------------------------------
+NS["T_IDX"], NS["OOS_WINDOW"] = 60, 30  # defaults read by assert_protected_stretch
+exec_defs(
+    NS, MARKOV_PY,
+    ["binary_event_scores", "assert_protected_stretch", "poisson_binomial_pmf", "poisson_binomial_interval", "expected_cumulative_arrivals", "observed_cumulative_arrivals"],
+)  # fmt: skip
+
+
+def test_binary_event_scores() -> None:
+    log_score, brier = NS["binary_event_scores"](np.array([0.2, 0.2, 0.9]), np.array([1, 0, 1]))
+    assert np.allclose(log_score, [np.log(0.2), np.log(0.8), np.log(0.9)], rtol=0.0, atol=1e-15)
+    assert np.allclose(brier, [0.64, 0.04, 0.01], rtol=0.0, atol=1e-15)
+    assert (log_score <= 0.0).all()
+    for bad_p, bad_y in ((np.array([0.0]), np.array([1])), (np.array([1.0]), np.array([0])), (np.array([0.5]), np.array([2])), (np.array([0.5, 0.5]), np.array([1]))):
+        try:
+            NS["binary_event_scores"](bad_p, bad_y)
+        except ValueError:
+            continue
+        raise AssertionError("An invalid p or y must be rejected.")
+
+
+def _brute_force_pmf(probabilities: np.ndarray) -> np.ndarray:
+    """Distribution of the number of successes by enumerating the 2^n outcomes."""
+    n = len(probabilities)
+    pmf = np.zeros(n + 1)
+    for outcome in range(2**n):
+        bits = [(outcome >> i) & 1 for i in range(n)]
+        pmf[sum(bits)] += np.prod([p if bit else 1.0 - p for p, bit in zip(probabilities, bits)])
+    return pmf
+
+
+def test_poisson_binomial_against_enumeration() -> None:
+    probabilities = np.array([0.05, 0.3, 0.3, 0.7, 0.02, 0.5, 0.9, 0.11])
+    pmf = NS["poisson_binomial_pmf"](probabilities)
+    brute = _brute_force_pmf(probabilities)
+    assert np.allclose(pmf, brute, rtol=0.0, atol=1e-14) and abs(pmf.sum() - 1.0) < 1e-12
+    cdf = np.cumsum(brute)
+    low, high = NS["poisson_binomial_interval"](probabilities)
+    assert low == int(np.min(np.nonzero(cdf >= 0.05)[0])) and high == int(np.min(np.nonzero(cdf >= 0.95)[0]))
+    assert cdf[low] >= 0.05 and (low == 0 or cdf[low - 1] < 0.05) and cdf[high] >= 0.95 and (high == 0 or cdf[high - 1] < 0.95)
+    assert NS["poisson_binomial_interval"](np.array([])) == (0, 0)  # empty cohort
+    assert NS["poisson_binomial_interval"](np.zeros(4)) == (0, 0)
+    assert NS["poisson_binomial_interval"](np.ones(4)) == (4, 4)
+    # identical probabilities: a binomial
+    binomial = NS["poisson_binomial_pmf"](np.full(3, 0.5))
+    assert np.allclose(binomial, [0.125, 0.375, 0.375, 0.125], rtol=0.0, atol=1e-15)
+
+
+def test_expected_cumulative_arrivals_toy_chain() -> None:
+    # states 0 (transient), 1 (absorbing event), 2 (absorbing other): P(0 -> 1) = 0.2, P(0 -> 2) = 0.1, stay 0.7
+    daily = np.array([[0.7, 0.2, 0.1], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+    start = np.array([10.0, 0.0, 0.0])
+    curve = NS["expected_cumulative_arrivals"](daily, start, 1, 5)
+    survival = 0.7 ** np.arange(0, 5)  # probability of being in state 0 before day tau
+    assert np.allclose(curve, 10.0 * np.cumsum(0.2 * survival), rtol=0.0, atol=1e-12)  # first arrivals only: S7 is absorbing
+    assert (np.diff(curve) > 0).all() and curve[-1] < 10.0 * 2.0 / 3.0  # below the limit 0.2 / 0.3 of the wallets
+    for tau in range(1, 6):
+        assert np.isclose(curve[tau - 1], 10.0 * np.linalg.matrix_power(daily, tau)[0, 1], rtol=0.0, atol=1e-12)
+    # a wallet that starts in the absorbing state has probability 1 from day 1 and never adds up to more than the cohort
+    absorbed = NS["expected_cumulative_arrivals"](daily, np.array([0.0, 3.0, 0.0]), 1, 4)
+    assert np.allclose(absorbed, 3.0, rtol=0.0, atol=1e-12)
+
+
+def test_observed_cumulative_arrivals_and_protected_stretch() -> None:
+    observed = NS["observed_cumulative_arrivals"](np.array([1.0, 3.0, np.nan, 3.0, 5.0]), 5)
+    assert list(observed) == [1, 1, 3, 3, 4]
+    NS["assert_protected_stretch"](30, 30)  # t = 60: the horizon ends on t
+    for origin, horizon in ((31, 30), (30, 31), (30, 0), (29, 5)):
+        try:
+            NS["assert_protected_stretch"](origin, horizon)
+        except AssertionError:
+            continue
+        raise AssertionError(f"A horizon ending after t (or a window before the history) must be rejected: {origin}, {horizon}.")
+
+
 def main() -> int:
     tests = {k: v for k, v in globals().items() if k.startswith("test_") and callable(v)}
     failures = 0
