@@ -50,13 +50,13 @@
 # **Outputs (Section 18, written to `data/02_interim/`, or to `data/sample/02_interim/` in a sample run). Seven files:**
 #
 # - `markov_segment_params_not_for_prod.csv`: per scenario, profile and origin state, the counts $n_{S1..S7}$, the full row of $\mathbf{P}^{30}$, the 30-day PD with its wallet-bootstrap interval and the row depth. Consumed by notebook 04 (PD side of the ECL).
-# - `markov_wallet_cohorts_not_for_prod.csv`: one row per wallet and cohort. The `valuation` cohort (wallets observed on $t$: state and EAD) feeds notebook 04; the `day1` cohort feeds its in-sample backtest; `s7_trigger`, `hf_at_s7_entry`, `lt_w` and `lb_w` are for the LGD module (the last five columns, `lb_eth_core`, `lb_wbtc`, `lb_uni`, `lb_link` and `lb_stable`, give the collateral-weighted liquidation bonus of each collateral group of the wallet-day, empty where the wallet holds none of it), and the `oot_*` columns for the later out-of-time backtest.
+# - `markov_wallet_cohorts_not_for_prod.csv`: one row per wallet and cohort. The `valuation` cohort (wallets observed on $t$: state and EAD) feeds notebook 04; the `day1` cohort feeds its in-sample backtest; `s7_trigger`, `hf_at_s7_entry`, `lt_w` and `lb_w` are for the LGD module (the last five columns, `lb_eth_core`, `lb_wbtc`, `lb_uni`, `lb_link` and `lb_stable`, give the collateral-weighted liquidation bonus of each collateral group of the wallet-day, empty where the wallet holds none of it), and the `oot_*` columns for the later out-of-time backtest. Four columns at the end (`followed_final_state`, `followed_event_date`, `followed_s7_trigger`, `filter_exit_cause`, Section 9.6) give the outcome of the day-1 wallets that left the profile filter, followed up to $t$ with the snapshots of all borrowers.
 # - `markov_credibility_not_for_prod.csv`: per scenario, collateral class (the profiles A and B and the auxiliary classes) and origin state S2-S6, the exposure $n$, the Bühlmann-Straub variance components, $k$ and its source, the credibility factor $Z$, the empirical, collective and credibility rows of the daily matrix, and the 30-day PD of the empirical and of the credibility matrix (with the wallet-bootstrap interval of the latter, which re-estimates $k$). Input of the final ECL tables of notebook 04.
 # - `markov_credibility_wallets_not_for_prod.csv`: the same schema for the second estimator, Bühlmann-Straub with wallets as periods (`k_source = bs_wallets`).
 # - `markov_liquidation_observations_not_for_prod.csv` and `markov_liquidation_daily_risk_not_for_prod.csv` (Section 9.4): the `liquidationCall` events dated in $[t-60, t-1]$ valued with the oracle price of the event date, one row per wallet, day and collateral group with the snapshots of $d$ and $d+1$, and the wallets at risk and liquidated by calendar day and group. Inputs of the severity modules of notebooks 03 and 04.
 # - `markov_partial_liquidations_not_for_prod.csv` (Section 9.5): one row per scenario, wallet and day with a liquidation call before $t$: the share of the debt covered, the number of calls, the position on $d+1$ (closed, or open by $C/D$ against 1 and $1 + LB$), the later liquidation dates of the wallet inside the window and where the uncovered debt appears. Descriptive: it delimits the scope of the one-liquidation assumption of the LGD.
 #
-# **Layout.** Part A, inputs (Sections 1-2; 2.6 is the timeline of the valuation: blocks, last calibration interval, first validation interval and the events that each one absorbs). Part B, panel (3-6; 6.1 builds the auxiliary-class panel and checks that no day after $t$ enters the labels). Part C, states and trajectories (7-9; 9.1 classifies the `S7` outcomes without an entry transition, 9.2 runs the auxiliary-class chains and reports the class sizes, 9.3 splits the arrivals at `S7` into only $HF \le 1$, only `liquidationCall` and both and reconciles the counts, 9.4 describes the liquidation calls before $t$: collateral seized, debt covered and the snapshots around each event, and 9.5 describes the partial liquidations: share of the debt covered, position left open on $d+1$, repeated liquidations and where the uncovered debt appears). Part D, estimation of $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$ and the PD (10-11; the end of 11.2 exposes the per-class transitions and per-wallet counts for the credibility part, and 11.3 audits the data sufficiency of every origin state: events, rule of three, interval width, concentration and the sample size a $\pm 50\%$ interval would need). Part E, robustness and calibration window (12-14): sub-window comparison and out-of-sample selection of the window length (12), Health Factor cut points (13), minimum debt (14). Part F, credibility across collateral classes, Bühlmann-Straub (15-17): the daily worsening series and the variance components of every origin state (15), the credibility matrices, the PD, the rule when the variance of the hypothetical means is not positive and the bootstrap that re-estimates $k$ (16), and the out-of-sample validation of the credibility estimators and the evidence on $k$ (17; 17.5 shows the daily and 30-day credibility matrices of the two estimators that are reported, $k = 3000$ and wallets as periods). Part G, export and summary (18-19).
+# **Layout.** Part A, inputs (Sections 1-2; 2.6 is the timeline of the valuation: blocks, last calibration interval, first validation interval and the events that each one absorbs). Part B, panel (3-6; 6.1 builds the auxiliary-class panel and checks that no day after $t$ enters the labels). Part C, states and trajectories (7-9; 9.1 classifies the `S7` outcomes without an entry transition, 9.2 runs the auxiliary-class chains and reports the class sizes, 9.3 splits the arrivals at `S7` into only $HF \le 1$, only `liquidationCall` and both and reconciles the counts, 9.4 describes the liquidation calls before $t$: collateral seized, debt covered and the snapshots around each event, 9.5 describes the partial liquidations: share of the debt covered, position left open on $d+1$, repeated liquidations and where the uncovered debt appears, and 9.6 follows the day-1 cohort outside the profile filter). Part D, estimation of $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$ and the PD (10-11; the end of 11.2 exposes the per-class transitions and per-wallet counts for the credibility part, and 11.3 audits the data sufficiency of every origin state: events, rule of three, interval width, concentration and the sample size a $\pm 50\%$ interval would need). Part E, robustness and calibration window (12-14): sub-window comparison and out-of-sample selection of the window length (12), Health Factor cut points (13), minimum debt (14). Part F, credibility across collateral classes, Bühlmann-Straub (15-17): the daily worsening series and the variance components of every origin state (15), the credibility matrices, the PD, the rule when the variance of the hypothetical means is not positive and the bootstrap that re-estimates $k$ (16), and the out-of-sample validation of the credibility estimators and the evidence on $k$ (17; 17.5 shows the daily and 30-day credibility matrices of the two estimators that are reported, $k = 3000$ and wallets as periods). Part G, export and summary (18-19).
 #
 # **Development.** The raw folder is configurable through `RAW_DATA_DIR` (default `../data/01_raw`; set the environment variable `MARKOV_RAW_DATA_DIR=../data/sample` to develop on the small sample). A run on the sample writes its exports under `data/sample/02_interim/` so that it can never be mistaken for a full run.
 
@@ -1219,7 +1219,7 @@ for (scenario_key, profile), block in calibration_states.groupby(["scenario", "p
 # - `censored_filter_exit`: the wallet leaves the profile filter (debt under the minimum, a different collateral mix, a different label) with debt $> 0$ and **never returns** inside the window.
 # - `censored_window_end`: the wallet is still transient on $t$.
 #
-# `exit_reason` takes five values: `S1_repay`, `S7_hf`, `S7_liquidation_call`, `censored_filter_exit`, `censored_window_end`. Section 9 compares the Health Factor at censoring with the other wallets to look for informative censoring.
+# `exit_reason` takes five values: `S1_repay`, `S7_hf`, `S7_liquidation_call`, `censored_filter_exit`, `censored_window_end`. Section 9 compares the Health Factor at censoring with the other wallets as a first look at informative censoring; that comparison cannot show that the exit is harmless, and Section 9.6 follows the day-1 wallets that leave the filter.
 #
 # The same function runs over the 61 days of the production panel $[t-30, t+30]$. Calibration only keeps landings on day $\le t$; the out-of-time outcome of Section 18 uses the landings in $(t, t+30]$.
 
@@ -1470,7 +1470,7 @@ print(f"Transitions out of absorbing states (should be 0): {int(zombie.sum()):,}
 # - no `censored_filter_exit` wallet ends in `S1`;
 # - `S1` only after an observed repayment and `S7` only with $HF \le 1$ or a `liquidationCall` (no contaminated exits).
 #
-# **Informative-censoring check.** If wallets left the filter *because* they were close to liquidation, ignoring them would bias $\mathbf{P}$. The table compares the Health Factor of the last observation of `censored_filter_exit` wallets with the other exit reasons (for absorbed wallets: the last observation before the event) and tests it against `censored_window_end` with a Kolmogorov-Smirnov test. `exit_detail` shows what happened to a filter-exit wallet on the day after its last observation.
+# **Informative-censoring check.** If wallets left the filter *because* they were close to liquidation, ignoring them would bias $\mathbf{P}$. The table compares the Health Factor of the last observation of `censored_filter_exit` wallets with the other exit reasons (for absorbed wallets: the last observation before the event) and tests it against `censored_window_end` with a Kolmogorov-Smirnov test. `exit_detail` shows what happened to a filter-exit wallet on the day after its last observation. **How to read it:** the Health Factor at the last observation describes the wallet *before* it left, so a high value (or a small KS statistic) does not show that the exit is uninformative: a wallet can change its collateral mix or fall below the minimum debt and be liquidated or repay afterwards. The check is a first look; the evidence on the censoring is Section 9.6, which follows the outcomes of the day-1 wallets after they leave the filter.
 
 # %%
 def ks_two_sample(first: pd.Series, second: pd.Series) -> tuple[float, float]:
@@ -2436,6 +2436,311 @@ display(partial_summary["uncovered"].round(2).T)
 # - **Repeated liquidations.** Distinct dates per wallet: baseline 69.0% one, 19.0% two, 11.9% three or more, maximum 6 (A/B: 79.5%, 15.4%, 5.1%, maximum 3); stress 68.0%, 20.3%, 11.7%, maximum 10 (64.5%, 21.2%, 14.3%, maximum 10). The share of wallet-days followed by another liquidation date of the wallet inside the window is 31.9% (20.4%) in the baseline and 36.1% (38.0%) under stress; restricted to the wallet-days with at least 7 days left in the window it is 34.5% (21.7%) and 48.7% (56.2%), so the truncation at $t-1$ lowers the first figure, mainly under stress. Gap to the next date: median 7 days (1.5) in the baseline and 11 (11) under stress, 25th-75th percentile 2.5-12.5 (1.0-7.8) and 2-29 (2-30); the next day in 18.6% (50.0%) and 22.6% (24.9%) of the followed wallet-days. A wallet can therefore be liquidated several times, mostly on different days, and the first date seen is not always its first liquidation (left truncation at $t-60$).
 # - **Where the uncovered debt appears.** Of the wallet-days with both snapshots (175 and 867; A/B 47 and 496), 4 (1) in the baseline and 11 (2) under stress end with debt above the collateral: USD 216.6 (12.2) and USD 104,500.6 (54.9). By position in the wallet's sequence: baseline 2 first date, 1 second, 1 third or later (the A/B one is the third); stress 10 first, 1 second (both A/B ones are first). For reference, the first date is 68.0% (80.9%) and 63.1% (60.9%) of all wallet-days with both snapshots; with so few cases no pattern by position in the sequence can be read. **The wallet was already uncovered on $d$** (`collateral_before` $<$ `debt_before`) in 1 of 4 (0 of 1) baseline cases and 8 of 11 (2 of 2) stress cases: in most of the stress cases the liquidation arrived when the position was already underwater. The USD are concentrated: three wallet-days of two wallets add up to USD 103,868, 99.4% of the stress total.
 # - **Scope.** In these data a liquidation call leaves the position open in about nine out of ten wallet-days and, in most cases, with collateral above the debt plus the bonus; repeated liquidation dates are common (a third of the wallet-days are followed by another one inside the window), and the uncovered debt on $d+1$ is rare (about 2% of the baseline and 1% of the stress wallet-days with both snapshots) and concentrated in a few wallet-days that were already underwater. The snapshots do not show whether the debt left uncovered was later repaid, written off or liquidated again beyond $d+1$, so this is not a measure of residual debt; how this delimits the stylised one-liquidation assumption is discussed in notebook 04, Part 2.
+
+# %% [markdown]
+# ### 9.6 Following the day-1 cohort outside the profile filter
+#
+# The matrix is estimated with the transitions **inside** the filter, so a wallet that leaves it (`censored_filter_exit`) is cut at its last observation: its later life is not in $\mathbf{N}$. That a wallet's Health Factor at the exit is high does not show that the exit is harmless (a wallet can change its collateral mix, or its debt can fall below the minimum, and still be liquidated or repay afterwards). This section follows the outcomes of the day-1 cohort **whether or not the wallet stays A or B**. It is pre-registered in `docs/decisions.md` (2026-11-14, "seguimiento de la cohorte inicial fuera del filtro de perfil"); the rules below are the ones written there before any figure was computed.
+#
+# **Population.** The day-1 cohort of production (wallets observed on $t-30$, no late entrants: the spell with `first_day = CAL_START_IDX`) whose spell has `exit_reason = censored_filter_exit`. They are followed from the day after their last observation inside the filter up to the snapshot of $t$, with the snapshots of **all** borrowers (`user_day`, whatever the profile or the debt) and the `liquidationCall` and `repay` tables, with the dating convention of the chain: an event dated $d$ happens between the snapshots of $d$ and $d+1$ and gives an arrival on $d+1$ (`LIQUIDATION_DAY_OFFSET = REPAY_DAY_OFFSET = 0`, asserted). **Only snapshots up to $t$ and events dated up to $t-1$ are used** (asserted); nothing of $(t, t+30]$ is read.
+#
+# **Followed outcome** (the first one that happens, interval by interval; `followed_outcome` is the pure rule, unit-tested in `tests/test_fase3_markov.py`):
+# - `S7`: a `liquidationCall` dated $d$ (trigger `liquidation_call`), or $HF \le 1$ on the snapshot of $d+1$ with a total debt of at least `MIN_DEBT_USD` (USD 100, the minimum of the panel; trigger `hf`). When both fall in the same interval the trigger is `hf`, as in the chain.
+# - `S1`: a `repay` dated $d$ with a total debt of at most `DUST_DEBT_USD` on the snapshot of $d+1$, or the wallet absent from it. If an `S7` and an `S1` fall in the same interval, `S7` wins, as in the production chain.
+# - Otherwise, **open on $t$**: the wallet is in the snapshot of $t$; its state is the Health Factor state of Section 7 if its debt on $t$ is at least USD 1 (`open_debt_below_1` otherwise, and `hf_le_1_dust` if $HF \le 1$ with a debt below the minimum), or **`unobserved`**: the wallet is gone from the snapshots without a `repay`. Nothing is imputed.
+#
+# **Apart, not counted as `S7`.** A snapshot with $HF \le 1$ and a debt below USD 100 (`dust_hf_le_1`, the dust that liquidators ignore; Section 5) is reported as a count of wallets, and as a **sensitivity** the outcome is recomputed with every $HF \le 1$ counted as `S7`, whatever the debt.
+#
+# **Exit cause**, from the first snapshot outside the filter (the day after the last observation), with the order of Section 9.1: the wallet is absent from the snapshot (`out_of_snapshot`); its debt is below the minimum (`debt_below_min`); its debt is no longer 100% stablecoin (`debt_not_100pct_stable`); it qualifies for the **other** profile (`other_profile_label`); otherwise its collateral mix is outside both profiles (`collateral_mix`: dominance below 85% or a non-admitted asset, also a position with unpriced assets). A wallet with several reasons takes the first one in that order.
+#
+# **Evidence on informative censoring.** The last table puts the `S7` and `S1` rates of the wallets that left the filter (after the exit) next to those of the wallets that stayed (the rest of the day-1 cohort, over the whole window), as a share of the group and per 1,000 wallet-days at risk, and the day-1 cohort with its leavers censored (production) against the same cohort with its leavers followed. It replaces the argument "the HF at the exit is high", which does not show that the exit is harmless.
+#
+# **Limits stated in the pre-registration.** (i) The matrix is estimated with the transitions inside the filter: the followed comparison evaluates the model **together with** the assumption that leaving the filter does not inform about the outcome. (ii) It is still an **in-sample** exercise (days up to $t$). (iii) The snapshots are a day apart and the follow-up stops at $t$: an `open` wallet may still have an event after $t$ (that belongs to the out-of-time window, not read here). The four exported columns (`followed_final_state`, `followed_event_date`, `followed_s7_trigger`, `filter_exit_cause`) are appended to `markov_wallet_cohorts_not_for_prod.csv` in Section 18.
+
+# %%
+FOLLOWED_COLUMNS = ["followed_final_state", "followed_event_date", "followed_s7_trigger", "filter_exit_cause"]
+EXIT_CAUSES = ["out_of_snapshot", "debt_below_min", "debt_not_100pct_stable", "other_profile_label", "collateral_mix"]
+FOLLOWED_OPEN_STATES = TRANSIENT_STATES + ["hf_le_1_dust", "open_debt_below_1"]
+FOLLOWED_STATES = STATE_ORDER + ["hf_le_1_dust", "open_debt_below_1", "unobserved"]  # values of followed_final_state
+
+
+def followed_outcome(
+    days: np.ndarray,
+    debt: np.ndarray,
+    hf: np.ndarray,
+    liq_days: np.ndarray,
+    repay_days: np.ndarray,
+    first_origin: int,
+    end_day: int,
+    s7_min_debt_usd: float = MIN_DEBT_USD,
+    dust_debt_usd: float = DUST_DEBT_USD,
+) -> dict[str, object]:
+    """First outcome of a wallet followed from the day ``first_origin`` (its last observation in the filter) up to ``end_day`` (t).
+
+    ``days``, ``debt`` and ``hf`` are the wallet's snapshots (the days it is present, with its total debt and Health Factor);
+    ``liq_days`` and ``repay_days`` the dates of its events (an event dated d gives an arrival on d + 1). Interval by interval,
+    origin = first_origin, ..., end_day - 1, the first of these ends the follow-up (S7 wins a tie with S1):
+    S7 if an event is dated on the origin or the snapshot of origin + 1 has HF <= 1 with debt >= ``s7_min_debt_usd``;
+    S1 if a repay is dated on the origin and the snapshot of origin + 1 has debt <= ``dust_debt_usd`` or is missing.
+    Otherwise "open" if the wallet is in the snapshot of ``end_day`` and "unobserved" if not. ``dust_hf_le_1`` marks a snapshot with
+    HF <= 1 and debt below ``s7_min_debt_usd`` before the end of the follow-up (it is not an S7 by itself). Events dated on or after
+    ``end_day`` are never read; a snapshot after ``end_day`` is rejected. Nothing is imputed.
+    """
+    days = np.asarray(days, dtype="int64")
+    debt = np.asarray(debt, dtype="float64")
+    hf = np.asarray(hf, dtype="float64")
+    if not (len(days) == len(debt) == len(hf)):
+        raise ValueError("days, debt and hf must have the same length.")
+    if len(days) and days.max() > end_day:
+        raise ValueError("A snapshot after the end day cannot be used.")
+    snapshot = {int(day): (float(d), float(h)) for day, d, h in zip(days, debt, hf)}
+    liquidated = {int(day) for day in np.asarray(liq_days, dtype="int64")}
+    repaid = {int(day) for day in np.asarray(repay_days, dtype="int64")}
+    dust, last_seen = False, int(first_origin)
+    for origin in range(int(first_origin), int(end_day)):
+        landing = origin + 1
+        seen = snapshot.get(landing)
+        low_hf = False
+        if seen is not None:
+            last_seen = landing
+            low_hf = seen[1] <= LIQUIDATION_HF_THRESHOLD
+            dust = dust or (low_hf and seen[0] < s7_min_debt_usd)
+        by_hf = low_hf and seen[0] >= s7_min_debt_usd
+        if by_hf or origin in liquidated:
+            return {"outcome": "S7", "followed_day": landing, "trigger": "hf" if by_hf else "liquidation_call", "dust_hf_le_1": dust, "debt_end": np.nan, "hf_end": np.nan}
+        if origin in repaid and (seen is None or seen[0] <= dust_debt_usd):
+            return {"outcome": "S1", "followed_day": landing, "trigger": "", "dust_hf_le_1": dust, "debt_end": np.nan, "hf_end": np.nan}
+    end = snapshot.get(int(end_day))
+    if end is not None:
+        return {"outcome": "open", "followed_day": int(end_day), "trigger": "", "dust_hf_le_1": dust, "debt_end": end[0], "hf_end": end[1]}
+    return {"outcome": "unobserved", "followed_day": last_seen, "trigger": "", "dust_hf_le_1": dust, "debt_end": np.nan, "hf_end": np.nan}
+
+
+def followed_state_label(outcome: str, debt_end: float, hf_end: float) -> str:
+    """Value of ``followed_final_state``: S7, S1, unobserved, or the state of an open wallet on t (HF state if its debt is at least USD 1)."""
+    if outcome in ("S7", "S1", "unobserved"):
+        return outcome
+    if outcome != "open":
+        raise ValueError(f"Unknown outcome {outcome!r}.")
+    if debt_end < DUST_DEBT_USD:
+        return "open_debt_below_1"
+    if hf_end <= LIQUIDATION_HF_THRESHOLD:
+        return "hf_le_1_dust"  # HF <= 1 with a debt below the minimum (above it the wallet would be S7)
+    return str(map_health_factor_to_state(pd.Series([hf_end])).iloc[0])
+
+
+def classify_exit_cause(present: np.ndarray, debt_usd: np.ndarray, stable_debt_ok: np.ndarray, other_label: np.ndarray, own_label: np.ndarray, min_debt_usd: float = MIN_DEBT_USD) -> np.ndarray:
+    """Cause of the exit from the first snapshot outside the filter, in the order of Section 9.1 (the first reason that applies)."""
+    debt = np.nan_to_num(np.asarray(debt_usd, dtype="float64"), nan=np.inf)
+    return np.select(
+        [~np.asarray(present, dtype=bool), debt < min_debt_usd, ~np.asarray(stable_debt_ok, dtype=bool), np.asarray(other_label, dtype=bool) & ~np.asarray(own_label, dtype=bool), ~np.asarray(own_label, dtype=bool)],
+        EXIT_CAUSES,
+        default="in_filter_UNEXPECTED",
+    )  # fmt: skip
+
+
+def event_days_by_wallet(events: pd.DataFrame, last_event_day: int) -> dict[int, np.ndarray]:
+    """Sorted event days (day index) of each wallet code, keeping only the events dated up to ``last_event_day``."""
+    valid = events["wid"].notna() & events["day"].between(0, last_event_day)
+    frame = events.loc[valid, ["wid", "day"]]
+    assert frame.empty or int(frame["day"].max()) <= last_event_day, "An event after the last day allowed."
+    return {int(wid): np.sort(group.to_numpy()) for wid, group in frame.groupby(frame["wid"].astype("int64"))["day"]}
+
+
+def day_index_to_date(scenario: pd.Series, day: pd.Series) -> pd.Series:
+    """Calendar date string (DATE_FORMAT) of a day index, by scenario key; NaN stays empty."""
+    return (scenario.map(DAY0_DATE) + pd.to_timedelta(day, unit="D")).dt.strftime(DATE_FORMAT)
+
+
+assert LIQUIDATION_DAY_OFFSET == 0 and REPAY_DAY_OFFSET == 0, "Section 9.6 uses the convention: an event dated d gives an arrival on d + 1."
+day1_spells = wallet_summary.loc[wallet_summary["first_day"] == CAL_START_IDX].copy()  # the day-1 cohort of production (spell 0 of each wallet)
+assert day1_spells["wid"].is_unique and not day1_spells["is_late_entrant"].any()
+leavers = day1_spells.loc[day1_spells["exit_reason"] == "censored_filter_exit"].copy()
+stayers = day1_spells.loc[day1_spells["exit_reason"] != "censored_filter_exit"].copy()
+
+# Events dated up to t - 1 (an event dated d arrives on d + 1 <= t) and snapshots up to t only.
+FOLLOWED_LIQ_DAYS = event_days_by_wallet(liquidation_calls, T_IDX - 1)
+FOLLOWED_REPAY_DAYS = event_days_by_wallet(repays, T_IDX - 1)
+EMPTY_DAYS = np.array([], dtype="int64")
+
+leaver_wid = leavers["wid"].to_numpy().astype("int64")
+leaver_last_day = leavers["last_day"].to_numpy().astype("int64")
+spans = T_IDX - leaver_last_day
+assert (spans >= 1).all(), "A censored_filter_exit wallet observed on t."
+offsets = np.concatenate([[0], np.cumsum(spans)])
+if len(leavers):
+    flat_day = np.concatenate([np.arange(last + 1, T_IDX + 1) for last in leaver_last_day])
+    assert int(flat_day.max()) <= T_IDX, "A snapshot after t."
+    flat_position = UD_INDEX.get_indexer(np.repeat(leaver_wid, spans) * DAY_STRIDE + flat_day)
+else:
+    flat_day, flat_position = np.array([], dtype="int64"), np.array([], dtype="int64")
+flat_present = flat_position >= 0
+flat_debt = np.where(flat_present, UD_DEBT[np.maximum(flat_position, 0)], np.nan)
+flat_hf = np.where(flat_present, UD_HF[np.maximum(flat_position, 0)], np.nan)
+
+
+def follow_leavers(s7_min_debt_usd: float) -> pd.DataFrame:
+    """The followed outcome of every leaver (``followed_outcome`` over its span of days), with the S7 debt floor given."""
+    rows = []
+    for number, (wid, last_day) in enumerate(zip(leaver_wid, leaver_last_day)):
+        part, here = slice(offsets[number], offsets[number + 1]), flat_present[offsets[number] : offsets[number + 1]]
+        rows.append(
+            followed_outcome(
+                flat_day[part][here], flat_debt[part][here], flat_hf[part][here], FOLLOWED_LIQ_DAYS.get(int(wid), EMPTY_DAYS),
+                FOLLOWED_REPAY_DAYS.get(int(wid), EMPTY_DAYS), int(last_day), T_IDX, s7_min_debt_usd=s7_min_debt_usd,
+            )
+        )  # fmt: skip
+    return pd.DataFrame(rows, index=leavers.index, columns=["outcome", "followed_day", "trigger", "dust_hf_le_1", "debt_end", "hf_end"])
+
+
+followed = follow_leavers(MIN_DEBT_USD)
+sensitivity = follow_leavers(0.0)  # every HF <= 1 counts as S7, whatever the debt
+leavers = leavers.join(followed)
+leavers["followed_state"] = [followed_state_label(o, d, h) for o, d, h in zip(leavers["outcome"], leavers["debt_end"], leavers["hf_end"])]
+leavers["sens_outcome"], leavers["sens_day"] = sensitivity["outcome"], sensitivity["followed_day"]
+leavers["days_to_event"] = np.where(leavers["outcome"].isin(["S7", "S1"]), leavers["followed_day"] - leavers["last_day"], np.nan)
+
+# Exit cause: the first snapshot outside the filter (the day after the last observation).
+first_position = UD_INDEX.get_indexer(leaver_wid * DAY_STRIDE + leaver_last_day + 1)
+first_present = first_position >= 0
+first_debt = np.where(first_present, UD_DEBT[np.maximum(first_position, 0)], np.nan)
+first_rows = user_day.iloc[np.maximum(first_position, 0)]
+first_stable_debt = np.where(first_present, first_rows["stable_debt_usd"].to_numpy(dtype=float), np.nan)
+stable_debt_ok = first_stable_debt >= first_debt * (1.0 - STABLE_DEBT_TOLERANCE)
+wallet_is_a = (leavers["profile"] == "A").to_numpy()
+is_label_a = first_present & first_rows["is_profile_a"].eq(True).to_numpy()
+is_label_b = first_present & first_rows["is_profile_b"].eq(True).to_numpy()
+leavers["filter_exit_cause"] = classify_exit_cause(
+    first_present, first_debt, stable_debt_ok,
+    other_label=np.where(wallet_is_a, is_label_b, is_label_a), own_label=np.where(wallet_is_a, is_label_a, is_label_b),
+)  # fmt: skip
+
+# Checks: the rules against the production chain and the protected stretch.
+assert leavers["filter_exit_cause"].isin(EXIT_CAUSES).all(), "A leaver is still in the filter on the day after its last observation."
+assert leavers["followed_day"].between(leavers["last_day"] + 1, T_IDX).all(), "A followed event outside (last observation, t]."
+assert leavers["outcome"].isin(["S7", "S1", "open", "unobserved"]).all()
+assert (leavers["sens_outcome"].isin(["S7"]) | ~leavers["outcome"].eq("S7")).all(), "The sensitivity lost an S7 of the main rule."
+assert (leavers.loc[leavers["outcome"] == "S7", "followed_day"] >= leavers.loc[leavers["outcome"] == "S7", "sens_day"]).all(), "The sensitivity is later than the main S7."
+first_interval = leavers["followed_day"] == leavers["last_day"] + 1
+assert not (first_interval & ((leavers["trigger"] == "liquidation_call") | (leavers["outcome"] == "S1"))).any(), (
+    "An event of the first interval would already have ended the production spell."
+)
+
+# Table 1: the cohort and its exit reasons (production chain).
+segment = pd.MultiIndex.from_product([SCENARIO_PRINT_ORDER, PROFILE_PRINT_ORDER], names=["scenario", "profile"])
+cohort_exits = day1_spells.groupby(["scenario", "profile", "exit_reason"]).size().unstack("exit_reason").reindex(index=segment, columns=EXIT_REASONS).fillna(0).astype(int)
+cohort_exits.insert(0, "day-1 cohort", day1_spells.groupby(["scenario", "profile"]).size().reindex(segment, fill_value=0))
+cohort_exits["filter exits (%)"] = 100 * cohort_exits["censored_filter_exit"] / cohort_exits["day-1 cohort"].where(cohort_exits["day-1 cohort"] > 0)
+assert (cohort_exits[EXIT_REASONS].sum(axis=1) == cohort_exits["day-1 cohort"]).all()
+print("Day-1 cohort of production by exit reason (one row per wallet; the leavers are the `censored_filter_exit` column):")
+display(cohort_exits.rename(index=SCENARIO_LABEL, level="scenario").round(1))
+
+# Table 2: exit causes.
+exit_causes = leavers.groupby(["scenario", "profile", "filter_exit_cause"]).size().unstack("filter_exit_cause").reindex(index=segment, columns=EXIT_CAUSES).fillna(0).astype(int)
+exit_causes["leavers"] = exit_causes.sum(axis=1)
+assert (exit_causes["leavers"].to_numpy() == cohort_exits["censored_filter_exit"].to_numpy()).all()
+print("Exit cause, from the first snapshot outside the filter (the first reason that applies, in this order):")
+display(exit_causes.rename(index=SCENARIO_LABEL, level="scenario"))
+
+# Table 3: followed outcomes.
+leavers["outcome_label"] = np.select(
+    [leavers["outcome"] == "S7", leavers["outcome"].isin(["S1", "unobserved"]), leavers["outcome"] == "open"],
+    ["S7 by " + leavers["trigger"].replace({"liquidation_call": "liquidationCall", "hf": "HF <= 1"}), leavers["outcome"], "open on t: " + leavers["followed_state"]],
+    default="",
+)
+OUTCOME_COLUMNS = ["S7 by liquidationCall", "S7 by HF <= 1", "S1"] + [f"open on t: {state}" for state in FOLLOWED_OPEN_STATES] + ["unobserved"]
+followed_outcomes = leavers.groupby(["scenario", "profile", "outcome_label"]).size().unstack("outcome_label").reindex(index=segment, columns=OUTCOME_COLUMNS).fillna(0).astype(int)
+followed_outcomes["leavers"] = followed_outcomes.sum(axis=1)
+assert (followed_outcomes["leavers"].to_numpy() == cohort_exits["censored_filter_exit"].to_numpy()).all(), "Followed outcomes do not add up to the leavers."
+print("Followed outcome of the leavers up to the snapshot of t (the first event; open wallets by their Health Factor state on t):")
+display(followed_outcomes.loc[:, (followed_outcomes != 0).any(axis=0) | followed_outcomes.columns.isin(OUTCOME_COLUMNS[:3] + ["unobserved", "leavers"])].rename(index=SCENARIO_LABEL, level="scenario").T)
+
+# Table 4: dust HF <= 1 and the sensitivity with every HF <= 1 counted as S7.
+dust_table = pd.DataFrame(
+    {
+        "leavers": leavers.groupby(["scenario", "profile"]).size(),
+        "HF <= 1 with debt < USD 100 (wallets, not S7)": leavers.groupby(["scenario", "profile"])["dust_hf_le_1"].sum(),
+        "S7 (main rule)": leavers.loc[leavers["outcome"] == "S7"].groupby(["scenario", "profile"]).size(),
+        "S7 if every HF <= 1 counts": leavers.loc[leavers["sens_outcome"] == "S7"].groupby(["scenario", "profile"]).size(),
+    }
+).reindex(segment).fillna(0).astype(int)  # fmt: skip
+dust_table["extra S7 in the sensitivity"] = dust_table["S7 if every HF <= 1 counts"] - dust_table["S7 (main rule)"]
+assert (dust_table["extra S7 in the sensitivity"] >= 0).all()
+print("Dust: wallets with HF <= 1 and a debt below the minimum before the end of their follow-up (not counted as S7), and the sensitivity:")
+display(dust_table.rename(index=SCENARIO_LABEL, level="scenario"))
+
+# Table 5: days from the last observation in the filter to the arrival at the event.
+timing = (
+    leavers.loc[leavers["outcome"].isin(["S7", "S1"])].groupby(["scenario", "profile", "outcome_label"])["days_to_event"]
+    .describe(percentiles=[0.25, 0.5, 0.75])[["count", "min", "25%", "50%", "75%", "max"]]
+)  # fmt: skip
+print("Days from the last observation in the filter to the arrival at S7 or S1 (day of arrival minus day of the last observation):")
+display(timing.rename(index=SCENARIO_LABEL, level="scenario").round(1))
+
+# Table 6: informative censoring: leavers (after the exit) against stayers (whole window), and the cohort with its leavers censored or followed.
+stayers["final_label"] = stayers["final_state"].where(stayers["final_state"].isin(["S7", "S1"]), "open")
+stayers["days_at_risk"] = stayers["event_day"] - CAL_START_IDX
+leavers["days_at_risk"] = leavers["followed_day"] - leavers["last_day"]
+comparison_rows = []
+for scenario_key, profile in segment:
+    s_block = stayers.loc[(stayers["scenario"] == scenario_key) & (stayers["profile"] == profile)]
+    l_block = leavers.loc[(leavers["scenario"] == scenario_key) & (leavers["profile"] == profile)]
+    cohort_size = len(s_block) + len(l_block)
+    s_s7, s_s1 = int((s_block["final_label"] == "S7").sum()), int((s_block["final_label"] == "S1").sum())
+    l_s7, l_s1 = int((l_block["outcome"] == "S7").sum()), int((l_block["outcome"] == "S1").sum())
+
+    def comparison_row(group: str, n: int, s7: int, s1: int, days: float) -> dict[str, object]:
+        return {
+            "scenario": SCENARIO_LABEL[scenario_key], "profile": profile, "group": group, "wallets": n, "S7": s7, "S1": s1,
+            "S7 (%)": 100 * s7 / n if n else np.nan, "S1 (%)": 100 * s1 / n if n else np.nan,
+            "wallet-days at risk": days, "S7 per 1,000 wallet-days": 1000 * s7 / days if days else np.nan, "S1 per 1,000 wallet-days": 1000 * s1 / days if days else np.nan,
+        }  # fmt: skip
+
+    comparison_rows += [
+        comparison_row("stayed in the filter (whole window)", len(s_block), s_s7, s_s1, float(s_block["days_at_risk"].sum())),
+        comparison_row("left the filter, followed after the exit", len(l_block), l_s7, l_s1, float(l_block["days_at_risk"].sum())),
+        comparison_row("day-1 cohort, leavers censored (production)", cohort_size, s_s7, s_s1, np.nan),
+        comparison_row("day-1 cohort, leavers followed", cohort_size, s_s7 + l_s7, s_s1 + l_s1, np.nan),
+    ]
+censoring_comparison = pd.DataFrame(comparison_rows).set_index(["scenario", "profile", "group"])
+print("Informative censoring: S7 and S1 of the wallets that left the filter (after the exit) against those that stayed, and the cohort with its leavers censored or followed:")
+display(censoring_comparison.round(2))
+
+# The four exported columns for the whole day-1 cohort: the leavers by the followed rules, the others repeat the production outcome.
+trigger_name = {"S7_hf": "hf", "S7_liquidation_call": "liquidation_call"}
+stayers_part = pd.DataFrame(
+    {
+        "scenario": stayers["scenario"], "user_id": stayers["user_id"], "followed_final_state": stayers["final_state"],
+        "followed_event_date": day_index_to_date(stayers["scenario"], stayers["event_day"]),
+        "followed_s7_trigger": stayers["type"].map(trigger_name), "filter_exit_cause": np.nan,
+    }
+)  # fmt: skip
+leavers_part = pd.DataFrame(
+    {
+        "scenario": leavers["scenario"], "user_id": leavers["user_id"], "followed_final_state": leavers["followed_state"],
+        "followed_event_date": day_index_to_date(leavers["scenario"], leavers["followed_day"]),
+        "followed_s7_trigger": leavers["trigger"].replace({"": np.nan}).where(leavers["outcome"] == "S7"), "filter_exit_cause": leavers["filter_exit_cause"],
+    }
+)  # fmt: skip
+followed_export_df = pd.concat([stayers_part, leavers_part], ignore_index=True)
+followed_export_df["scenario"] = followed_export_df["scenario"].map(SCENARIO_LABEL)
+followed_export_df.insert(2, "cohort", "day1")
+assert len(followed_export_df) == len(day1_spells) and not followed_export_df.duplicated(["scenario", "user_id"]).any()
+assert followed_export_df["followed_final_state"].isin(FOLLOWED_STATES).all()
+assert int(stayers["event_day"].max()) <= T_IDX and int(leavers["followed_day"].max()) <= T_IDX, "A followed or production event after t."
+print(f"Followed columns built for {len(followed_export_df):,} day-1 wallets ({len(leavers):,} leavers followed after the exit); exported in Section 18.")
+
+# %% [markdown]
+# **Reading (full run; baseline A, baseline B, stress A, stress B).**
+#
+# - **Who leaves.** Of the day-1 cohorts of 2,519, 266, 3,679 and 340 wallets, 114, 12, 128 and 14 end as `censored_filter_exit` (4.5%, 4.5%, 3.5%, 4.1%).
+# - **Exit causes** (first snapshot outside the filter): collateral mix 60, 6, 97, 11; debt no longer 100% stablecoin 37, 5, 23, 2; debt below the minimum 17, 1, 8, 1. **No leaver is absent from that snapshot and none qualifies for the other profile** (0 in `out_of_snapshot` and in `other_profile_label`): the exits are changes in the composition of the same position, not wallets that vanish or switch from A to B.
+# - **Followed outcome up to $t$.** `S7`: none in the baseline, 4 in stress A (3 by `liquidationCall` and 1 by $HF \le 1$) and none in stress B. `S1`: 10 in baseline A (8.8% of its leavers), none in baseline B, 7 in stress A (5.5%), none in stress B. The rest are open on $t$ (104, 12, 117 and 14 wallets, mostly in `S2`-`S4`; 4, 1, 4 and 1 of them with $HF \le 1$ and a debt below the minimum) and **no wallet is `unobserved`**: every leaver either has an event or is in the snapshot of $t$.
+# - **Dust and sensitivity.** The wallets with $HF \le 1$ and a debt below USD 100 at some snapshot of their follow-up (not counted as `S7`) are 5, 1, 5 and 1. If every $HF \le 1$ counted as `S7`, the leavers' `S7` would be 5, 1, 8 and 1 (instead of 0, 0, 4 and 0): small positions that the minimum debt leaves out.
+# - **Timing.** Days from the last observation in the filter to the arrival: `S1` median 8.5 days in baseline A (quartiles 3.25 and 12, maximum 20; 10 wallets) and 3 in stress A (quartiles 3 and 9, maximum 26; 7 wallets); the stress `S7` by `liquidationCall` arrive after 2 days (median; maximum 9; 3 wallets) and the one by $HF \le 1$ after 1 day.
+# - **Leavers against stayers** (`S7` and `S1` as a share of the group, and per 1,000 wallet-days at risk; the leavers only after the exit). Baseline A: stayers 0.62% `S7` (15 of 2,405; 0.22 per 1,000 days) and 11.4% `S1` (275; 4.03), leavers 0% (0 of 114) and 8.8% (10; 6.07 per 1,000 days). Baseline B: stayers 1.18% (3 of 254) and 8.3% (21), leavers 0 of 12 and 0 of 12 (195 wallet-days). Stress A: stayers 3.86% (137 of 3,551; 1.35 per 1,000 days) and 8.2% (291; 2.86), leavers 3.1% (4 of 128; 2.53 per 1,000 days) and 5.5% (7; 4.43). Stress B: stayers 4.0% (13 of 326) and 4.0% (13), leavers 0 of 14 and 0 of 14 (118 wallet-days). The leavers' wallet-days are few (1,647, 195, 1,581 and 118) and the events are 0 to 10 per cell, so the rates are imprecise and no interval is computed: in stress A the `S7` rate after the exit is about twice that of the stayers on 4 events, and in baseline A the `S1` rate is higher, but these figures do not allow concluding that the exit is uninformative or that it is informative.
+# - **Effect on the cohort.** With the leavers censored (production) or followed, the share of the day-1 cohort ending in `S7` is 0.60% and 0.60% in baseline A, 1.13% and 1.13% in baseline B, 3.72% and 3.83% in stress A (137 and 141 wallets) and 3.82% and 3.82% in stress B; in `S1`, 10.9% and 11.3% (275 and 285), 7.9% and 7.9%, 7.9% and 8.1% (291 and 298) and 3.8% and 3.8%. Following the leavers changes the cohort rates by about 0.1 percentage points in `S7` and at most 0.4 in `S1`, because the leavers are 3.5%-4.5% of each cohort and few of them have an event before $t$.
+# - **Scope.** This is an in-sample comparison up to $t$ and a day-1 cohort that leaves the filter for composition reasons; it tests the chain together with the assumption that leaving the filter does not inform about the outcome. An open wallet may still have an event after $t$ (it belongs to the out-of-time window). The comparison of the in-sample backtest with the three treatments of the leavers (censored in their last state, left out, followed) is made in notebook 04 from the four exported columns.
 
 # %% [markdown]
 # # Part D. Estimation
@@ -5442,6 +5747,8 @@ print(f"Section 17.5: daily, difference and {HORIZON_DAYS}-day credibility matri
 #
 # Collateral is split by asset group (`eth_core_usd` includes the ETH liquid staking tokens, `wbtc_usd`, `uni_usd`, `link_usd`, `stable_usd`) and summarised by the collateral-weighted `lt_w` and `lb_w`. For every `S7` entry linked to a row, `s7_trigger` gives its trigger (`hf` or `liquidation_call`), `hf_at_s7_entry` the Health Factor of the entry day, and `days_s7_to_liquidation` the days from the first snapshot with $HF \le 1$ to the first `liquidationCall`. If the entry was triggered by a `liquidationCall` and the snapshot $HF$ of that day is above 1 (the liquidation already restored it), `hf_at_s7_entry` takes the $HF$ of the previous day's snapshot and `hf_at_s7_entry_prev_day` is `True`. A `liquidationCall` entry has no snapshot with $HF \le 1$ (crossing and liquidation fall in the same daily interval), so its `days_s7_to_liquidation` is 0; for an `hf` entry it is `NaN` when no liquidation follows within the window. **Use of the trigger downstream:** the previous-day $HF$ of a `liquidation_call` entry is above 1 by construction, so the LGD module should treat those entries with $HF_{entry} = 1$ (the Health Factor at the moment of the liquidation) and keep the observed $HF$ for `hf` entries.
 #
+# **Four columns appended at the end of file 2 (Section 9.6, the day-1 cohort followed outside the profile filter).** The existing columns and the row order are unchanged. `followed_final_state` (text): the state of the wallet at the end of its follow-up; for the day-1 wallets that left the filter (`exit_reason = censored_filter_exit`) it is the followed outcome up to the snapshot of $t$: `S7`, `S1`, the Health Factor state of an open wallet on $t$ (`S2`-`S6`), `hf_le_1_dust` (open with $HF \le 1$ and a debt below the minimum), `open_debt_below_1` (open with a debt below USD 1) or `unobserved` (gone from the snapshots without a `repay`); for the other day-1 wallets it repeats `final_state`. `followed_event_date` (text, `YYYY-MM-DD`): the date of the arrival at `S7` or `S1`, the date of $t$ for an open wallet, or the date of the last snapshot seen for `unobserved`; for the other day-1 wallets it repeats `event_date`. `followed_s7_trigger` (text): `hf` or `liquidation_call` when `followed_final_state = S7`, empty otherwise (for the day-1 wallets that did not leave the filter it repeats `s7_trigger`). `filter_exit_cause` (text): for the leavers, the first reason that applies at the first snapshot outside the filter (`out_of_snapshot`, `debt_below_min`, `debt_not_100pct_stable`, `other_profile_label`, `collateral_mix`); empty for the other day-1 wallets. All four are empty on the rows of the `valuation` cohort. `validate_followed_columns` checks them before the write and after the round trip.
+#
 # **3. `markov_credibility_not_for_prod.csv`.** One row per `(scenario, class, state)` with the class in `ACTIVE_CLASSES` (A, B and the auxiliary classes; `role` is `profile` or `auxiliary`) and the origin state S2-S6: the exposure `n` (transitions from the state), the Bühlmann-Straub variance components of the row (`epv`, `vhm`, `vhm_nonpositive`), the credibility constant `k` with its source `k_source` (`SELECTED_K_SOURCE`, Sections 16-17: `bs` or `oos`) and the credibility factor `z`; the daily row of the empirical matrix of the class (`p_emp_S1..p_emp_S7`, empty where `n` is 0), of the collective (`p_col_S1..p_col_S7`, the same for every class of the scenario) and of the credibility matrix (`p_cred_S1..p_cred_S7`); and the 30-day PD of the empirical and of the credibility matrix (`pd30_emp`, `pd30_cred`) with the 95% wallet-bootstrap interval of the latter (`pd30_cred_lo`, `pd30_cred_hi`, the bootstrap that re-estimates $k$). It is written by a separate cell after the two files above, which are not touched; `validate_credibility_table` checks the column set, that the probabilities are in $[0, 1]$ and that the rows sum to 1, before and after the exact round trip.
 #
 # Before writing, the cell checks the tables; after writing, both files are read back to confirm an exact round trip, and $\mathbf{N}$, $\mathbf{P}^{30}$, the intervals and the `exit_reason` counts are recomputed from the files and compared with the values in memory.
@@ -5639,6 +5946,32 @@ def validate_cohorts_table(cohorts: pd.DataFrame) -> None:
     )
 
 
+def attach_followed_columns(cohorts: pd.DataFrame, followed: pd.DataFrame) -> pd.DataFrame:
+    """Append the four followed columns of Section 9.6 at the end of the cohort table (day-1 rows by scenario and wallet; valuation rows stay empty)."""
+    keys = ["scenario", "user_id", "cohort"]
+    assert not followed.duplicated(keys).any(), "Duplicated wallets in the followed table."
+    out = cohorts.merge(followed[keys + FOLLOWED_COLUMNS], on=keys, how="left", validate="many_to_one")
+    assert len(out) == len(cohorts) and (out[keys].to_numpy() == cohorts[keys].to_numpy()).all(), "The merge changed the rows or their order."
+    return out[list(cohorts.columns) + FOLLOWED_COLUMNS]
+
+
+def validate_followed_columns(cohorts: pd.DataFrame) -> None:
+    """Checks of the four followed columns: day-1 rows filled, valuation rows empty, production outcome repeated outside the leavers."""
+    day1 = cohorts["cohort"] == "day1"
+    assert cohorts.loc[~day1, FOLLOWED_COLUMNS].isna().all().all(), "A valuation row has a followed column."
+    rows = cohorts.loc[day1]
+    assert rows["followed_final_state"].isin(FOLLOWED_STATES).all() and rows["followed_event_date"].notna().all()
+    leaver = rows["exit_reason"] == "censored_filter_exit"
+    assert rows.loc[leaver, "filter_exit_cause"].isin(EXIT_CAUSES).all() and rows.loc[~leaver, "filter_exit_cause"].isna().all()
+    assert (rows.loc[~leaver, "followed_final_state"] == rows.loc[~leaver, "final_state"]).all(), "A non-leaver does not repeat the production state."
+    assert (rows.loc[~leaver, "followed_event_date"] == rows.loc[~leaver, "event_date"]).all(), "A non-leaver does not repeat the production date."
+    is_s7 = rows["followed_final_state"] == "S7"
+    assert rows.loc[is_s7, "followed_s7_trigger"].isin(["hf", "liquidation_call"]).all() and rows.loc[~is_s7, "followed_s7_trigger"].isna().all()
+    assert (rows.loc[~leaver & is_s7, "followed_s7_trigger"] == rows.loc[~leaver & is_s7, "s7_trigger"]).all(), "A non-leaver changes the production trigger."
+    assert (rows.loc[leaver, "followed_event_date"] > rows.loc[leaver, "date"]).all(), "A followed event not after the first day."
+    assert (rows.loc[leaver, "followed_event_date"] >= rows.loc[leaver, "event_date"]).all(), "A followed event before the last observation in the filter."
+
+
 def write_csv_exact(table: pd.DataFrame, output_path: Path) -> pd.DataFrame:
     """Write a table to CSV and return it read back with exact float parsing."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -5663,6 +5996,9 @@ if len(thin_rows):
     print(thin_rows.to_string(index=False))
 cohorts_df = build_wallet_cohorts_table(chain)
 validate_cohorts_table(cohorts_df)
+cohorts_df = attach_followed_columns(cohorts_df, followed_export_df)  # Section 9.6: four columns appended at the end; the existing ones and the row order are untouched
+assert list(cohorts_df.columns) == COHORT_COLUMNS + FOLLOWED_COLUMNS
+validate_followed_columns(cohorts_df)
 
 segment_reloaded = write_csv_exact(segment_params_df, SEGMENT_EXPORT_PATH)
 cohorts_reloaded = write_csv_exact(cohorts_df, COHORT_EXPORT_PATH)
@@ -5853,13 +6189,13 @@ print(f"  partial liquidations: {PARTIAL_LIQ_EXPORT_PATH.resolve()}  ({len(parti
 #
 # What the notebook delivers, section by section (no new numbers: the figures are in the tables above and in the exports).
 #
-# - **Panel and trajectories (Parts B-C).** The pure A and B wallets of each scenario, their daily states and the exit reason of every spell (`S1_repay`, `S7_hf`, `S7_liquidation_call`, `censored_filter_exit`, `censored_window_end`). Sections 9 and 9.1 report the sample sizes, the informative-censoring check and the `S7` outcomes that $\mathbf{N}$ does not see; Section 9.3 splits the arrivals at `S7` (liquidation or eligibility for liquidation) into only $HF \le 1$, only `liquidationCall` and both, and reconciles the counts; Section 9.4 describes the liquidation calls dated before $t$ (collateral seized, debt covered, snapshots around the event) and Section 9.5 the partial liquidations (share of the debt covered, position left open on $d+1$, repeated liquidations, where the uncovered debt appears). Sections 2.6 and 6.1 fix the timeline of the valuation and check that no day after $t$ enters the labels.
+# - **Panel and trajectories (Parts B-C).** The pure A and B wallets of each scenario, their daily states and the exit reason of every spell (`S1_repay`, `S7_hf`, `S7_liquidation_call`, `censored_filter_exit`, `censored_window_end`). Sections 9 and 9.1 report the sample sizes, the informative-censoring check and the `S7` outcomes that $\mathbf{N}$ does not see; Section 9.3 splits the arrivals at `S7` (liquidation or eligibility for liquidation) into only $HF \le 1$, only `liquidationCall` and both, and reconciles the counts; Section 9.4 describes the liquidation calls dated before $t$ (collateral seized, debt covered, snapshots around the event) and Section 9.5 the partial liquidations (share of the debt covered, position left open on $d+1$, repeated liquidations, where the uncovered debt appears). Section 9.6 follows the day-1 wallets that leave the profile filter up to $t$ with the snapshots of all borrowers (exit cause, followed outcome, `S7` and `S1` rates of leavers against stayers). Sections 2.6 and 6.1 fix the timeline of the valuation and check that no day after $t$ enters the labels.
 # - **Matrices (Section 10).** Four daily matrices $\mathbf{P}$ (baseline and stress, profiles A and B) with their count matrices $\mathbf{N}$. The `S1` and `S7` rows are the identity by definition; an origin state with fewer than `MIN_ROW_DEPTH` transitions is flagged as thin, and one without transitions has no estimate.
 # - **PD (Section 11).** $\text{PD}_i = [\mathbf{P}^{30}]_{i,S7}$ by origin state with the 95% wallet-bootstrap interval. Read the thin rows together with their interval. Section 11.3 audits the data behind every row (events, rule of three, share of bootstrap replicates with PD = 0, concentration in the top wallets, transitions needed for a $\pm 50\%$ interval).
 # - **Auxiliary credibility classes (Sections 6.1, 9.2 and the end of 11.2).** The WBTC, AAVE and GOV classes (panel, chains, class sizes against the pre-registered minimum of 50 wallets on $t$, and the AAVE-into-GOV rule) and the objects `CLASS_TRANSITIONS` and `CLASS_WALLET_COUNTS` for the five classes. They enter only the credibility part (Sections 15-17) and its export; the A and B exports of Section 18 are unchanged.
 # - **Calibration window (Section 12).** The sub-window comparison (days 1-15 versus 16-30, and rolling 10-day windows) shows whether the PD by state moves inside the 30-day window. The out-of-sample selection compares the window lengths of `WINDOW_GRID` by the one-day-ahead log score over the origins $t-30, \dots, t-1$ and applies the 1-SE rule to pick one $W^*$; Section 12.3 shows its impact on the PD. `CALIBRATION_DAYS` stays 30 until the author and the tutor decide, and the 30 extra days of history are used only for this selection.
 # - **Robustness (Part E).** Section 13 shows how the PD moves when the intermediate cut points are shifted by $\pm 0.05$ and Section 14 when the minimum debt rises to USD 1,000: they tell whether those choices matter for the thesis.
 # - **Credibility across collateral classes (Part F, Sections 15-17).** The daily worsening series of every class, origin state and day, the Bühlmann-Straub variance components of each row and scenario (EPV, VHM, $k$, $Z$), the credibility matrices of the five classes with the collective of the scenario, the 30-day PD of the credibility matrix against the empirical one with a wallet bootstrap that re-estimates $k$, the rule when the variance of the hypothetical means is not positive, the out-of-sample evaluation and the pre-registered rule for the common $k$, and the extensions reported in 17.4 (extended grid of $k$, Bühlmann-Straub with wallets as periods, the case of every row), which do not change the result of 17.3. Section 17.5 shows the daily and 30-day credibility matrices of $k = 3000$ and of wallets as periods for the four segments, and their difference with the empirical matrices; the two estimators are reported side by side and neither is selected here. Profiles A and B are the segments of the thesis; the auxiliary classes only inform the variance components and the collective and appear in an annex.
-# - **Exports (Section 18).** `markov_segment_params_not_for_prod.csv`, `markov_wallet_cohorts_not_for_prod.csv` (with the liquidation bonus of each collateral group) and `markov_credibility_not_for_prod.csv`, checked by an exact round trip. `markov_credibility_wallets_not_for_prod.csv` holds the second credibility estimator, wallets as periods (Section 17.4), with the same schema and `k_source = "bs_wallets"`; the two are reported at the same level. `markov_liquidation_observations_not_for_prod.csv` and `markov_liquidation_daily_risk_not_for_prod.csv` hold the liquidation calls dated in $[t-60, t-1]$ (Section 9.4), and `markov_partial_liquidations_not_for_prod.csv` the same calls by wallet and day with the position left open on $d+1$ and the later liquidation dates (Section 9.5). A sample run writes under `data/sample/02_interim/` and its figures are not estimates (the sample is stratified, not representative).
+# - **Exports (Section 18).** `markov_segment_params_not_for_prod.csv`, `markov_wallet_cohorts_not_for_prod.csv` (with the liquidation bonus of each collateral group and the four followed columns of Section 9.6) and `markov_credibility_not_for_prod.csv`, checked by an exact round trip. `markov_credibility_wallets_not_for_prod.csv` holds the second credibility estimator, wallets as periods (Section 17.4), with the same schema and `k_source = "bs_wallets"`; the two are reported at the same level. `markov_liquidation_observations_not_for_prod.csv` and `markov_liquidation_daily_risk_not_for_prod.csv` hold the liquidation calls dated in $[t-60, t-1]$ (Section 9.4), and `markov_partial_liquidations_not_for_prod.csv` the same calls by wallet and day with the position left open on $d+1$ and the later liquidation dates (Section 9.5). A sample run writes under `data/sample/02_interim/` and its figures are not estimates (the sample is stratified, not representative).
 #
 # Open points: the out-of-time backtest (the final test) uses the `oot_*` columns of the cohort export; the choice between the two credibility estimators is left to temporal evaluations at valuation dates before $t$; the `S7` outcomes without an entry transition (Sections 9.1 and 9.3) should be reported apart in the in-sample backtest.

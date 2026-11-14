@@ -160,6 +160,110 @@ def test_summary_counts() -> None:
     assert ab["wallet-days"] == 2  # only w1 was profile A or B
 
 
+FOLLOWED_NAMES = [
+    "MIN_DEBT_USD", "DUST_DEBT_USD", "LIQUIDATION_HF_THRESHOLD", "HF_STATE_BINS", "HF_STATE_LABELS", "STATE_ORDER", "TRANSIENT_STATES",
+    "EXIT_CAUSES", "map_health_factor_to_state", "followed_outcome", "followed_state_label", "classify_exit_cause",
+]  # fmt: skip
+exec_defs(NS, MARKOV_PY, FOLLOWED_NAMES)
+followed = NS["followed_outcome"]
+EMPTY = np.array([], dtype="int64")
+FIRST_ORIGIN, END_DAY = 10, 20  # last observation in the filter on day 10, t = day 20
+
+
+def _snapshots(days: range, debt: float = 300.0, hf: float = 1.4) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    days_array = np.array(list(days), dtype="int64")
+    return days_array, np.full(len(days_array), debt), np.full(len(days_array), hf)
+
+
+def _follow(days, debt, hf, liq=EMPTY, repay=EMPTY, **kwargs) -> dict:
+    return followed(days, debt, hf, np.asarray(liq, dtype="int64"), np.asarray(repay, dtype="int64"), FIRST_ORIGIN, END_DAY, **kwargs)
+
+
+def test_followed_liquidation_first() -> None:
+    result = _follow(*_snapshots(range(11, 21)), liq=[12, 17], repay=[15])
+    assert result["outcome"] == "S7" and result["trigger"] == "liquidation_call" and result["followed_day"] == 13  # dated 12, arrives 13
+
+
+def test_followed_hf_with_dust_is_not_s7() -> None:
+    days, debt, hf = _snapshots(range(11, 21))
+    debt[3], hf[3] = 50.0, 0.9  # day 14: HF <= 1 with a debt below USD 100
+    result = _follow(days, debt, hf)
+    assert result["outcome"] == "open" and result["dust_hf_le_1"] and result["followed_day"] == END_DAY
+    assert NS["followed_state_label"](result["outcome"], result["debt_end"], result["hf_end"]) == "S4"  # HF 1.4 on t
+    sensitivity = _follow(days, debt, hf, s7_min_debt_usd=0.0)  # every HF <= 1 counts
+    assert sensitivity["outcome"] == "S7" and sensitivity["trigger"] == "hf" and sensitivity["followed_day"] == 14
+    debt[3] = 100.0  # at the minimum the HF <= 1 is an S7
+    assert _follow(days, debt, hf)["outcome"] == "S7"
+
+
+def test_followed_repay_then_absent_is_s1() -> None:
+    days, debt, hf = _snapshots(range(11, 16))  # present until day 15, absent from day 16
+    result = _follow(days, debt, hf, repay=[15])
+    assert result["outcome"] == "S1" and result["followed_day"] == 16 and result["trigger"] == ""
+    assert _follow(days, debt, hf, repay=[])["outcome"] == "unobserved"  # absent without a repay
+    days, debt, hf = _snapshots(range(11, 21))
+    assert _follow(days, debt, hf, repay=[15])["outcome"] == "open"  # the debt after the repay is still above USD 1
+    debt[5] = 1.0  # day 16: debt of exactly USD 1 after the repay
+    assert _follow(days, debt, hf, repay=[15])["outcome"] == "S1"
+
+
+def test_followed_same_interval_precedence() -> None:
+    days, debt, hf = _snapshots(range(11, 21))
+    debt[5], hf[5] = 200.0, 0.9  # day 16 snapshot: HF <= 1 with enough debt
+    both = _follow(days, debt, hf, liq=[15])
+    assert both["outcome"] == "S7" and both["trigger"] == "hf" and both["followed_day"] == 16  # the HF trigger, as in the chain
+    days, debt, hf = _snapshots(range(11, 16))
+    tie = _follow(days, debt, hf, liq=[15], repay=[15])  # liquidation and repay in the same interval, wallet absent on day 16
+    assert tie["outcome"] == "S7" and tie["trigger"] == "liquidation_call" and tie["followed_day"] == 16
+
+
+def test_followed_open_and_unobserved() -> None:
+    days, debt, hf = _snapshots(range(11, 21))
+    result = _follow(days, debt, hf)
+    assert result["outcome"] == "open" and not result["dust_hf_le_1"] and result["followed_day"] == END_DAY
+    days, debt, hf = _snapshots(range(11, 14))
+    result = _follow(days, debt, hf)
+    assert result["outcome"] == "unobserved" and result["followed_day"] == 13  # the last snapshot seen
+    assert _follow(EMPTY, np.array([]), np.array([]))["followed_day"] == FIRST_ORIGIN
+    gap = _follow(*_snapshots([13, 20]))  # absent in between without a repay, present on t
+    assert gap["outcome"] == "open"
+
+
+def test_followed_never_reads_t_or_later() -> None:
+    days, debt, hf = _snapshots(range(11, 21))
+    assert _follow(days, debt, hf, liq=[20, 25], repay=[20])["outcome"] == "open"  # events dated t or later are not read
+    try:
+        _follow(*_snapshots(range(11, 22)))
+    except ValueError:
+        return
+    raise AssertionError("A snapshot after t must be rejected.")
+
+
+def test_followed_state_labels() -> None:
+    label = NS["followed_state_label"]
+    assert label("S7", np.nan, np.nan) == "S7" and label("S1", np.nan, np.nan) == "S1" and label("unobserved", np.nan, np.nan) == "unobserved"
+    assert label("open", 0.5, np.inf) == "open_debt_below_1"
+    assert label("open", 1.0, 0.8) == "hf_le_1_dust"  # debt of exactly USD 1 has a state; HF <= 1 below the minimum is dust
+    assert label("open", 500.0, 2.5) == "S2" and label("open", 500.0, 1.4) == "S4" and label("open", 500.0, 1.05) == "S6" and label("open", 500.0, 1.10) == "S5"
+    try:
+        label("closed", 1.0, 1.0)
+    except ValueError:
+        return
+    raise AssertionError("An unknown outcome must be rejected.")
+
+
+def test_exit_cause_order() -> None:
+    classify = NS["classify_exit_cause"]
+    present = np.array([False, True, True, True, True, True])
+    debt = np.array([np.nan, 50.0, 500.0, 500.0, 500.0, 500.0])
+    stable_ok = np.array([False, False, False, True, True, True])
+    other = np.array([True, True, True, True, False, False])
+    own = np.array([False, False, False, False, False, False])
+    causes = classify(present, debt, stable_ok, other, own)
+    assert list(causes) == ["out_of_snapshot", "debt_below_min", "debt_not_100pct_stable", "other_profile_label", "collateral_mix", "collateral_mix"]
+    assert list(classify(np.array([True]), np.array([500.0]), np.array([True]), np.array([False]), np.array([True]))) == ["in_filter_UNEXPECTED"]
+    assert list(classify(np.array([True]), np.array([100.0]), np.array([True]), np.array([True]), np.array([True]))) == ["in_filter_UNEXPECTED"]  # in its own filter: not a leaver
+
 def main() -> int:
     tests = {k: v for k, v in globals().items() if k.startswith("test_") and callable(v)}
     failures = 0
