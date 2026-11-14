@@ -34,9 +34,11 @@
 # 7. One consolidated parameter table per scenario ($u^*$, $\xi$, $\sigma$, $ES_{0.99}$).
 # 8. The **break-even price shocks** implied by the real Aave parameters (Section 16) and their comparison with the $ES_{0.99}$ price shock at the one-day horizon (Section 17).
 # 9. The **tail-averaged LGD** (Section 18): the LGD of a liquidated position averaged over the tail instead of evaluated at the mean tail shock ($p = 0.99$, $h = 1$).
-# 10. **GARCH-EVT** (Section 19, McNeil and Frey, 2000): the conditional tail of the one-day loss for the day after $t$. Volatility clustering (ACF and Ljung-Box), GARCH(1,1) by quasi-maximum likelihood, diagnostics of the standardised residuals, POT/GPD on their upper tail, the conditional $VaR_{0.99}$, $ES_{0.99}$ and price shock compared with the unconditional ones and with the break-evens, and the single-asset LGD at $HF = 1$ on the conditional tail nodes (LGD7); the estimation uncertainty of the conditional ES, price shock and LGD7 (residual-excess bootstrap and parametric bootstrap of the two stages); and a backtest of the one-day $VaR$ of the unconditional EVT, GARCH-normal and GARCH-EVT models (Kupiec, Christoffersen and the exceedance-residual test of the ES); the sensitivity of LGD6 and LGD7 to the GPD shape $\xi$ (Section 19.9); and the quantile of the loss on the days with liquidations, which supports conditioning the severity on the tail (Section 19.10).
+# 10. **GARCH-EVT** (Section 19, McNeil and Frey, 2000): the conditional tail of the one-day loss for the day after $t$. Volatility clustering (ACF and Ljung-Box), GARCH(1,1) by quasi-maximum likelihood, diagnostics of the standardised residuals, POT/GPD on their upper tail, the conditional $VaR_{0.99}$, $ES_{0.99}$ and price shock compared with the unconditional ones and with the break-evens, and the single-asset LGD at $HF = 1$ on the conditional tail nodes (LGD3); the estimation uncertainty of the conditional ES, price shock and LGD3 (residual-excess bootstrap and parametric bootstrap of the two stages); and a backtest of the one-day $VaR$ of the unconditional EVT, GARCH-normal and GARCH-EVT models (Kupiec, Christoffersen and the exceedance-residual test of the ES); the sensitivity of LGD2 and LGD3 to the GPD shape $\xi$ (Section 19.9); and the liquidation days of the 60 days before $t$ placed in the conditional distribution of the daily loss, with an empirical (G) and a logistic (L) severity conditional on liquidation, an exploratory comparison with the tail severity that is judged against the realised uncovered debt (Section 19.10).
 # 11. **Appendix: discarded alternatives** (Sections 20-23), kept as sensitivities and not as LGD candidates: $ES_p$ at $p \in \{0.995, 0.999\}$, the ES of the $h$-day loss by Monte Carlo ($h$ = 2, 3, 5), and the break-even comparison and the tail-averaged LGD at those levels and horizons.
-# 12. **Exports** (Section 24): the manual test dumps, among them the tail shock nodes (unconditional and GARCH-EVT) that notebook 04 needs to compute the tail-averaged LGD for whole portfolios, and the GARCH-EVT parameters with their bootstrap intervals and the VaR backtest.
+# 12. **Exports** (Section 24): the manual test dumps, among them the tail shock nodes (unconditional and GARCH-EVT) that notebook 04 needs to compute the tail-averaged LGD for whole portfolios, the GARCH-EVT parameters with their bootstrap intervals, the VaR backtest, and the nodes and summary of the liquidation-conditional severity of Section 19.10.
+#
+# **What the severity is.** The LGD of this notebook is a loss measure under a conservative **tail severity** with explicit assumptions: a stylised liquidation that starts from $HF = 1$, a full one-day price move, and comonotonic assets. It is not the expected loss conditional on the liquidation event. LGD3 (the loss averaged over the GARCH-EVT conditional tail, Section 19) is the main specification, LGD2 (the same average over the unconditional tail, Section 18) the unconditional comparison, and LGD1 (the loss at the mean tail shock, Section 17) the reference that shows the effect of the non-linearity. The choice rests on the economic and statistical arguments of Sections 18-19 (a convex payoff, a volatility forecast that sets the level of the risk), not on the fact that an alternative gives positive losses. Section 19.10 asks, with the liquidations observed before $t$, whether a severity conditional on liquidation can be supported by the data. A known limitation of all the variants: they apply the full daily fall from $HF = 1$, while part of that fall may have caused the crossing of $HF = 1$ and is then applied a second time.
 #
 # The main flow (Sections 1-19) covers what the thesis keeps; the appendix (Sections 20-23) holds the discarded alternatives; every file write is in the last section.
 #
@@ -277,6 +279,18 @@ display(price_coverage_df)
 # so that large positive values of $X_t$ are severe crashes.
 #
 # **EVT window (information set at 00:00 UTC of $t$).** The loss indexed by the candle date $d$ is $-\ln(\text{close}_d / \text{close}_{d-1})$, the return over the 24 hours that start at $d$ 00:00 UTC. The losses are computed on the full close series and the window keeps the `EVT_WINDOW_RETURNS` = 730 losses whose candle date is at most $t - 1$, i.e. dates $t - 730, \dots, t - 1$: the last one is the return that closes at 00:00 UTC of $t$, the first one needs the close of the candle dated $t - 731$. The loss of the candle dated $t$ (the first day after the information set, which in the stress scenario contains the crash of 5 August 2024) is **excluded**. The window must have exactly 730 losses and no calendar gaps, otherwise the selection fails. The table below reports the empirical moments and quantiles of $X_t$ over that window; positive skewness and large excess kurtosis are the first evidence of tails heavier than the Gaussian.
+#
+# **Timeline.** Every estimate of the notebook is made at the valuation instant, 00:00 UTC of $t$.
+#
+# | Object | Dated | Used in an estimate? |
+# |---|---|---|
+# | First loss of the EVT window | $t - 730$ | yes |
+# | Last candle of the EVT window and of the GARCH fit (the return that closes at the valuation instant) | $t - 1$ | yes |
+# | Liquidation events and snapshots of Section 19.10 | events $t - 60, \dots, t - 1$; snapshots up to $t$ | yes |
+# | Candle dated $t$ (the day after the information set, forecast by the GARCH) | $t$ | **never** |
+# | Anything dated after $t$ | $> t$ | **never** (out-of-time validation of notebook 02) |
+#
+# An event dated $d$ happens between the snapshots of $d$ and $d + 1$, so an event dated $t$ or later happens after the valuation instant.
 
 # %%
 def compute_log_losses(close: pd.Series) -> pd.Series:
@@ -1838,6 +1852,11 @@ plot_lgd_bootstrap(FIGURE_SYMBOL)
 
 
 # %% [markdown]
+# **How to read the three severities (Sections 17-19).** The LGD of a liquidated position is a stop-loss on the price shock, and the three measures differ in the shock that goes into it: LGD1 evaluates it at the mean tail shock (Section 17), LGD2 averages it over the unconditional tail (Section 18) and LGD3 over the GARCH-EVT conditional tail (Section 19). LGD1 is the reference that shows what the non-linearity does; LGD2 is the unconditional comparison; LGD3 is the main specification, because it sets the level of the shock with the volatility forecast for the day after $t$. All three are a **conservative tail severity** under explicit assumptions (a stylised liquidation that starts from $HF = 1$, a full one-day price move, comonotonic assets), not the expected loss conditional on the liquidation event; Section 19.10 explores that alternative with the observed liquidations. The reason to prefer LGD3 is economic and statistical (the convexity of the payoff and a risk level that follows the volatility), not that another specification happens to give a positive loss. Known limitation: part of the daily fall may have caused the crossing of $HF = 1$ and is applied again from $HF = 1$.
+#
+# **UNI.** In the UNI residuals no threshold of the band gives a positive shape in the baseline and stress fits (the flattest point of the band is retained and $\hat\xi < 0$, a boundary parameter with a bounded tail), and its losses show no volatility clustering (Section 19.1), so its $\sigma_{t+1}$ is the least reliable of the four assets. Both the boundary parameter and a possible asymmetry (a larger response of the volatility to falls than to rises, which a symmetric GARCH(1,1) does not capture) are limitations of the UNI results; no explanation of the baseline LGD of UNI by a particular price episode is offered.
+
+# %% [markdown]
 # ## 19. GARCH-EVT: conditional tail of the one-day loss (McNeil and Frey, 2000)
 #
 # **Why a conditional model.** Sections 4-12 fit the POT/GPD model to the raw log-losses, which assumes that the 730 losses are i.i.d. Daily crypto losses show volatility clustering, so the unconditional ES is an average over the volatility regimes of the window: it does not react to the volatility on the valuation date, the two windows overlap by about 19 months, and the stress ES can come out below the baseline one (Section 14). The two-stage GARCH-EVT model of McNeil and Frey (2000) keeps the long history only for the parameters and the **shape** of the tail; the **level** of the risk measure is set by the volatility forecast for the day after $t$. The model is fitted on the same 730 losses of Section 3, for every asset and scenario (8 fits).
@@ -2516,11 +2535,11 @@ else:
 # The conditional tail nodes $s(u_j)$, $j = 1, \dots, 1000$, at $p$ = 0.99, $h$ = 1 are built for every scenario and asset (`garch_tail_node_df`; Section 24.3 appends them to the tail-node export as `method = "garch_evt"`). The table reports, for every collateral symbol, the single-asset LGD at $HF_{entry} = 1$ (`lgd_single_asset_hf1`) in four versions that separate the two Jensen effects and the point-in-time effect:
 #
 # - **LGD1**: the LGD at the unconditional ES price shock (Section 17);
-# - **LGD6**: the unconditional tail-averaged LGD (Section 18; second Jensen);
+# - **LGD2**: the unconditional tail-averaged LGD (Section 18; second Jensen);
 # - **LGD1-cond**: the LGD at the conditional ES price shock (the point-in-time effect on the plug-in LGD);
-# - **LGD7**: the LGD averaged over the conditional nodes (second Jensen on the conditional tail). It is never below LGD1-cond, because the LGD is convex in the shock and the mean of the nodes is the conditional ES price shock.
+# - **LGD3**: the LGD averaged over the conditional nodes (second Jensen on the conditional tail). It is never below LGD1-cond, because the LGD is convex in the shock and the mean of the nodes is the conditional ES price shock.
 #
-# LGD1 $\to$ LGD6 is the second Jensen inequality in the unconditional model; LGD6 $\to$ LGD7 is the effect of conditioning on the volatility of the valuation date, and LGD1-cond isolates it from the second Jensen. `lgd7_share_beyond_sample` is the part of LGD7 that comes from nodes with $u > 1 - 1/n$, whose return period exceeds the 730 observations of the window (an extrapolation of the residual GPD), computed as in Section 18. The figure shows the tail quantile of the price shock against its return period $1/(1-u)$, unconditional and conditional, with the break-evens.
+# LGD1 $\to$ LGD2 is the second Jensen inequality in the unconditional model; LGD2 $\to$ LGD3 is the effect of conditioning on the volatility of the valuation date, and LGD1-cond isolates it from the second Jensen. `lgd3_share_beyond_sample` is the part of LGD3 that comes from nodes with $u > 1 - 1/n$, whose return period exceeds the 730 observations of the window (an extrapolation of the residual GPD), computed as in Section 18. The figure shows the tail quantile of the price shock against its return period $1/(1-u)$, unconditional and conditional, with the break-evens.
 
 # %%
 garch_tail_node_lookup: dict[tuple[str, str], np.ndarray] = {
@@ -2550,16 +2569,16 @@ for (scenario_key, asset), shocks in garch_tail_node_lookup.items():
 
 
 def garch_lgd_table() -> pd.DataFrame:
-    """LGD1, LGD6, LGD1-cond and LGD7 of every collateral symbol (single asset, HF_entry = 1, p = 0.99, h = 1)."""
+    """LGD1, LGD2, LGD1-cond and LGD3 of every collateral symbol (single asset, HF_entry = 1, p = 0.99, h = 1)."""
     rows: list[dict[str, object]] = []
     for (scenario_key, asset, symbol), parameters in breakeven_df.iterrows():
         lt, lb = parameters["lt"], parameters["lb"]
         shock_cond = float(garch_results_df.loc[(scenario_key, asset), "es99_price_shock_cond"])
         nodes = garch_tail_node_lookup[(scenario_key, asset)]
         lgd_nodes = lgd_single_asset_hf1(nodes, lt, lb)
-        lgd1_cond, lgd7 = float(lgd_single_asset_hf1(shock_cond, lt, lb)), float(lgd_nodes.mean())
-        if lgd7 < 0.0 or lgd7 < lgd1_cond - 1e-12:
-            raise ValueError(f"[{scenario_key}] {symbol}: LGD7 = {lgd7:.6f} is negative or below LGD1-cond = {lgd1_cond:.6f} (Jensen)")
+        lgd1_cond, lgd3 = float(lgd_single_asset_hf1(shock_cond, lt, lb)), float(lgd_nodes.mean())
+        if lgd3 < 0.0 or lgd3 < lgd1_cond - 1e-12:
+            raise ValueError(f"[{scenario_key}] {symbol}: LGD3 = {lgd3:.6f} is negative or below LGD1-cond = {lgd1_cond:.6f} (Jensen)")
         beyond_sample = 1.0 / (1.0 - tail_nodes(CONFIDENCE_LEVEL)) > losses[scenario_key][asset].size
         rows.append(
             {
@@ -2569,11 +2588,11 @@ def garch_lgd_table() -> pd.DataFrame:
                 "es_price_shock_cond": shock_cond,
                 "breakeven_with_bonus": parameters["breakeven_with_bonus"],
                 "lgd1": headline_lgd.loc[(scenario_key, symbol), "lgd_hf1"],
-                "lgd6": headline_lgd.loc[(scenario_key, symbol), "lgd_tail_hf1"],
+                "lgd2": headline_lgd.loc[(scenario_key, symbol), "lgd_tail_hf1"],
                 "lgd1_cond": lgd1_cond,
-                "lgd7": lgd7,
+                "lgd3": lgd3,
                 "tail_share_above_breakeven_cond": float((lgd_nodes > 0.0).mean()),
-                "lgd7_share_beyond_sample": float(lgd_nodes[beyond_sample].sum() / lgd_nodes.sum()) if lgd_nodes.sum() > 0 else np.nan,
+                "lgd3_share_beyond_sample": float(lgd_nodes[beyond_sample].sum() / lgd_nodes.sum()) if lgd_nodes.sum() > 0 else np.nan,
             }
         )
     return pd.DataFrame(rows).set_index(["scenario", "aave_symbol"])
@@ -2582,9 +2601,9 @@ def garch_lgd_table() -> pd.DataFrame:
 garch_lgd_df = garch_lgd_table()
 display(
     garch_lgd_df.style.format("{:.2%}", na_rep="-")
-    .set_caption(f"Single-asset LGD at HF = 1: LGD1 and LGD6 (unconditional) versus LGD1-cond and LGD7 (GARCH-EVT), p = {CONFIDENCE_LEVEL}, h = 1")
+    .set_caption(f"Single-asset LGD at HF = 1: LGD1 and LGD2 (unconditional) versus LGD1-cond and LGD3 (GARCH-EVT), p = {CONFIDENCE_LEVEL}, h = 1")
 )
-print("LGD7 >= LGD1-cond and LGD7 >= 0 for all collateral symbols")
+print("LGD3 >= LGD1-cond and LGD3 >= 0 for all collateral symbols")
 
 
 # %%
@@ -2616,14 +2635,14 @@ plot_conditional_tail_nodes()
 
 
 # %% [markdown]
-# ### 19.7 Estimation uncertainty of the conditional ES, price shock and LGD7
+# ### 19.7 Estimation uncertainty of the conditional ES, price shock and LGD3
 #
-# Sections 19.2-19.6 report point estimates. For every asset and scenario, two 95% percentile intervals at $p$ = 0.99 say how much of the conditional $ES_{0.99,t+1}$, of the conditional ES price shock and of the single-asset LGD7 at $HF_{entry} = 1$ (LT and LB of the reserve named after the asset, `LGD_REFERENCE_SYMBOL`; the LGD7 table also has `wstETH`) is estimation noise:
+# Sections 19.2-19.6 report point estimates. For every asset and scenario, two 95% percentile intervals at $p$ = 0.99 say how much of the conditional $ES_{0.99,t+1}$, of the conditional ES price shock and of the single-asset LGD3 at $HF_{entry} = 1$ (LT and LB of the reserve named after the asset, `LGD_REFERENCE_SYMBOL`; the LGD3 table also has `wstETH`) is estimation noise:
 #
 # - **(a) Residual-excess bootstrap** ($B$ = `N_BOOTSTRAP_ES`; the lower bound of the uncertainty). It is the bootstrap of Section 12 applied to the $N_u$ residual excesses: they are resampled with replacement at fixed $u_Z$ and $\zeta_Z$ and the GPD $(\xi, b)$ is refitted, while $\mu_{t+1}$ and $\sigma_{t+1}$ stay at their point estimates. It only carries the uncertainty of the tail shape.
-# - **(b) Parametric bootstrap of the two stages** ($B$ = `N_BOOTSTRAP_GARCH` = 200, one GARCH refit per replicate). Each replicate (1) simulates a path of 730 days, after a burn-in of `GARCH_BURN_IN` days, from the fitted GARCH, $x^*_s = \hat\mu + \sigma^*_s z^*_s$, with the variance recursion started at the long-run variance and the innovations $z^*_s$ drawn from the fitted residual distribution: with probability $1 - \hat\zeta_Z$ an observation of the empirical body ($\hat z_t \le u_Z$, resampled with replacement), with probability $\hat\zeta_Z$ the value $u_Z + Y$ with $Y \sim GPD(\hat\xi, \hat b)$; (2) refits the GARCH on $100\,x^*$ with the same `arch` call as Section 19.2, and the residual GPD with the threshold at the **same quantile level** as the original fit (the uncertainty of the threshold is **not** propagated); (3) **filters the observed loss series** with the replicate parameters, which gives $\sigma^*_{t+1}$ and $\mu^*_{t+1}$ (`model.fix(params)` of `arch`, same backcast as the fit); and (4) recomputes ES, price shock and LGD7 with the closed forms of Sections 19.5-19.6 on the replicate $(\mu^*_{t+1}, \sigma^*_{t+1}, u^*_Z, \xi^*, b^*, \zeta^*_Z)$. Step (3) is what lets the interval carry the uncertainty of the **level** of the risk measure (the volatility forecast depends on $\hat\alpha$, $\hat\beta$ and $\hat\omega$), not only that of the tail shape. Fits that do not converge, replicates with $\alpha^* + \beta^* \ge 1$, failed GPD fits and $\xi^* \ge 1$ are counted and dropped.
+# - **(b) Parametric bootstrap of the two stages** ($B$ = `N_BOOTSTRAP_GARCH` = 200, one GARCH refit per replicate). Each replicate (1) simulates a path of 730 days, after a burn-in of `GARCH_BURN_IN` days, from the fitted GARCH, $x^*_s = \hat\mu + \sigma^*_s z^*_s$, with the variance recursion started at the long-run variance and the innovations $z^*_s$ drawn from the fitted residual distribution: with probability $1 - \hat\zeta_Z$ an observation of the empirical body ($\hat z_t \le u_Z$, resampled with replacement), with probability $\hat\zeta_Z$ the value $u_Z + Y$ with $Y \sim GPD(\hat\xi, \hat b)$; (2) refits the GARCH on $100\,x^*$ with the same `arch` call as Section 19.2, and the residual GPD with the threshold at the **same quantile level** as the original fit (the uncertainty of the threshold is **not** propagated); (3) **filters the observed loss series** with the replicate parameters, which gives $\sigma^*_{t+1}$ and $\mu^*_{t+1}$ (`model.fix(params)` of `arch`, same backcast as the fit); and (4) recomputes ES, price shock and LGD3 with the closed forms of Sections 19.5-19.6 on the replicate $(\mu^*_{t+1}, \sigma^*_{t+1}, u^*_Z, \xi^*, b^*, \zeta^*_Z)$. Step (3) is what lets the interval carry the uncertainty of the **level** of the risk measure (the volatility forecast depends on $\hat\alpha$, $\hat\beta$ and $\hat\omega$), not only that of the tail shape. Fits that do not converge, replicates with $\alpha^* + \beta^* \ge 1$, failed GPD fits and $\xi^* \ge 1$ are counted and dropped.
 #
-# Both are percentile intervals. Neither propagates the uncertainty of the threshold level, and (b) takes the GARCH(1,1) with i.i.d. innovations as the true model. The last table compares the widths with the unconditional interval of Section 12 (and the LGD6 interval of Section 18); the ES widths are relative (width over the point estimate) because the conditional and unconditional ES are on different levels. The unconditional price-shock interval evaluates the replicates of Section 12 on the tail nodes. A figure compares (a) and (b) for the WETH price shock.
+# Both are percentile intervals. Neither propagates the uncertainty of the threshold level, and (b) takes the GARCH(1,1) with i.i.d. innovations as the true model. The last table compares the widths with the unconditional interval of Section 12 (and the LGD2 interval of Section 18); the ES widths are relative (width over the point estimate) because the conditional and unconditional ES are on different levels. The unconditional price-shock interval evaluates the replicates of Section 12 on the tail nodes. A figure compares (a) and (b) for the WETH price shock.
 
 # %%
 LGD_REFERENCE_SYMBOL: dict[str, str] = {"ETH": "WETH", "BTC": "WBTC", "UNI": "UNI", "LINK": "LINK"}  # reserve whose LT and LB the per-asset LGD columns use
@@ -2642,7 +2661,7 @@ LGD_SYMBOLS: dict[tuple[str, str], dict[str, tuple[float, float]]] = {
 def conditional_measures(
     mu: float, sigma: float, threshold: float, xi: float, scale: float, zeta: float, p: float, lgd_params: dict[str, tuple[float, float]]
 ) -> dict[str, float]:
-    """Conditional ES_p (log-loss), ES price shock and LGD7 of every symbol for one conditional tail.
+    """Conditional ES_p (log-loss), ES price shock and LGD3 of every symbol for one conditional tail.
 
     Args:
         mu, sigma: One-step-ahead mean and volatility (daily log-loss units).
@@ -2659,7 +2678,7 @@ def conditional_measures(
         "price_shock_cond": float(shocks.mean()),
     }
     for symbol, (lt, lb) in lgd_params.items():
-        measures[f"lgd7_{symbol}"] = float(lgd_single_asset_hf1(shocks, lt, lb).mean())
+        measures[f"lgd3_{symbol}"] = float(lgd_single_asset_hf1(shocks, lt, lb).mean())
     return measures
 
 
@@ -2777,7 +2796,7 @@ for scenario_key in SCENARIOS:
         reference = {
             "es99_cond": garch_results_df.loc[(scenario_key, asset), "es99_cond"],
             "price_shock_cond": garch_results_df.loc[(scenario_key, asset), "es99_price_shock_cond"],
-            **{f"lgd7_{symbol}": garch_lgd_df.loc[(scenario_key, symbol), "lgd7"] for symbol in LGD_SYMBOLS[(scenario_key, asset)]},
+            **{f"lgd3_{symbol}": garch_lgd_df.loc[(scenario_key, symbol), "lgd3"] for symbol in LGD_SYMBOLS[(scenario_key, asset)]},
         }
         if any(not np.isclose(point_measures[name], reference[name], rtol=1e-10, atol=1e-12) for name in reference):
             raise ValueError(f"[{scenario_key}] {asset}: conditional_measures does not reproduce the point estimates of Sections 19.5-19.6")
@@ -2846,7 +2865,7 @@ for method, store in (("two_stage", garch_boot_two_stage), ("excess", garch_boot
         targets = [
             ("es99_cond", "es99_cond", np.nan, garch_results_df.loc[(scenario_key, asset), "es99_cond"]),
             ("price_shock_cond", "price_shock_cond", np.nan, garch_results_df.loc[(scenario_key, asset), "es99_price_shock_cond"]),
-            *[("lgd7", f"lgd7_{symbol}", symbol, garch_lgd_df.loc[(scenario_key, symbol), "lgd7"]) for symbol in LGD_SYMBOLS[(scenario_key, asset)]],
+            *[("lgd3", f"lgd3_{symbol}", symbol, garch_lgd_df.loc[(scenario_key, symbol), "lgd3"]) for symbol in LGD_SYMBOLS[(scenario_key, asset)]],
         ]
         for measure, column, symbol, point in targets:
             low, high = percentile_interval(valid[column])
@@ -2862,7 +2881,7 @@ garch_ci_df = pd.DataFrame(garch_ci_rows)
 def ci_wide_table(measure: str) -> pd.DataFrame:
     """Point estimate with the two-stage (b) and residual-excess (a) intervals of one measure."""
     rows = garch_ci_df[garch_ci_df["measure"] == measure]
-    key = ["scenario", "aave_symbol"] if measure == "lgd7" else ["scenario", "asset"]
+    key = ["scenario", "aave_symbol"] if measure == "lgd3" else ["scenario", "asset"]
     table = rows[rows["method"] == "two_stage"].set_index(key)[["point", "lo", "hi"]].rename(columns={"lo": "lo_b_two_stage", "hi": "hi_b_two_stage"})
     return table.join(rows[rows["method"] == "excess"].set_index(key)[["lo", "hi"]].rename(columns={"lo": "lo_a_excess", "hi": "hi_a_excess"}))
 
@@ -2872,7 +2891,7 @@ display(
     .set_caption(f"Conditional ES {CONFIDENCE_LEVEL} (daily log-loss): point estimate and 95% intervals of (b) the two-stage and (a) the residual-excess bootstrap")
 )
 display(ci_wide_table("price_shock_cond").style.format("{:.2%}").set_caption("Conditional ES price shock: point estimate and 95% intervals of (b) and (a)"))
-display(ci_wide_table("lgd7").style.format("{:.2%}").set_caption("LGD7 at HF = 1: point estimate and 95% intervals of (b) and (a)"))
+display(ci_wide_table("lgd3").style.format("{:.2%}").set_caption("LGD3 at HF = 1: point estimate and 95% intervals of (b) and (a)"))
 
 
 # %%
@@ -2889,7 +2908,7 @@ def unconditional_price_shock_replicates(scenario_key: str, asset: str) -> np.nd
 def ci_bounds(scenario_key: str, asset: str, measure: str, method: str, symbol: str | float = np.nan) -> tuple[float, float, float]:
     """(point, lo, hi) of the garch_ci_df row of a conditional measure."""
     mask = (garch_ci_df["scenario"] == scenario_key) & (garch_ci_df["asset"] == asset) & (garch_ci_df["measure"] == measure) & (garch_ci_df["method"] == method)
-    if measure == "lgd7":
+    if measure == "lgd3":
         mask &= garch_ci_df["aave_symbol"] == symbol
     row = garch_ci_df[mask].iloc[0]
     return float(row["point"]), float(row["lo"]), float(row["hi"])
@@ -2913,25 +2932,25 @@ for scenario_key in SCENARIOS:
         for method, label in (("excess", "a"), ("two_stage", "b")):
             _, low, high = ci_bounds(scenario_key, asset, "price_shock_cond", method)
             width_row[f"price_shock_width_{label}"] = high - low
-        width_row["lgd6_width_uncond"] = (
+        width_row["lgd2_width_uncond"] = (
             lgd_ci_df.loc[(scenario_key, reference_symbol), "lgd_tail_hf1_ci_high"] - lgd_ci_df.loc[(scenario_key, reference_symbol), "lgd_tail_hf1_ci_low"]
         )
         for method, label in (("excess", "a"), ("two_stage", "b")):
-            _, low, high = ci_bounds(scenario_key, asset, "lgd7", method, reference_symbol)
-            width_row[f"lgd7_width_{label}"] = high - low
+            _, low, high = ci_bounds(scenario_key, asset, "lgd3", method, reference_symbol)
+            width_row[f"lgd3_width_{label}"] = high - low
         width_rows.append(width_row)
 garch_width_df = pd.DataFrame(width_rows).set_index(["scenario", "asset"])
 display(
     garch_width_df.style.format("{:.1%}").format({"es_width_ratio_b_over_a": "{:.2f}"})
     .set_caption(
-        "Width of the 95% interval: unconditional (Section 12; LGD6 of Section 18) versus (a) residual excesses versus (b) two stages. "
-        "ES: width / point estimate; price shock and LGD: absolute width (LGD7 for (a) and (b), reserve named after the asset)"
+        "Width of the 95% interval: unconditional (Section 12; LGD2 of Section 18) versus (a) residual excesses versus (b) two stages. "
+        "ES: width / point estimate; price shock and LGD: absolute width (LGD3 for (a) and (b), reserve named after the asset)"
     )
 )
 print(
     f"Median width ratio (b) / (a): ES {garch_width_df['es_width_ratio_b_over_a'].median():.2f}, "
     f"price shock {(garch_width_df['price_shock_width_b'] / garch_width_df['price_shock_width_a']).median():.2f}, "
-    f"LGD7 {(garch_width_df['lgd7_width_b'] / garch_width_df['lgd7_width_a']).median():.2f}"
+    f"LGD3 {(garch_width_df['lgd3_width_b'] / garch_width_df['lgd3_width_a']).median():.2f}"
 )
 
 
@@ -2970,7 +2989,7 @@ plot_price_shock_replicates(FIGURE_SYMBOL)
 #
 # - **(b) is wider than (a)** in every series: the median ratio of the widths is 1.25 for the relative ES width and 1.29 for the price shock, with an ES ratio between 1.03 (stress LINK) and 2.65 (stress UNI). The excess is largest for UNI, whose losses show no volatility clustering (Section 19.1), so $\sigma_{t+1}$ is poorly determined by the GARCH; for the other assets the extra width is 3% to 30%. The residual-excess bootstrap alone would therefore understate the uncertainty, as expected: it ignores the one thing that sets the level, the volatility forecast.
 # - **Against the unconditional interval** of Section 12, the interval (a) is narrower in all eight series, but (b) is not: its relative ES width is smaller in 5 of 8 series and its price-shock width in 4 of 8. Conditioning on the volatility moves the point estimate to where the data say the risk is on day $t$, but it does not buy precision once the uncertainty of the GARCH parameters is propagated. Every relative width is large: the 95% interval of the conditional $ES_{0.99}$ is 42% to 61% of the point estimate.
-# - **WETH.** The conditional ES price shock is 10.4% [8.1%; 12.7%] in the baseline and 13.9% [9.5%; 17.3%] in the stress scenario, so the two intervals overlap; LGD7 at $HF = 1$ is 0.33% [0.00%; 1.50%] and 1.91% [0.03%; 5.09%]. The LGD intervals are bounded below by 0 and their lower end is at or near 0 in most series. The ordering of baseline and stress for a single asset is therefore not firm; a paired bootstrap would be needed to test the difference, because both windows share most of their data.
+# - **WETH.** The conditional ES price shock is 10.4% [8.1%; 12.7%] in the baseline and 13.9% [9.5%; 17.3%] in the stress scenario, so the two intervals overlap; LGD3 at $HF = 1$ is 0.33% [0.00%; 1.50%] and 1.91% [0.03%; 5.09%]. The LGD intervals are bounded below by 0 and their lower end is at or near 0 in most series. The ordering of baseline and stress for a single asset is therefore not firm; a paired bootstrap would be needed to test the difference, because both windows share most of their data.
 # - **Dropped replicates.** (b) loses 7 of 1,600 replicates, all with $\alpha^* + \beta^* \ge 1$ (none failed to converge); (a) loses 3 of 8,000 (stress LINK, $\xi^* \ge 1$).
 
 
@@ -3296,23 +3315,23 @@ plot_backtest_var("ETH")
 #
 # - **$q$ = 0.99.** The **unconditional EVT** has too few violations (5, 4, 5 and 5 for ETH, BTC, UNI and LINK against 8.7, 8.7, 6.9 and 8.7 expected): Kupiec does not reject, but the violations come in clusters (independence rejects for ETH, UNI and LINK, conditional coverage for ETH and LINK), because a 730-day window keeps the VaR almost flat while the volatility moves (see the figure). The **GARCH-normal** has too many (15, 16, 9 and 7): Kupiec rejects for BTC (p = 0.027; ETH 0.053) and the ES test rejects for ETH and BTC (p = 0.011 and 0.008): on the violation days the loss exceeds the normal ES by 0.35 and 0.37 conditional standard deviations on average. The **GARCH-EVT** has 8, 7, 5 and 3: Kupiec rejects only for LINK (3 violations, p = 0.024), conditional coverage does not reject for any asset, the ES test rejects only for LINK (p = 0.037, on 3 residuals) and independence rejects for BTC and UNI (p = 0.042 and 0.024). It is the only model with a calibrated number of violations for ETH, BTC and UNI together with exceedance residuals that are not rejected.
 # - **$q$ = 0.95.** The unconditional EVT is too conservative for the four assets (22 to 30 violations against 34 to 44 expected; Kupiec p = 0.025, 0.025, 0.021 and 0.003). The two GARCH models are not rejected by Kupiec (p between 0.12 and 0.96); independence rejects for UNI under both (p = 0.003 and 0.0003) and for LINK under the GARCH-EVT (p = 0.028).
-# - **Power.** At $q$ = 0.99 each test rests on 3 to 16 violations, and the ES test on the same few exceedance residuals, so a non-rejection is weak evidence; what the backtest does show is that the volatility forecast is what the unconditional model lacks, and that the normal tail is too thin where the GPD residuals are not.
+# - **Power.** At $q$ = 0.99 each test rests on 3 to 16 violations, and the ES test on the same few exceedance residuals, so a non-rejection is weak evidence; what the backtest does show is that the volatility forecast is what the unconditional model lacks, and that the normal tail is too thin where the GPD residuals are not. The backtest supports conditioning on the volatility; it does not by itself validate the ES or the LGD, which rest on the extrapolated tail.
 
 
 # %% [markdown]
-# ### 19.9 Sensitivity of LGD6 and LGD7 to the GPD shape $\xi$
+# ### 19.9 Sensitivity of LGD2 and LGD3 to the GPD shape $\xi$
 #
-# Most of LGD6 and LGD7 comes from tail nodes whose return period exceeds the 730 observations (`share_from_out_of_sample` in Section 18, `lgd7_share_beyond_sample` in Section 19.6), and the Wald interval of $\hat\xi$ includes zero in most fits (Section 9). This section refits every tail with the shape fixed and recomputes the tail nodes and the single-asset LGD at $HF_{entry} = 1$, keeping the threshold and $\zeta_u$ of the base fit:
+# Most of LGD2 and LGD3 comes from tail nodes whose return period exceeds the 730 observations (`share_from_out_of_sample` in Section 18, `lgd3_share_beyond_sample` in Section 19.6), and the Wald interval of $\hat\xi$ includes zero in most fits (Section 9). This section refits every tail with the shape fixed and recomputes the tail nodes and the single-asset LGD at $HF_{entry} = 1$, keeping the threshold and $\zeta_u$ of the base fit:
 #
 # - **Cases:** `mle` (the base fit), `zero` ($\xi = 0$, the exponential tail of the Gumbel domain), `ci_low` and `ci_high` (the bounds of the 95% Wald interval, $\hat\xi \pm z_{0.975}\,\mathrm{se}(\hat\xi)$, with the standard errors of Sections 9 and 19.4).
 # - **Scale:** for every fixed shape the scale is re-estimated by profile maximum likelihood (`fit_gpd_fixed_xi`), so each case is the best GPD with that shape and not a mechanical change of one parameter.
-# - **Both tails:** the GPD of the losses (the unconditional nodes of LGD6, `closed_form`) and the GPD of the standardised GARCH residuals (the conditional nodes of LGD7, `garch_evt`, with the same $\mu_{t+1}$ and $\sigma_{t+1}$).
+# - **Both tails:** the GPD of the losses (the unconditional nodes of LGD2, `closed_form`) and the GPD of the standardised GARCH residuals (the conditional nodes of LGD3, `garch_evt`, with the same $\mu_{t+1}$ and $\sigma_{t+1}$).
 #
-# Every asset is moved to its own bound at the same time, which is the conservative reading for a portfolio. The `mle` case reproduces the nodes of Sections 18 and 19.6 exactly (asserted), and at the MLE shape the profile fit recovers the MLE scale (its likelihood is never below that of the `fit_gpd` optimizer and the scales agree within 0.1%, asserted). Section 24.6 exports the nodes; notebook 04 turns them into ECL (Section 8.6).
+# The range of $\xi$ is a **sensitivity exercise** (the bounds of a Wald interval, with every asset moved at once), not a confidence interval for the LGD. Every asset is moved to its own bound at the same time, which is the conservative reading for a portfolio. The `mle` case reproduces the nodes of Sections 18 and 19.6 exactly (asserted), and at the MLE shape the profile fit recovers the MLE scale (its likelihood is never below that of the `fit_gpd` optimizer and the scales agree within 0.1%, asserted). Section 24.6 exports the nodes; notebook 04 turns them into ECL (Section 8.6).
 
 # %%
 XI_CASES: list[str] = ["mle", "zero", "ci_low", "ci_high"]
-XI_SENSITIVITY_METHODS: list[str] = ["closed_form", GARCH_METHOD]  # LGD6 nodes, LGD7 nodes
+XI_SENSITIVITY_METHODS: list[str] = ["closed_form", GARCH_METHOD]  # LGD2 nodes, LGD3 nodes
 
 
 def shape_cases(fit: GPDFit, xi_se: float) -> dict[str, float]:
@@ -3384,16 +3403,16 @@ xi_case_df = pd.DataFrame(xi_case_rows).set_index(["scenario", "asset", "method"
 display(
     xi_case_df[["xi", "es99_price_shock"]].unstack("xi_case").reindex(columns=XI_CASES, level="xi_case")
     .style.format("{:.4f}").format("{:.2%}", subset=pd.IndexSlice[:, pd.IndexSlice["es99_price_shock", :]])
-    .set_caption("Shape xi and ES 0.99 price shock (mean of the tail nodes) of every sensitivity case; closed_form = losses (LGD6), garch_evt = residuals (LGD7)")
+    .set_caption("Shape xi and ES 0.99 price shock (mean of the tail nodes) of every sensitivity case; closed_form = losses (LGD2), garch_evt = residuals (LGD3)")
 )
 
 
 def xi_sensitivity_lgd_table() -> pd.DataFrame:
-    """Single-asset LGD6 and LGD7 at HF = 1 of every collateral symbol under every shape case."""
+    """Single-asset LGD2 and LGD3 at HF = 1 of every collateral symbol under every shape case."""
     rows: list[dict[str, object]] = []
     for (scenario_key, asset, symbol), parameters in breakeven_df.iterrows():
         row: dict[str, object] = {"scenario": scenario_key, "aave_symbol": symbol}
-        for method, label in zip(XI_SENSITIVITY_METHODS, ["LGD6", "LGD7"]):
+        for method, label in zip(XI_SENSITIVITY_METHODS, ["LGD2", "LGD3"]):
             for case in XI_CASES:
                 row[(label, case)] = float(lgd_single_asset_hf1(xi_node_lookup[(scenario_key, asset, method, case)], parameters["lt"], parameters["lb"]).mean())
         rows.append(row)
@@ -3403,18 +3422,18 @@ def xi_sensitivity_lgd_table() -> pd.DataFrame:
 
 
 xi_lgd_df = xi_sensitivity_lgd_table()
-# Section 18 reports the semi-closed form of LGD6, which agrees with the node average within TAIL_NODE_TOLERANCE; LGD7 is a node average in both places
-gap_lgd6 = (xi_lgd_df[("LGD6", "mle")] - headline_lgd.loc[xi_lgd_df.index, "lgd_tail_hf1"]).abs().max()
-gap_lgd7 = (xi_lgd_df[("LGD7", "mle")] - garch_lgd_df.loc[xi_lgd_df.index, "lgd7"]).abs().max()
-if gap_lgd6 > TAIL_NODE_TOLERANCE or gap_lgd7 > 1e-12:
-    raise ValueError(f"The mle case does not reproduce LGD6 / LGD7 of Sections 18 and 19.6 (gaps {gap_lgd6:.2e}, {gap_lgd7:.2e})")
+# Section 18 reports the semi-closed form of LGD2, which agrees with the node average within TAIL_NODE_TOLERANCE; LGD3 is a node average in both places
+gap_lgd2 = (xi_lgd_df[("LGD2", "mle")] - headline_lgd.loc[xi_lgd_df.index, "lgd_tail_hf1"]).abs().max()
+gap_lgd3 = (xi_lgd_df[("LGD3", "mle")] - garch_lgd_df.loc[xi_lgd_df.index, "lgd3"]).abs().max()
+if gap_lgd2 > TAIL_NODE_TOLERANCE or gap_lgd3 > 1e-12:
+    raise ValueError(f"The mle case does not reproduce LGD2 / LGD3 of Sections 18 and 19.6 (gaps {gap_lgd2:.2e}, {gap_lgd3:.2e})")
 display(
     xi_lgd_df.style.format("{:.2%}")
-    .set_caption(f"Single-asset LGD6 and LGD7 at HF = 1 under every shape case (p = {CONFIDENCE_LEVEL}, h = 1); mle = Sections 18 and 19.6")
+    .set_caption(f"Single-asset LGD2 and LGD3 at HF = 1 under every shape case (p = {CONFIDENCE_LEVEL}, h = 1); mle = Sections 18 and 19.6")
 )
 print(
-    f"The mle case reproduces the tail nodes of Sections 18 and 19.6 exactly, the single-asset LGD7 exactly and LGD6 within {TAIL_NODE_TOLERANCE:g} "
-    f"(Section 18 reports its semi-closed form; max gap {gap_lgd6:.1e})."
+    f"The mle case reproduces the tail nodes of Sections 18 and 19.6 exactly, the single-asset LGD3 exactly and LGD2 within {TAIL_NODE_TOLERANCE:g} "
+    f"(Section 18 reports its semi-closed form; max gap {gap_lgd2:.1e})."
 )
 
 
@@ -3422,39 +3441,106 @@ print(
 # **Reading (full-data run).**
 #
 # - **The shape is poorly determined.** The 95% Wald intervals of the unconditional $\hat\xi$ span about $-0.21$ to $0.41$ and those of the residual $\hat\xi$ about $-0.35$ to $0.44$. Moving $\xi$ across them changes the ES price shock moderately (ETH baseline: 14.07% at the MLE, 12.34% with $\xi = 0$, 12.09% to 18.75% across the interval) but the LGD much more, because the LGD is convex and lives in the far tail.
-# - **Level.** WETH at $HF = 1$: LGD6 in the baseline is 2.32% at the MLE, 0.85% with $\xi = 0$ and 0.63% to 6.95% across the interval; LGD7 in stress is 1.91%, 1.17% and 0.64% to 5.39%. The level of the tail-averaged LGD is uncertain by a factor of about 2 to 3 downwards and 3 upwards.
-# - **Ranking.** The ranking of the scenarios under LGD7 holds in every case (WETH, stress against baseline: 1.17% against 0.22% with $\xi = 0$, 0.64% against 0.02% at the lower bound, 5.39% against 1.80% at the upper bound), and LGD6 keeps the baseline above the stress in every case. The shape moves the level, not the conclusion about the scenarios; notebook 04 (Section 8.6) gives the effect on the ECL of the portfolios.
+# - **Level.** WETH at $HF = 1$: LGD2 in the baseline is 2.32% at the MLE, 0.85% with $\xi = 0$ and 0.63% to 6.95% across the interval; LGD3 in stress is 1.91%, 1.17% and 0.64% to 5.39%. The level of the tail-averaged LGD is uncertain by a factor of about 2 to 3 downwards and 3 upwards.
+# - **Ranking.** The ranking of the scenarios under LGD3 holds in every case (WETH, stress against baseline: 1.17% against 0.22% with $\xi = 0$, 0.64% against 0.02% at the lower bound, 5.39% against 1.80% at the upper bound), and LGD2 keeps the baseline above the stress in every case. Within these four exercises the ranking is stable (a stability within them, not a general proof of robustness); the shape moves the level, not that ranking; notebook 04 (Section 8.6) gives the effect on the ECL of the portfolios.
 
 # %% [markdown]
-# ### 19.10 Where the liquidation days fall in the distribution of the daily loss
+# ### 19.10 Liquidation days and severity conditional on liquidation (exploratory)
 #
-# **Why the severity is conditioned on the tail.** The LGD is conditional on a liquidation event, and liquidations are triggered by falls in the collateral price, so the day of a liquidation is not a random day: the price move that the LGD has to absorb comes from the days on which liquidations happen. LGD6 and LGD7 take that move from the tail beyond the $p = 0.99$ quantile. This section checks the choice with the data: for every day with liquidations, at which quantile of the predictive distribution of the daily loss did the loss of that day fall?
+# **Question.** LGD3 is a tail severity: it averages the loss over the worst 1% of the conditional distribution of the day after $t$, whatever the day of a liquidation looks like. The alternative is the expected severity **conditional on a liquidation**,
 #
-# - **Events.** The `liquidationCall` events of the raw extract (`thegraph_events/liquidation_calls.csv`) dated in $[t - 30, t]$, the Markov calibration window plus the valuation day. The collateral seized gives the asset: WETH and the LSTs map to ETH (as in the LGD), WBTC to BTC, and UNI and LINK to themselves; stablecoins and other collateral are dropped. Each (day, asset) with at least one event is a *liquidation day*.
-# - **Quantile (probability integral transform).** For the GARCH-EVT, $u_d = F_Z\big((x_d - \hat\mu)/\hat\sigma_d\big)$, with $F_Z$ the semi-parametric distribution of the residuals (empirical up to $u_Z$, the GPD of Section 19.4 above it); for the unconditional model, $u_d = F_X(x_d)$ with the empirical distribution and the GPD of Section 9. $x_d$ is the loss of the candle dated $d$ (the 24 hours of the UTC date of the event).
-# - **In and out of sample.** The candle dated $t$ is out of sample for both models (it is not in the 730-day window); there $\hat\sigma_d = \sigma_{t+1}$ and $\hat\mu = \mu_{t+1}$, the forecast of Section 19.2. For the earlier days the loss entered the estimation, and $\hat\sigma_d$ is the filtered volatility, which only uses information up to $d - 1$.
-# - **Caveat.** The close-to-close loss of the day is a proxy for the move between the trigger and the liquidation, which happens within the day. In the stress scenario most events fall on one day (the crash of 5 August 2024), so the evidence counts both events and distinct days.
+# $$
+# \mathbb{E}[\mathrm{LGD}_w \mid \text{liquidation}] = \int_0^1 \mathrm{LGD}_w\big(s_t(u)\big)\, dG(u),
+# $$
 #
-# The table reports, by scenario and asset, the events and liquidation days, the median conditional quantile over the days, and the share of events and of days beyond the 0.95 and 0.99 conditional quantiles (and beyond the 0.99 unconditional one). The figure shows each liquidation day on the scale of the return period $1/(1 - u_d)$.
+# where $s_t(u) = 1 - \exp\{-[\mu_{t+1} + \sigma_{t+1} z(u)]\}$ is the comonotonic price shock at the quantile $u$ of the **full** conditional distribution of the day after $t$ (the empirical body of the standardised residuals below the POT threshold and the GPD of Section 19.4 above it) and $G$ is the distribution of that market quantile on the days with liquidations. LGD3 is the case $G$ = uniform on $(0.99, 1)$. This section estimates $G$ from the liquidations observed before $t$ and asks whether the data support using it instead of the tail.
+#
+# **Information.** Only the `liquidationCall` events dated in $[t - 60, t - 1]$ are used (asserted when the inputs are loaded): an event dated $d$ happens between the snapshots of $d$ and $d + 1$, and the valuation instant is 00:00 UTC of $t$, so an event dated $t$ or later is after it. The days after $t$ belong to the out-of-time validation of notebook 02. The quantile of each day uses the GARCH volatility filtered for that day with the model fitted to the losses dated $t - 730, \dots, t - 1$ (Section 19.2); the candle dated $t$ is not used.
+#
+# **Inputs.** Two files that notebook 02 exports to the interim folder (the notebook stops with a message if they are missing): `markov_liquidation_observations_not_for_prod.csv`, one row per wallet $\times$ day $\times$ collateral group with the collateral seized and the debt covered (valued with the Aave oracle price of the event date), and the wallet's debt and collateral in the snapshots of $d$ (before) and $d + 1$ (after); and `markov_liquidation_daily_risk_not_for_prod.csv`, the wallets at risk and the wallets liquidated by calendar day and collateral group. The `*_price_usd` fields of the event extract are not used (they are 0 in a fifth of the rows).
+#
+# **Observation unit.** One observation per wallet, day and collateral group (ETH and LSTs, WBTC, UNI, LINK), with the quantile $u_d = F_Z\big((x_d - \hat\mu)/\hat\sigma_d\big)$ of the liquidated asset, $F_Z$ the semi-parametric distribution of the residuals (empirical up to $u_Z$, GPD above it); several calls of one wallet on one day with the same collateral count once. $G$ pools all the protocol's liquidations with those collaterals, one $G$ per scenario; the liquidations of wallets of profiles A and B alone are a check when they reach the minimum.
+#
+# **Variants and data minimum (per scenario).**
+#
+# - **G (empirical):** $G$ is the empirical distribution of the $u_d$. Minimum: at least 30 observations on at least 10 distinct days.
+# - **L (logistic):** $P(\text{liquidation} \mid z)$ is a grouped binomial logit of the liquidated wallets over the wallets at risk of each day and group, on the standardised residual $z$ of the day (common intercept and slope; at risk: debt of at least USD 100 and at least USD 1 of the group as collateral at the snapshot of $d$). It is integrated against the day-$t$ law of $u$: $G_L(du) \propto \sum_g \bar N_g\,\pi(z_g(u))\,du$ on a fine grid of $v = -\ln(1 - u)$ that includes the GPD tail. Minimum: at least 20 calendar days with a liquidation and 10 without, a converged fit and a positive slope whose bootstrap interval excludes 0.
+# - **Uncertainty:** day-block bootstrap ($B$ = `N_BOOTSTRAP_SEVERITY`): whole dates are resampled, because liquidations cluster by date (G resamples the dates with observations, L the 60 calendar dates). It does not include the estimation uncertainty of the GARCH-EVT, which Section 19.7 reports.
+#
+# **Break-even quantile.** $u^*$ is the quantile at which a wallet that holds only WETH at $HF = 1$ starts to lose, $s_{ETH}(u^*) = 1 - LT(1 + LB)$ (Section 16). The mass of $G$ above $u^*$ is the probability of a positive loss that the variant implies.
+#
+# **Realised uncovered debt.** For every observation with a snapshot on $d$ and on $d + 1$ ($d + 1 \le t$ always holds), the wallet is *uncovered* if its debt after is above USD 1 and its collateral is below that debt. The share of observations that are uncovered is what happened before $t$; it is not a loss measure of the model (it does not isolate the price move, and the wallet can repay or withdraw between the snapshots), but a variant that gives a probability of positive loss far from it is not consistent with the data.
+#
+# **Selection (in this order).** (1) Minimum of data in both scenarios. (2) Information in the loss region: the mass above $u^*$ is positive and its interval is not $[0, 0]$; a variant with no observation there does not say that the loss is zero, it says that the window is silent about it. (3) Consistency: the realised uncovered share lies inside the bootstrap interval of the mass above $u^*$. (4) Among the survivors, the smaller relative width of the ECL/EAD interval (it needs the wallets, so it is computed in notebook 04 from the nodes exported in Section 24.7; the empirical variant wins a tie). (5) If none passes, none is adopted and LGD3 remains the severity. The summary exported in Section 24.7 carries the outcome of steps 1 to 3.
+#
+# **Known limitation.** Like LGD3, the variants apply the full daily move from $HF = 1$; part of that fall may have caused the crossing of $HF = 1$ and is counted twice.
 
 # %%
-LIQUIDATION_WINDOW_DAYS: int = 30  # [t - 30, t]: the Markov calibration window plus the valuation day
-COLLATERAL_ASSET: dict[str, str] = {
-    "WETH": "ETH", "wstETH": "ETH", "rETH": "ETH", "cbETH": "ETH", "weETH": "ETH", "osETH": "ETH", "ETHx": "ETH",
-    "WBTC": "BTC", "cbBTC": "BTC", "tBTC": "BTC", "UNI": "UNI", "LINK": "LINK",
-}
-PIT_LEVELS: list[float] = [0.95, CONFIDENCE_LEVEL]
-ASSET_MARKERS: dict[str, str] = {"ETH": "o", "BTC": "s", "UNI": "^", "LINK": "D"}
+SEVERITY_WINDOW_DAYS: int = 60  # liquidations dated in [t - 60, t - 1]
+N_BOOTSTRAP_SEVERITY: int = 1000
+SEVERITY_SEED: int = 20241112
+SEVERITY_GROUP_ASSET: dict[str, str] = {"eth_core": "ETH", "wbtc": "BTC", "uni": "UNI", "link": "LINK"}  # collateral group -> EVT asset; the rest is "other"
+SEVERITY_MIN_G_OBS, SEVERITY_MIN_G_DAYS = 30, 10
+SEVERITY_MIN_L_DAYS_WITH, SEVERITY_MIN_L_DAYS_WITHOUT = 20, 10
+SEVERITY_GRID_V_MAX, SEVERITY_GRID_NODES = 20.0, 4000  # grid of variant L: v = -ln(1 - u) in (0, 20), cells with exact probabilities
+SEVERITY_INPUT_DIR: Path = Path(os.environ.get("EVT_INTERIM_DATA_DIR", "../data/02_interim"))
+SEVERITY_OBS_PATH: Path = SEVERITY_INPUT_DIR / "markov_liquidation_observations_not_for_prod.csv"
+SEVERITY_RISK_PATH: Path = SEVERITY_INPUT_DIR / "markov_liquidation_daily_risk_not_for_prod.csv"
+SEVERITY_OBS_COLUMNS: list[str] = [
+    "scenario", "date", "user_id", "group", "n_calls", "collateral_symbols", "seized_usd", "covered_usd", "has_before", "has_after", "debt_before",
+    "collateral_before", "hf_before", "debt_after", "collateral_after", "uncovered_flag", "uncovered_usd", "loss_rate", "profile_ab_before",
+]  # fmt: skip
+SEVERITY_RISK_COLUMNS: list[str] = ["scenario", "date", "group", "wallets_at_risk", "wallets_liquidated"]
 
 
-def load_liquidation_days(scenario_key: str) -> pd.DataFrame:
-    """Number of liquidationCall events per (date, asset) in [t - LIQUIDATION_WINDOW_DAYS, t], with the collateral mapped to the EVT assets."""
-    folder = next(folder for folder, key in SCENARIO_KEY.items() if key == scenario_key)
-    events = pd.read_csv(RAW_DATA_DIR / folder / "thegraph_events" / "liquidation_calls.csv", usecols=["date", "collateral_symbol"], parse_dates=["date"])
-    valuation = pd.Timestamp(VALUATION_DATES[scenario_key])
-    events = events.loc[events["date"].between(valuation - LIQUIDATION_WINDOW_DAYS * ONE_DAY, valuation)]
-    events = events.assign(asset=events["collateral_symbol"].map(COLLATERAL_ASSET)).dropna(subset=["asset"])
-    return events.groupby(["date", "asset"]).size().rename("events").reset_index()
+def load_severity_inputs() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Liquidation observations and daily at-risk counts of notebook 02, checked against the information rule of the valuation instant.
+
+    Raises:
+        FileNotFoundError: If notebook 02 has not exported the files to the interim folder.
+        ValueError: If a column is missing or a date lies outside [t - 60, t - 1] (an event dated t or later is after the valuation instant).
+    """
+    missing = [path for path in (SEVERITY_OBS_PATH, SEVERITY_RISK_PATH) if not path.exists()]
+    if missing:
+        raise FileNotFoundError(
+            "Section 19.10 needs the liquidation inputs that notebook 02 exports to the interim folder; run notebook 02 first. Missing: "
+            + ", ".join(str(path.resolve()) for path in missing)
+        )
+    observations = pd.read_csv(SEVERITY_OBS_PATH, parse_dates=["date"])
+    daily_risk = pd.read_csv(SEVERITY_RISK_PATH, parse_dates=["date"])
+    for name, table, columns in (("observations", observations, SEVERITY_OBS_COLUMNS), ("daily risk", daily_risk, SEVERITY_RISK_COLUMNS)):
+        absent = [column for column in columns if column not in table.columns]
+        if absent:
+            raise ValueError(f"Liquidation {name} file lacks the columns {absent}")
+    for scenario_key in SCENARIOS:
+        valuation = pd.Timestamp(VALUATION_DATES[scenario_key])
+        folder = next(folder for folder, key in SCENARIO_KEY.items() if key == scenario_key)
+        for name, table in (("observations", observations), ("daily risk", daily_risk)):
+            dates = table.loc[table["scenario"] == folder, "date"]
+            if dates.empty:
+                raise ValueError(f"Liquidation {name} file has no rows for {folder}")
+            if dates.max() >= valuation or dates.min() < valuation - SEVERITY_WINDOW_DAYS * ONE_DAY:
+                raise ValueError(f"[{scenario_key}] liquidation {name}: dates {dates.min().date()} to {dates.max().date()} are not inside [t - 60, t - 1] = [{(valuation - SEVERITY_WINDOW_DAYS * ONE_DAY).date()}, {(valuation - ONE_DAY).date()}]")
+    return observations, daily_risk
+
+
+def residual_quantile(model: TailModel, sample: np.ndarray, u: np.ndarray) -> np.ndarray:
+    """Quantile function of the standardised residuals: empirical (inverse of the empirical cdf) up to 1 - zeta_Z, GPD above it."""
+    u = np.atleast_1d(np.asarray(u, dtype=float))
+    ordered, n = np.sort(np.asarray(sample, dtype=float)), np.asarray(sample).size
+    out = np.empty_like(u)
+    body = u <= 1.0 - model.zeta_u
+    out[body] = ordered[np.clip(np.ceil(n * u[body] - 1e-9).astype(int) - 1, 0, n - 1)]
+    if (~body).any():
+        out[~body] = gpd_tail_quantile(model.selection.threshold, model.fit.xi, model.fit.sigma, model.zeta_u, u[~body])
+    return out
+
+
+def conditional_shock_at(scenario_key: str, asset: str, u: np.ndarray) -> np.ndarray:
+    """Comonotonic price shock 1 - exp(-(mu + sigma z(u))) of the day after t at the quantile u of the full conditional distribution."""
+    fit = garch_fits[scenario_key][asset]
+    z = residual_quantile(garch_tail_models[scenario_key][asset], fit.z.to_numpy(), u)
+    return -np.expm1(-(fit.mu_next + fit.sigma_next * z))
 
 
 def semiparametric_cdf(values: np.ndarray, sample: np.ndarray, model: TailModel) -> np.ndarray:
@@ -3470,107 +3556,266 @@ def semiparametric_cdf(values: np.ndarray, sample: np.ndarray, model: TailModel)
     return np.where(values > model.selection.threshold, 1.0 - model.zeta_u * survival, empirical)
 
 
-liquidation_day_frames: list[pd.DataFrame] = []
-for scenario_key in SCENARIOS:
+def breakeven_quantile(scenario_key: str) -> tuple[float, float]:
+    """Break-even shock of a WETH-only wallet at HF = 1 and its quantile u* in the day-t conditional distribution of ETH."""
+    shock = float(breakeven_df.loc[(scenario_key, "ETH", "WETH"), "breakeven_with_bonus"])
+    fit = garch_fits[scenario_key]["ETH"]
+    z_star = (-np.log1p(-shock) - fit.mu_next) / fit.sigma_next
+    return shock, float(semiparametric_cdf(np.array([z_star]), fit.z.to_numpy(), garch_tail_models[scenario_key]["ETH"])[0])
+
+
+def fit_binomial_logit(x: np.ndarray, successes: np.ndarray, trials: np.ndarray, max_iter: int = 100, tol: float = 1e-10) -> dict[str, object]:
+    """Grouped binomial logistic regression by IRLS with step halving (``converged`` is False under separation: any |coefficient| > 25)."""
+    keep = trials > 0
+    x, k, n = np.asarray(x, dtype=float)[keep], np.asarray(successes, dtype=float)[keep], np.asarray(trials, dtype=float)[keep]
+    rate = np.clip(k.sum() / n.sum(), 1e-9, 1 - 1e-9)
+    beta = np.zeros(x.shape[1])
+    beta[0] = np.log(rate / (1.0 - rate))
+
+    def deviance(b: np.ndarray) -> float:
+        eta = x @ b
+        return float(-2.0 * np.sum(k * eta - n * np.logaddexp(0.0, eta)))
+
+    current, converged = deviance(beta), False
+    for _ in range(max_iter):
+        p = 1.0 / (1.0 + np.exp(-np.clip(x @ beta, -35, 35)))
+        w = n * p * (1.0 - p)
+        if not np.all(np.isfinite(w)) or w.sum() <= 0:
+            break
+        try:
+            step = np.linalg.solve((x * w[:, None]).T @ x + 1e-12 * np.eye(x.shape[1]), x.T @ (k - n * p))
+        except np.linalg.LinAlgError:
+            break
+        scale = 1.0
+        while scale > 1e-8 and deviance(beta + scale * step) > current + 1e-12:
+            scale /= 2.0
+        new = deviance(beta + scale * step)
+        beta = beta + scale * step
+        if abs(current - new) < tol * (abs(current) + 1.0) and np.max(np.abs(scale * step)) < 1e-7:
+            current, converged = new, True
+            break
+        current = new
+    separated = bool(np.any(np.abs(beta) > 25.0))
+    return {"coef": beta, "converged": converged and not separated}
+
+
+def severity_grid() -> tuple[np.ndarray, np.ndarray]:
+    """Quantile grid u_j = 1 - exp(-v_j) with the exact probability of each cell of v (the grid reaches 1 - u ~ 2e-9, deep in the GPD tail)."""
+    edges = np.linspace(0.0, SEVERITY_GRID_V_MAX, SEVERITY_GRID_NODES + 1)
+    return -np.expm1(-0.5 * (edges[:-1] + edges[1:])), np.exp(-edges[:-1]) - np.exp(-edges[1:])
+
+
+def percentile_interval(values: np.ndarray) -> tuple[float, float]:
+    values = np.asarray(values, dtype=float)
+    values = values[np.isfinite(values)]
+    return (float(np.percentile(values, 2.5)), float(np.percentile(values, 97.5))) if values.size else (np.nan, np.nan)
+
+
+def u_quantile_summary(u: np.ndarray) -> dict[str, float]:
+    return {**{f"q{int(100 * p):02d}": float(np.quantile(u, p)) for p in (0.05, 0.25, 0.5, 0.75, 0.95)}, "max": float(u.max()),
+            "share>0.95": float((u > 0.95).mean()), "share>0.99": float((u > 0.99).mean())}  # fmt: skip
+
+
+def empirical_g(scenario_key: str, observations: pd.DataFrame, scenario_index: int, stage: int) -> dict[str, object]:
+    """Variant G of one scenario: quantiles of the observations, u*, the mass above it and its day-block bootstrap interval."""
+    block = observations.loc[observations["group"].isin(SEVERITY_GROUP_ASSET)].sort_values(["date", "user_id", "group"]).reset_index(drop=True)
     valuation = pd.Timestamp(VALUATION_DATES[scenario_key])
-    days = load_liquidation_days(scenario_key)
-    for asset, block in days.groupby("asset"):
-        garch, full_loss = garch_fits[scenario_key][asset], compute_log_losses(close_prices[scenario_key][asset])
-        missing = sorted(set(block["date"]) - set(full_loss.index))
-        if missing:
-            raise ValueError(f"[{scenario_key}] {asset}: no loss for the liquidation days {missing}")
-        x = full_loss.reindex(block["date"]).to_numpy()
-        in_sample = (block["date"] < valuation).to_numpy()
-        z = np.where(in_sample, garch.z.reindex(block["date"]).to_numpy(), (x - garch.mu_next) / garch.sigma_next)
-        if not np.isfinite(z).all():
+    u = np.full(len(block), np.nan)
+    for group, asset in SEVERITY_GROUP_ASSET.items():
+        mask = (block["group"] == group).to_numpy()
+        z = garch_fits[scenario_key][asset].z.reindex(block.loc[mask, "date"])
+        if z.isna().any():
             raise ValueError(f"[{scenario_key}] {asset}: a liquidation day has no standardised residual")
-        liquidation_day_frames.append(
-            block.assign(
-                scenario=scenario_key, loss=x, z=z, in_sample=in_sample,
-                pit_cond=semiparametric_cdf(z, garch.z.to_numpy(), garch_tail_models[scenario_key][asset]),
-                pit_uncond=semiparametric_cdf(x, losses[scenario_key][asset].to_numpy(), tail_models[scenario_key][asset]),
-            )
-        )
-liquidation_days_df = pd.concat(liquidation_day_frames, ignore_index=True)[
-    ["scenario", "asset", "date", "events", "in_sample", "loss", "z", "pit_cond", "pit_uncond"]
-]
+        u[mask] = semiparametric_cdf(z.to_numpy(), garch_fits[scenario_key][asset].z.to_numpy(), garch_tail_models[scenario_key][asset])
+    if not (block["date"] < valuation).all() or not np.isfinite(u).all():
+        raise ValueError(f"[{scenario_key}] observations must be dated before t and have a quantile")
+    shock_star, u_star = breakeven_quantile(scenario_key)
+    codes, dates = pd.factorize(block["date"], sort=True)
+    above = (u > u_star).astype(float)
+    rng = np.random.default_rng([SEVERITY_SEED, scenario_index, stage])
+    mass = np.empty(N_BOOTSTRAP_SEVERITY)
+    for b in range(N_BOOTSTRAP_SEVERITY):
+        multiplicity = np.bincount(rng.integers(0, len(dates), size=len(dates)), minlength=len(dates)).astype(float)[codes]
+        mass[b] = float((multiplicity / multiplicity.sum()) @ above)
+    crossed = block.loc[block["has_before"] & block["has_after"]]
+    return {
+        "block": block, "u": u, "n_obs": len(block), "n_days": len(dates), "shock_star": shock_star, "u_star": u_star, "mass": float(above.mean()),
+        "mass_ci": percentile_interval(mass), "summary": u_quantile_summary(u), "realised_n": len(crossed),
+        "realised_k": int(crossed["uncovered_flag"].sum()), "realised_share": float(crossed["uncovered_flag"].mean()) if len(crossed) else np.nan,
+    }  # fmt: skip
 
 
-def pit_summary(block: pd.DataFrame) -> dict[str, float]:
-    """Events, days, median conditional quantile and the shares of events and days beyond the conditional and unconditional levels."""
-    weights = block["events"] / block["events"].sum()
-    summary: dict[str, float] = {"events": int(block["events"].sum()), "days": len(block), "median_pit_cond": float(block["pit_cond"].median())}
-    for level in PIT_LEVELS:
-        summary[f"events_cond>{level:g}"] = float(weights[block["pit_cond"] > level].sum())
-        summary[f"days_cond>{level:g}"] = float((block["pit_cond"] > level).mean())
-    summary[f"events_uncond>{CONFIDENCE_LEVEL:g}"] = float(weights[block["pit_uncond"] > CONFIDENCE_LEVEL].sum())
-    return summary
+def logistic_l(scenario_key: str, observations: pd.DataFrame, daily_risk: pd.DataFrame, g: dict[str, object], scenario_index: int) -> dict[str, object]:
+    """Variant L of one scenario: the data minimum, the logistic fit, its day-block bootstrap and the weights G_L on the quantile grid."""
+    folder = next(folder for folder, key in SCENARIO_KEY.items() if key == scenario_key)
+    valuation = pd.Timestamp(VALUATION_DATES[scenario_key])
+    days = pd.date_range(valuation - SEVERITY_WINDOW_DAYS * ONE_DAY, valuation - ONE_DAY, freq="D")
+    risk = daily_risk.loc[(daily_risk["scenario"] == folder) & daily_risk["group"].isin(SEVERITY_GROUP_ASSET)]
+    days_with = int(g["block"]["date"].nunique())
+    out: dict[str, object] = {"days_with": days_with, "days_without": SEVERITY_WINDOW_DAYS - days_with, "estimable": False}
+    if days_with < SEVERITY_MIN_L_DAYS_WITH or out["days_without"] < SEVERITY_MIN_L_DAYS_WITHOUT:
+        return out
+    trials, successes, zs = {}, {}, {}
+    for group, asset in SEVERITY_GROUP_ASSET.items():
+        part = risk.loc[risk["group"] == group].set_index("date").reindex(days)
+        if part["wallets_at_risk"].isna().any():
+            raise ValueError(f"[{scenario_key}] {group}: the daily risk file misses a calendar day of [t - 60, t - 1]")
+        trials[group], successes[group] = part["wallets_at_risk"].to_numpy(dtype=float), part["wallets_liquidated"].to_numpy(dtype=float)
+        zs[group] = garch_fits[scenario_key][asset].z.reindex(days).to_numpy()
+    groups = list(SEVERITY_GROUP_ASSET)
+    date_code = np.tile(np.arange(len(days)), len(groups))
+    z_cells = np.concatenate([zs[group] for group in groups])
+    n_cells, k_cells = np.concatenate([trials[group] for group in groups]), np.concatenate([successes[group] for group in groups])
+    design = np.column_stack([np.ones(z_cells.size), z_cells])
+    pivot_n = np.column_stack([trials[group] for group in groups])  # (days, groups)
+
+    def fit(multiplicity: np.ndarray | None = None) -> dict[str, object]:
+        m = np.ones(z_cells.size) if multiplicity is None else multiplicity[date_code]
+        return fit_binomial_logit(design, k_cells * m, n_cells * m)
+
+    point = fit()
+    out.update(slope=float(point["coef"][1]), intercept=float(point["coef"][0]), converged=bool(point["converged"]), cells_with=int((k_cells > 0).sum()), cells_without=int((k_cells == 0).sum()))
+    u_grid, probs = severity_grid()
+    z_grid = {group: residual_quantile(garch_tail_models[scenario_key][asset], garch_fits[scenario_key][asset].z.to_numpy(), u_grid) for group, asset in SEVERITY_GROUP_ASSET.items()}
+
+    def weights(coef: np.ndarray, nbar: np.ndarray) -> np.ndarray:
+        mixture = sum(nbar[i] / (1.0 + np.exp(-np.clip(coef[0] + coef[1] * z_grid[group], -35, 35))) for i, group in enumerate(groups))
+        w = probs * mixture
+        return w / w.sum()
+
+    if not (point["converged"] and point["coef"][1] > 0):
+        return out
+    above = (u_grid > g["u_star"]).astype(float)
+    g_point = weights(point["coef"], pivot_n.mean(axis=0))
+    rng = np.random.default_rng([SEVERITY_SEED, scenario_index, 2])
+    slopes, mass, failed = [], [], 0
+    for _ in range(N_BOOTSTRAP_SEVERITY):
+        multiplicity = np.bincount(rng.integers(0, len(days), size=len(days)), minlength=len(days)).astype(float)
+        refit = fit(multiplicity)
+        if not refit["converged"]:
+            failed += 1
+            continue
+        slopes.append(float(refit["coef"][1]))
+        mass.append(float(weights(refit["coef"], (multiplicity @ pivot_n) / multiplicity.sum()) @ above))
+    slope_ci = percentile_interval(np.array(slopes))
+    out.update(
+        slope_ci=slope_ci, boot_failed=failed, u_grid=u_grid, weights=g_point, mass=float(g_point @ above), mass_ci=percentile_interval(np.array(mass)),
+        estimable=bool(slope_ci[0] > 0), n_obs=g["n_obs"], n_days=g["n_days"],
+    )  # fmt: skip
+    return out
 
 
-pit_rows = [
-    {"scenario": scenario_key, "asset": asset, **pit_summary(block)}
-    for (scenario_key, asset), block in liquidation_days_df.groupby(["scenario", "asset"], sort=False)
-] + [
-    {"scenario": scenario_key, "asset": "all", **pit_summary(block)}
-    for scenario_key, block in liquidation_days_df.groupby("scenario", sort=False)
-]
-liquidation_pit_df = pd.DataFrame(pit_rows).set_index(["scenario", "asset"])
-share_columns = [column for column in liquidation_pit_df.columns if ">" in column]
-display(
-    liquidation_pit_df.style.format("{:.0%}", subset=share_columns).format({"median_pit_cond": "{:.3f}"})
-    .set_caption(
-        "Liquidation days in [t - 30, t]: events, distinct (day, asset) pairs, median conditional quantile and shares beyond the "
-        "0.95 and 0.99 conditional (GARCH-EVT) and 0.99 unconditional quantiles"
-    )
-)
-display(
-    liquidation_days_df.sort_values("events", ascending=False).groupby("scenario", sort=False).head(5).set_index(["scenario", "asset", "date"])
-    .style.format({"loss": "{:.2%}", "z": "{:.2f}", "pit_cond": "{:.4f}", "pit_uncond": "{:.4f}"})
-    .set_caption("The five (day, asset) pairs with the most liquidation events in each scenario")
-)
+severity_obs, severity_risk = load_severity_inputs()
+severity_g: dict[str, dict[str, object]] = {}
+severity_l: dict[str, dict[str, object]] = {}
+severity_ab_rows: list[dict[str, object]] = []
+for scenario_index, scenario_key in enumerate(SCENARIOS):
+    folder = next(folder for folder, key in SCENARIO_KEY.items() if key == scenario_key)
+    scenario_obs = severity_obs.loc[severity_obs["scenario"] == folder]
+    severity_g[scenario_key] = empirical_g(scenario_key, scenario_obs, scenario_index, 1)
+    severity_l[scenario_key] = logistic_l(scenario_key, scenario_obs, severity_risk, severity_g[scenario_key], scenario_index)
+    ab = scenario_obs.loc[scenario_obs["group"].isin(SEVERITY_GROUP_ASSET) & scenario_obs["profile_ab_before"]]
+    severity_ab_rows.append({"scenario": scenario_key, "obs_profiles_A_B": len(ab), "days_profiles_A_B": int(ab["date"].nunique()),
+                             "minimum_met": bool(len(ab) >= SEVERITY_MIN_G_OBS and ab["date"].nunique() >= SEVERITY_MIN_G_DAYS)})  # fmt: skip
+
+# ---- data check: events, wallets and collateral groups, and the quantile of the liquidation days ------------------------------------------------
+check_rows = []
+for scenario_key in SCENARIOS:
+    folder = next(folder for folder, key in SCENARIO_KEY.items() if key == scenario_key)
+    block = severity_obs.loc[severity_obs["scenario"] == folder]
+    for group in [*SEVERITY_GROUP_ASSET, "other"]:
+        part = block.loc[block["group"] == group]
+        check_rows.append({"scenario": scenario_key, "group": group, "calls": int(part["n_calls"].sum()), "wallet_days": len(part), "wallets": part["user_id"].nunique(), "days": part["date"].nunique(),
+                           "seized / covered (median)": float((part["seized_usd"] / part["covered_usd"]).median()) if len(part) else np.nan})  # fmt: skip
+severity_check_df = pd.DataFrame(check_rows).set_index(["scenario", "group"])
+display(severity_check_df.style.format({"seized / covered (median)": "{:.3f}"}).set_caption("Liquidations dated in [t - 60, t - 1] by collateral group (the seized / covered ratio is about 1 + the liquidation bonus, not a loss measure)"))
+
+g_rows = []
+for scenario_key, g in severity_g.items():
+    g_rows.append({"scenario": scenario_key, "observations": g["n_obs"], "days": g["n_days"], **g["summary"], "u*": g["u_star"], "mass > u*": g["mass"], "mass lo": g["mass_ci"][0], "mass hi": g["mass_ci"][1]})
+severity_g_df = pd.DataFrame(g_rows).set_index("scenario")
+display(severity_g_df.style.format({c: "{:.4f}" for c in severity_g_df.columns if c not in ("observations", "days")}).set_caption("Variant G: quantile u of each (wallet, day, group) observation in the conditional distribution of its day, and the mass above the WETH break-even u*"))
+display(pd.DataFrame(severity_ab_rows).set_index("scenario").style.set_caption("Check: observations of wallets of profiles A and B alone (estimated only if the minimum of G is met)"))
+
+l_rows = []
+for scenario_key, entry in severity_l.items():
+    l_rows.append({"scenario": scenario_key, "days with": entry["days_with"], "days without": entry["days_without"], "estimable": entry["estimable"],
+                   **({"slope": entry["slope"], "slope lo": entry["slope_ci"][0], "slope hi": entry["slope_ci"][1], "mass > u*": entry["mass"], "mass lo": entry["mass_ci"][0], "mass hi": entry["mass_ci"][1]} if "slope_ci" in entry else {})})  # fmt: skip
+severity_l_df = pd.DataFrame(l_rows).set_index("scenario")
+display(severity_l_df.style.format("{:.4f}", subset=[c for c in severity_l_df.columns if c not in ("days with", "days without", "estimable")], na_rep="-").set_caption("Variant L: data minimum, logistic slope on the standardised residual (bootstrap interval) and the mass above u*"))
+for scenario_key, entry in severity_l.items():
+    if not entry["estimable"]:
+        print(f"[{scenario_key}] variant L not estimated: {entry['days_with']} days with / {entry['days_without']} days without liquidations (minimum {SEVERITY_MIN_L_DAYS_WITH} / {SEVERITY_MIN_L_DAYS_WITHOUT}) or an unusable fit")
 
 
-def plot_liquidation_day_quantiles() -> None:
-    """Conditional quantile of the loss on every liquidation day, on the return-period scale 1 / (1 - u), one panel per scenario."""
-    fig, axes = plt.subplots(1, len(SCENARIOS), figsize=(14, 4.8), sharey=True)
-    ticks = [0.5, 0.9, 0.95, 0.99, 0.999]
-    for ax, scenario_key in zip(axes, SCENARIOS):
-        block = liquidation_days_df.loc[liquidation_days_df["scenario"] == scenario_key]
-        for asset, rows in block.groupby("asset"):
-            period = 1.0 / np.clip(1.0 - rows["pit_cond"].to_numpy(), 1e-5, None)
-            ax.scatter(
-                rows["date"], period, s=20 + 12 * np.sqrt(rows["events"]), marker=ASSET_MARKERS[asset], alpha=0.75,
-                color=SCENARIO_COLORS[scenario_key], edgecolor="black", linewidth=0.4, label=asset,
-            )
-        for level, style in zip(PIT_LEVELS, ["--", ":"]):
-            ax.axhline(1.0 / (1.0 - level), color="black", linestyle=style, linewidth=0.9, label=f"quantile {level:g}")
-        ax.axvline(pd.Timestamp(VALUATION_DATES[scenario_key]), color="grey", linewidth=0.8)
-        ax.set_yscale("log")
-        ax.set_yticks([1.0 / (1.0 - q) for q in ticks], [f"{q:g}" for q in ticks])
-        ax.set_title(f"{scenario_key} (vertical line: t; marker area grows with the number of events)")
-        ax.set_ylabel("Conditional quantile of the daily loss (return-period scale)")
-        ax.xaxis.set_major_locator(DayLocator(interval=5))
-        ax.xaxis.set_major_formatter(DateFormatter("%d %b"))
-        ax.legend(fontsize=8, loc="upper left", markerscale=0.6)
-    fig.suptitle("Liquidation days in the GARCH-EVT predictive distribution of the daily loss, [t - 30, t]")
+# %%
+def severity_selection() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Outcome of steps 1 to 3 per variant and scenario (rows of the exported summary) and the evidence table of the variants."""
+    rows, evidence = [], []
+    for variant in ("G", "L"):
+        for scenario_key in SCENARIOS:
+            g, entry = severity_g[scenario_key], severity_l[scenario_key]
+            if variant == "G":
+                step1 = bool(g["n_obs"] >= SEVERITY_MIN_G_OBS and g["n_days"] >= SEVERITY_MIN_G_DAYS)
+                mass, lo, hi = g["mass"], g["mass_ci"][0], g["mass_ci"][1]
+            else:
+                step1 = bool(entry["estimable"])
+                mass, lo, hi = (entry["mass"], *entry["mass_ci"]) if step1 else (np.nan, np.nan, np.nan)
+            step2 = bool(step1 and mass > 0 and hi > 0)
+            share = g["realised_share"]
+            step3 = bool(step2 and (g["realised_n"] == 0 or lo <= share <= hi))  # no crossing: not assessable, it does not exclude
+            rows.append(
+                {"scenario": SCENARIO_FOLDER_BY_KEY[scenario_key], "variant": variant, "n_obs": int(g["n_obs"]), "n_days": int(g["n_days"]), "u_star": g["u_star"], "mass_above_u_star": mass,
+                 "mass_lo": lo, "mass_hi": hi, "realised_uncovered_share": share, "step1": step1, "step2": step2, "step3": step3}
+            )  # fmt: skip
+            evidence.append({"variant": variant, "scenario": scenario_key, "1 data minimum": "pass" if step1 else "fail",
+                             "2 loss region": ("pass" if step2 else "fail") if step1 else "-", "3 realised share": ("pass" if step3 else "fail") if step2 else "-",
+                             "mass above u*": f"{mass:.4f} [{lo:.4f}, {hi:.4f}]" if step1 else "-", "realised uncovered": f"{g['realised_k']} / {g['realised_n']} = {share:.4f}"})  # fmt: skip
+    summary = pd.DataFrame(rows)
+    survivors = summary.groupby("variant")[["step1", "step2", "step3"]].all().all(axis=1)  # a variant must pass steps 1-3 in both scenarios
+    summary["adopted"] = summary["variant"].map(survivors).astype(bool)
+    return summary, pd.DataFrame(evidence).set_index(["variant", "scenario"])
+
+
+SCENARIO_FOLDER_BY_KEY: dict[str, str] = {key: folder for folder, key in SCENARIO_KEY.items()}
+severity_summary_df, severity_evidence_df = severity_selection()
+display(severity_evidence_df.style.set_caption("Selection steps 1 to 3 (a variant has to pass each step in both scenarios; step 4, the width of the ECL/EAD interval, is evaluated in notebook 04 for the survivors)"))
+if severity_summary_df["adopted"].any():
+    print("Variants that pass steps 1-3 in both scenarios (candidates for step 4 in notebook 04):", sorted(severity_summary_df.loc[severity_summary_df["adopted"], "variant"].unique()))
+else:
+    print("No variant passes steps 1-3 in both scenarios: none is adopted and LGD3 remains the tail severity.")
+
+
+def plot_liquidation_quantiles() -> None:
+    """Empirical cdf of the quantile u of the liquidation observations on the return-period scale, with the break-even u* of each scenario."""
+    fig, ax = plt.subplots(figsize=(9, 4.8))
+    for scenario_key in SCENARIOS:
+        g, color = severity_g[scenario_key], SCENARIO_COLORS[scenario_key]
+        u = np.sort(g["u"])
+        ax.step(1.0 / (1.0 - u), np.arange(1, u.size + 1) / u.size, where="post", color=color, lw=1.6, label=f"{scenario_key}: G ({g['n_obs']} observations, {g['n_days']} days)")
+        ax.axvline(1.0 / (1.0 - g["u_star"]), color=color, ls="--", lw=1.0, label=f"{scenario_key}: u* = {g['u_star']:.4f}")
+    ax.set_xscale("log")
+    ax.set(xlabel="Return period 1/(1 - u) of the conditional quantile of the liquidation day (days)", ylabel="Share of observations", title="Quantile of the liquidation days in [t - 60, t - 1] (u* = break-even of a WETH-only wallet at HF = 1)")
+    ax.legend(fontsize=8, loc="upper left")
     fig.tight_layout()
     plt.show()
 
 
-plot_liquidation_day_quantiles()
-
+plot_liquidation_quantiles()
 
 # %% [markdown]
 # **Reading (full-data run).**
 #
-# - **Stress.** 2,139 events on 43 (day, asset) pairs. 94% of the events, on 26% of the liquidation days, fall beyond the 0.95 conditional quantile, and 81% beyond the 0.99 unconditional one. The crash day dominates: on 5 August 2024 the 1,344 ETH events sit at the 0.987 conditional quantile (0.994 unconditional), BTC at 0.983 and LINK at 0.996. Only 8% of the events fall beyond the 0.99 conditional quantile, because the GARCH-EVT already expects a high volatility for that day. The loss that the liquidations of a stress absorb sits between the 0.95 and the 0.99 quantiles of the conditional distribution: the tail is the right place for the severity, and $p = 0.99$ is on the conservative side.
-# - **Baseline.** 66 events on 31 pairs, with a median conditional quantile of 0.46; one day beyond 0.95 and none beyond 0.99. In a calm period the liquidations happen on ordinary days (positions that drift below $HF = 1$, not a market shock), so a severity drawn from the worst 1% of the days is conservative there. LGD7 already lowers it through $\sigma_{t+1} < \sigma_{LR}$, but not to the level of an ordinary day.
-# - **Caveats.** Before $t$ the loss of the day entered the estimation (in-sample); the candle dated $t$ is out of sample and carries most of the stress events. The close-to-close loss is a proxy for the move between the trigger and the liquidation. The out-of-time window $(t, t+30]$ would add the liquidations after the valuation date, but it needs prices after $t$ that are not in the extract.
+# - **Where the liquidations fall.** In the baseline, 113 observations (wallet $\times$ day $\times$ group) on 41 days: median $u$ 0.82, 17% of the observations above 0.95, none above 0.99 and a maximum of 0.978. In the stress scenario, 832 observations on 50 days: median 0.87, 45% above 0.95, none above 0.99 and a maximum of 0.989. UNI has no baseline liquidation. Before $t$ the liquidations happen on days that do not reach the loss threshold.
+# - **The loss region is empty for G.** The break-even quantile of a WETH-only wallet at $HF = 1$ is $u^* = 0.9987$ in the baseline and 0.9950 in the stress scenario; no observation is above it, so the mass above $u^*$ is 0 with the interval $[0, 0]$, in the profiles A and B alone as well. The window does not inform about the loss region: it does not say that the loss is zero.
+# - **L fills the region by extrapolation.** The logistic slope on the standardised residual is 1.02 (bootstrap interval 0.34 to 1.25) in the baseline and 1.07 (0.60 to 1.76) in the stress scenario, and the mass above $u^*$ is 0.23 [0.01; 0.35] and 0.33 [0.07; 0.65]. That mass comes from carrying an exponential logit slope into the GPD tail, where there is no observation; the stress scenario has exactly the 10 calendar days without liquidations that the minimum asks for.
+# - **Realised uncovered debt.** 3 of 106 observations with both snapshots (2.8%) leave debt that the collateral does not cover on the next snapshot in the baseline, and 7 of 811 (0.9%) in the stress scenario. G, with an interval $[0, 0]$, is outside in both; L is inside in the baseline and outside in the stress scenario (its interval $[0.07; 0.65]$ lies above 0.9%).
+# - **Result.** G passes step 1 and fails step 2; L passes steps 1 and 2 and fails step 3. No variant is adopted and **LGD3 remains the tail severity**. Within $[t - 60, t - 1]$ liquidations happen on days that do not reach the loss threshold and leave almost no uncovered debt; the window supports neither a zero conditional severity nor the extrapolated positive one, which is the reason to keep a conservative tail severity with its assumptions stated.
 
 # %% [markdown]
 # ## Appendix: discarded alternatives (higher confidence levels and multi-day horizons)
 #
-# These sections keep the sensitivities that are not carried forward: the ES at $p = 0.995$ and $0.999$ (Section 20), the Monte Carlo ES of the $h$-day loss (Section 21) and the break-even and tail-averaged LGD comparisons at those levels and horizons (Sections 22-23). They are not LGD candidates. The main LGD alternatives are LGD1 (the price shock $\mathbb{E}[1 - e^{-X} \mid X > VaR_{0.99}]$ evaluated in the LGD formula; Sections 16-17) and LGD6 (the tail-averaged LGD; Section 18); LGD7 (the tail-averaged LGD over the GARCH-EVT conditional quantiles) is in Section 19. The appendix also builds the full shock grid and tail node table that Section 24 exports.
+# These sections keep the sensitivities that are not carried forward: the ES at $p = 0.995$ and $0.999$ (Section 20), the Monte Carlo ES of the $h$-day loss (Section 21) and the break-even and tail-averaged LGD comparisons at those levels and horizons (Sections 22-23). They are not LGD candidates. The main LGD alternatives are LGD1 (the price shock $\mathbb{E}[1 - e^{-X} \mid X > VaR_{0.99}]$ evaluated in the LGD formula; Sections 16-17) and LGD2 (the tail-averaged LGD; Section 18); LGD3 (the tail-averaged LGD over the GARCH-EVT conditional quantiles) is in Section 19. The appendix also builds the full shock grid and tail node table that Section 24 exports.
 
 # %% [markdown]
 # ### 20. Expected Shortfall at higher confidence levels ($p$ = 0.99, 0.995, 0.999)
@@ -4011,7 +4256,7 @@ display(
 # %% [markdown]
 # ## 24. Exports (manual test dumps, not for production)
 #
-# This is the only section of the notebook that writes to disk, and it comes last because two of the files need the appendix tables (the full shock grid and the full tail node table) and four need the GARCH-EVT results of Section 19. The seven files follow the same pattern and carry the same disclaimer: validate, write, reload and compare exactly with the in-memory table; they are manual test dumps of this notebook, not the official artefact of the automated pipeline, and must not be consumed in production; each one is overwritten on every run. The objects built in the previous sections are only read, never modified. Scenarios are labelled by their raw-data folder (`baseline_mar2024`, `stress_aug2024`).
+# This is the only section of the notebook that writes to disk, and it comes last because two of the files need the appendix tables (the full shock grid and the full tail node table) and five need the GARCH-EVT results of Section 19. The nine files follow the same pattern and carry the same disclaimer: validate, write, reload and compare exactly with the in-memory table; they are manual test dumps of this notebook, not the official artefact of the automated pipeline, and must not be consumed in production; each one is overwritten on every run. The objects built in the previous sections are only read, never modified. Scenarios are labelled by their raw-data folder (`baseline_mar2024`, `stress_aug2024`).
 #
 # - Section 24.1: `notebook_export_evt_shocks_not_for_prod.csv`, the $ES_{0.99}$ collateral shocks.
 # - Section 24.2: `evt_shock_grid_not_for_prod.csv` and `evt_breakeven_not_for_prod.csv`, the ES shock grid and the break-even shocks.
@@ -4019,6 +4264,7 @@ display(
 # - Section 24.4: `evt_garch_params_not_for_prod.csv`, the GARCH-EVT parameters, residual GPD fit, conditional risk measures and, at the end, the bootstrap intervals of Section 19.7.
 # - Section 24.5: `evt_garch_backtest_not_for_prod.csv`, the VaR backtest of Section 19.8.
 # - Section 24.6: `evt_xi_sensitivity_nodes_not_for_prod.csv`, the tail nodes of the shape sensitivity of Section 19.9.
+# - Section 24.7: `evt_conditional_severity_nodes_not_for_prod.csv` and `evt_conditional_severity_summary_not_for_prod.csv`, the nodes of the distribution $G$ of the liquidation-conditional severity and the outcome of its selection steps (Section 19.10).
 
 # %% [markdown]
 # ### 24.1 Manual export of $ES_{0.99}$ collateral shocks (test dump, not for production)
@@ -4500,10 +4746,10 @@ print(
 # - `sigma_lr_daily` $= \sqrt{\omega/(1-\alpha-\beta)}/100$, `sigma_next` ($\sigma_{t+1}$) and `mu_next` ($\mu_{t+1}$): daily log-loss units (decimals). `sigma_next` and `mu_next` are the forecast for the candle dated $t$ made from the information set at 00:00 UTC of $t$.
 # - `u_z`, `n_exc_z`, `xi_z`, `b_z`, `zeta_z`, `ad_pvalue_z`: the POT/GPD fit on the standardised residuals ($u_Z$, number of exceedances, $\xi$, GPD scale $b$, $\zeta_Z = N_u / n$) and the Anderson-Darling bootstrap p-value.
 # - `var99_cond`, `es99_cond`: $VaR_{0.99,t+1}$ and $ES_{0.99,t+1}$ in daily log-loss units; `es99_price_shock_cond`: the conditional ES price shock (the mean of the `garch_evt` nodes of Section 24.3).
-# - `lgd1_cond_hf1`, `lgd7_hf1`: the single-asset LGD at $HF_{entry} = 1$ at the conditional ES price shock and averaged over the conditional nodes (Section 19.6), with the LT and LB of the asset's own reserve (`WETH` for ETH, `WBTC` for BTC, `UNI` and `LINK`; `wstETH` appears only in the notebook table).
-# - `es99_cond_lo`, `es99_cond_hi`, `es99_price_shock_cond_lo`, `es99_price_shock_cond_hi`, `lgd7_hf1_lo`, `lgd7_hf1_hi`: the 95% percentile intervals of the **parametric bootstrap of the two stages** (Section 19.7, $B$ = `N_BOOTSTRAP_GARCH`) for the conditional ES, the conditional ES price shock and LGD7. The same six columns with the suffix `_exc` (`es99_cond_lo_exc`, ..., `lgd7_hf1_hi_exc`) are the intervals of the residual-excess bootstrap ($B$ = `N_BOOTSTRAP_ES`), the lower bound of the uncertainty. These twelve columns are appended after the others, which are unchanged.
+# - `lgd1_cond_hf1`, `lgd3_hf1`: the single-asset LGD at $HF_{entry} = 1$ at the conditional ES price shock and averaged over the conditional nodes (Section 19.6), with the LT and LB of the asset's own reserve (`WETH` for ETH, `WBTC` for BTC, `UNI` and `LINK`; `wstETH` appears only in the notebook table).
+# - `es99_cond_lo`, `es99_cond_hi`, `es99_price_shock_cond_lo`, `es99_price_shock_cond_hi`, `lgd3_hf1_lo`, `lgd3_hf1_hi`: the 95% percentile intervals of the **parametric bootstrap of the two stages** (Section 19.7, $B$ = `N_BOOTSTRAP_GARCH`) for the conditional ES, the conditional ES price shock and LGD3. The same six columns with the suffix `_exc` (`es99_cond_lo_exc`, ..., `lgd3_hf1_hi_exc`) are the intervals of the residual-excess bootstrap ($B$ = `N_BOOTSTRAP_ES`), the lower bound of the uncertainty. These twelve columns are appended after the others, which are unchanged.
 #
-# Before writing, the table is checked for 8 rows with unique keys, finite values, $\omega > 0$, $\alpha > 0$, $\beta \ge 0$, positive standard errors, $\alpha + \beta < 1$ and equal to `persistence`, $\xi < 1$, the exceedance share $\zeta_Z = N_u / 730$, ordered risk measures, $0 <$ price shock $\le 1 - e^{-ES}$ and $0 \le$ LGD1-cond $\le$ LGD7 $\le 1$; each interval must be finite and well ordered ($0 <$ ES lower bound $<$ upper bound; $0 <$ price shock lower bound $<$ upper bound $< 1$; $0 \le$ LGD7 lower bound $\le$ upper bound $\le 1$). After reloading, the file is compared with the nodes of Section 24.3: the node mean of every `garch_evt` series must equal `es99_price_shock_cond` within `TAIL_NODE_TOLERANCE`.
+# Before writing, the table is checked for 8 rows with unique keys, finite values, $\omega > 0$, $\alpha > 0$, $\beta \ge 0$, positive standard errors, $\alpha + \beta < 1$ and equal to `persistence`, $\xi < 1$, the exceedance share $\zeta_Z = N_u / 730$, ordered risk measures, $0 <$ price shock $\le 1 - e^{-ES}$ and $0 \le$ LGD1-cond $\le$ LGD3 $\le 1$; each interval must be finite and well ordered ($0 <$ ES lower bound $<$ upper bound; $0 <$ price shock lower bound $<$ upper bound $< 1$; $0 \le$ LGD3 lower bound $\le$ upper bound $\le 1$). After reloading, the file is compared with the nodes of Section 24.3: the node mean of every `garch_evt` series must equal `es99_price_shock_cond` within `TAIL_NODE_TOLERANCE`.
 
 # %%
 EVT_GARCH_PARAMS_EXPORT_PATH: Path = INTERIM_DATA_DIR / "evt_garch_params_not_for_prod.csv"
@@ -4513,11 +4759,11 @@ GARCH_PARAMS_EXPORT_COLUMNS: list[str] = [
     "mu", "mu_se", "omega", "omega_se", "alpha", "alpha_se", "beta", "beta_se",
     "persistence", "half_life_days", "sigma_lr_daily", "sigma_next", "mu_next",
     "u_z", "n_exc_z", "xi_z", "b_z", "zeta_z", "ad_pvalue_z",
-    "var99_cond", "es99_cond", "es99_price_shock_cond", "lgd1_cond_hf1", "lgd7_hf1",
+    "var99_cond", "es99_cond", "es99_price_shock_cond", "lgd1_cond_hf1", "lgd3_hf1",
 ]
 # Bootstrap intervals of Section 19.7, appended at the end: no suffix = parametric bootstrap of the two stages, "_exc" = residual-excess bootstrap.
 GARCH_CI_INTERVALS: list[tuple[str, str, bool]] = [  # (export name, measure of garch_ci_df, uses the LT and LB of the asset's own reserve)
-    ("es99_cond", "es99_cond", False), ("es99_price_shock_cond", "price_shock_cond", False), ("lgd7_hf1", "lgd7", True),
+    ("es99_cond", "es99_cond", False), ("es99_price_shock_cond", "price_shock_cond", False), ("lgd3_hf1", "lgd3", True),
 ]
 GARCH_CI_SUFFIX: dict[str, str] = {"two_stage": "", "excess": "_exc"}  # bootstrap method -> column suffix
 GARCH_CI_COLUMNS: list[str] = [
@@ -4527,7 +4773,7 @@ GARCH_PARAMS_EXPORT_COLUMNS = GARCH_PARAMS_EXPORT_COLUMNS + GARCH_CI_COLUMNS
 
 
 def garch_ci_export_values(scenario_key: str, asset: str) -> dict[str, float]:
-    """Bounds of the Section 19.7 intervals of one (scenario, asset), named as in ``GARCH_CI_COLUMNS`` (LGD7 of the asset's own reserve)."""
+    """Bounds of the Section 19.7 intervals of one (scenario, asset), named as in ``GARCH_CI_COLUMNS`` (LGD3 of the asset's own reserve)."""
     values: dict[str, float] = {}
     for method, suffix in GARCH_CI_SUFFIX.items():
         for name, measure, own_reserve in GARCH_CI_INTERVALS:
@@ -4562,7 +4808,7 @@ def build_garch_params_export_table() -> pd.DataFrame:
                     "ad_pvalue_z": float(garch_gpd_df.loc[(scenario_key, asset), "ad_pvalue_z"]),
                     "var99_cond": float(result["var99_cond"]), "es99_cond": float(result["es99_cond"]),
                     "es99_price_shock_cond": float(result["es99_price_shock_cond"]),
-                    "lgd1_cond_hf1": float(lgd["lgd1_cond"]), "lgd7_hf1": float(lgd["lgd7"]),
+                    "lgd1_cond_hf1": float(lgd["lgd1_cond"]), "lgd3_hf1": float(lgd["lgd3"]),
                     **garch_ci_export_values(scenario_key, asset),
                 }
             )
@@ -4605,17 +4851,17 @@ def validate_garch_params_table(table: pd.DataFrame, tolerance: float = TAIL_NOD
         "var99_cond < es99_cond": table["var99_cond"] < table["es99_cond"],
         "0 < price shock <= 1 - exp(-ES)": (table["es99_price_shock_cond"] > 0.0)
         & (table["es99_price_shock_cond"] <= -np.expm1(-table["es99_cond"]) + tolerance),
-        "0 <= lgd1_cond_hf1 <= lgd7_hf1 <= 1": (table["lgd1_cond_hf1"] >= 0.0)
-        & (table["lgd1_cond_hf1"] <= table["lgd7_hf1"] + 1e-12)
-        & (table["lgd7_hf1"] <= 1.0),
+        "0 <= lgd1_cond_hf1 <= lgd3_hf1 <= 1": (table["lgd1_cond_hf1"] >= 0.0)
+        & (table["lgd1_cond_hf1"] <= table["lgd3_hf1"] + 1e-12)
+        & (table["lgd3_hf1"] <= 1.0),
     }
     for suffix in GARCH_CI_SUFFIX.values():
         es_low, es_high = table[f"es99_cond_lo{suffix}"], table[f"es99_cond_hi{suffix}"]
         shock_low, shock_high = table[f"es99_price_shock_cond_lo{suffix}"], table[f"es99_price_shock_cond_hi{suffix}"]
-        lgd_low, lgd_high = table[f"lgd7_hf1_lo{suffix}"], table[f"lgd7_hf1_hi{suffix}"]
+        lgd_low, lgd_high = table[f"lgd3_hf1_lo{suffix}"], table[f"lgd3_hf1_hi{suffix}"]
         rules[f"0 < es99_cond_lo < es99_cond_hi (suffix {suffix!r})"] = (es_low > 0.0) & (es_low < es_high)
         rules[f"0 < price shock lo < hi < 1 (suffix {suffix!r})"] = (shock_low > 0.0) & (shock_low < shock_high) & (shock_high < 1.0)
-        rules[f"0 <= lgd7_hf1 lo <= hi <= 1 (suffix {suffix!r})"] = (lgd_low >= 0.0) & (lgd_low <= lgd_high) & (lgd_high <= 1.0)
+        rules[f"0 <= lgd3_hf1 lo <= hi <= 1 (suffix {suffix!r})"] = (lgd_low >= 0.0) & (lgd_low <= lgd_high) & (lgd_high <= 1.0)
     for rule, passed in rules.items():
         if not passed.all():
             raise ValueError(f"GARCH parameter validation failed ({rule}) for: {_failing_rows(table, GARCH_PARAMS_KEY_COLUMNS, ~passed)}")
@@ -4642,7 +4888,7 @@ print(f"garch_evt node means match es99_price_shock_cond of the parameter file: 
 display(
     evt_garch_params_reloaded_df.set_index(GARCH_PARAMS_KEY_COLUMNS)
     .style.format(precision=4)
-    .format({"n_exc_z": "{:.0f}", **{column: "{:.2%}" for column in ["es99_price_shock_cond", "lgd1_cond_hf1", "lgd7_hf1"] + [c for c in GARCH_CI_COLUMNS if not c.startswith("es99_cond")]}})
+    .format({"n_exc_z": "{:.0f}", **{column: "{:.2%}" for column in ["es99_price_shock_cond", "lgd1_cond_hf1", "lgd3_hf1"] + [c for c in GARCH_CI_COLUMNS if not c.startswith("es99_cond")]}})
     .set_caption(f"GARCH-EVT parameters reloaded from {EVT_GARCH_PARAMS_EXPORT_PATH.name}")
 )
 
@@ -4736,7 +4982,7 @@ display(
 #
 # `data/02_interim/evt_xi_sensitivity_nodes_not_for_prod.csv`: the tail nodes of Section 19.9, one row per `(scenario, asset, method, xi_case, node)` (2 scenarios $\times$ 4 assets $\times$ 2 methods $\times$ 4 cases $\times$ 1,000 nodes = 64,000 rows); same pattern and disclaimer as Sections 24.1-24.5. Notebook 04 reads it in Section 8.6 (optional: it skips the section if the file is absent). Columns:
 #
-# - `scenario` (raw-data folder), `asset`, `method` (`closed_form`: GPD of the losses, the nodes of LGD6; `garch_evt`: GPD of the GARCH residuals, the nodes of LGD7) and `xi_case` (`mle`, `zero`, `ci_low`, `ci_high`).
+# - `scenario` (raw-data folder), `asset`, `method` (`closed_form`: GPD of the losses, the nodes of LGD2; `garch_evt`: GPD of the GARCH residuals, the nodes of LGD3) and `xi_case` (`mle`, `zero`, `ci_low`, `ci_high`).
 # - `xi` and `scale`: the GPD shape and scale of the case (the scale of the losses for `closed_form`, the residual scale $b$ for `garch_evt`).
 # - `confidence_level` (0.99), `horizon_days` (1), `node`, `u` (the nodes of Section 18) and `price_shock`.
 #
@@ -4813,3 +5059,81 @@ display(
     .style.format("{:.4f}")
     .set_caption(f"Shape-sensitivity nodes reloaded from {XI_NODES_EXPORT_PATH.name} (price_shock: node mean = ES 0.99 price shock)")
 )
+
+
+# %% [markdown]
+# ### 24.7 Manual export of the liquidation-conditional severity (test dump, not for production)
+#
+# Two files from Section 19.10, same pattern and disclaimer as Sections 24.1-24.6. Notebook 04 reads the first one to compute a wallet-level LGD for every variant that is estimated.
+#
+# `data/02_interim/evt_conditional_severity_nodes_not_for_prod.csv`: the distribution $G$ of the market quantile as weighted nodes, with the comonotonic conditional price shock of the day after $t$ at each node. Columns: `scenario` (raw-data folder), `variant` (`G`: one node per observation, `weight` = $1/n$; `L`: the quantile grid of the logistic variant with its normalised weights, written only for the scenarios where L meets its data minimum), `node`, `u`, `weight`, `asset` (ETH, BTC, UNI, LINK) and `price_shock` = $1 - \exp\{-[\mu_{t+1} + \sigma_{t+1} z(u)]\}$ with $z(u)$ the quantile function of the full residual distribution (Section 19.10). For each scenario, variant and asset the weights sum to 1; the LGD of a wallet under a variant is the weighted mean of its LGD at the nodes, with one $u$ for all the assets.
+#
+# `data/02_interim/evt_conditional_severity_summary_not_for_prod.csv`: one row per scenario $\times$ variant with `n_obs`, `n_days`, `u_star` (break-even quantile of a WETH-only wallet at $HF = 1$), `mass_above_u_star` and its bootstrap interval `mass_lo`, `mass_hi` (empty for L when it is not estimable), `realised_uncovered_share` (observations with uncovered debt over those with both snapshots), `step1`, `step2`, `step3` (the outcome of the selection steps of Section 19.10 in that scenario; a scenario without a crossing counts as not assessable and passes step 3) and `adopted` (the variant passes steps 1 to 3 in both scenarios, so it goes to step 4 of the selection in notebook 04; it is `False` for both variants when none passes). The file carries the day-block bootstrap uncertainty only, not the estimation uncertainty of the GARCH-EVT.
+#
+# Before writing, the tables are checked for complete and unique keys, finite values, quantiles in $(0, 1)$, shocks below 1 and weights that sum to 1.
+
+# %%
+SEVERITY_NODES_EXPORT_PATH: Path = INTERIM_DATA_DIR / "evt_conditional_severity_nodes_not_for_prod.csv"
+SEVERITY_SUMMARY_EXPORT_PATH: Path = INTERIM_DATA_DIR / "evt_conditional_severity_summary_not_for_prod.csv"
+SEVERITY_NODE_KEY_COLUMNS: list[str] = ["scenario", "variant", "asset", "node"]
+SEVERITY_SUMMARY_COLUMNS: list[str] = [
+    "scenario", "variant", "n_obs", "n_days", "u_star", "mass_above_u_star", "mass_lo", "mass_hi", "realised_uncovered_share", "step1", "step2", "step3", "adopted",
+]  # fmt: skip
+
+
+def build_severity_node_table() -> pd.DataFrame:
+    """Long table of the nodes of G (one per observation) and of L (the quantile grid), with the conditional shock of every asset."""
+    blocks = []
+    for scenario_key in SCENARIOS:
+        sources = [("G", severity_g[scenario_key]["u"], np.full(severity_g[scenario_key]["n_obs"], 1.0 / severity_g[scenario_key]["n_obs"]))]
+        if severity_l[scenario_key]["estimable"]:
+            sources.append(("L", severity_l[scenario_key]["u_grid"], severity_l[scenario_key]["weights"]))
+        for variant, u, weight in sources:
+            for asset in ASSETS:
+                blocks.append(
+                    pd.DataFrame(
+                        {"scenario": SCENARIO_FOLDER[scenario_key], "variant": variant, "node": np.arange(1, len(u) + 1), "u": u, "weight": weight, "asset": asset,
+                         "price_shock": conditional_shock_at(scenario_key, asset, u)}
+                    )  # fmt: skip
+                )
+    table = pd.concat(blocks, ignore_index=True)
+    table["node"] = table["node"].astype("int64")
+    return table
+
+
+def validate_severity_tables(nodes: pd.DataFrame, summary: pd.DataFrame) -> None:
+    """Check the severity nodes and summary against their definitions.
+
+    Raises:
+        ValueError: If keys are missing or duplicated, a value is out of range or the weights of a (scenario, variant, asset) do not sum to 1.
+    """
+    if nodes.duplicated(SEVERITY_NODE_KEY_COLUMNS).any():
+        raise ValueError(f"Severity nodes contain duplicated keys {SEVERITY_NODE_KEY_COLUMNS}")
+    if not np.isfinite(nodes[["u", "weight", "price_shock"]].to_numpy(dtype=float)).all():
+        raise ValueError("Severity nodes have non-finite values")
+    if not nodes["u"].between(0.0, 1.0, inclusive="neither").all() or not (nodes["weight"] > 0).all() or not (nodes["price_shock"] < 1.0).all():
+        raise ValueError("Severity nodes have a quantile outside (0, 1), a non-positive weight or a shock of 1 or more")
+    if set(nodes["asset"]) != set(ASSETS) or not set(nodes["variant"]) <= {"G", "L"} or not {"G"} <= set(nodes["variant"]):
+        raise ValueError("Severity nodes do not cover the four assets and the variant G")
+    totals = nodes.groupby(["scenario", "variant", "asset"])["weight"].sum()
+    if not np.allclose(totals.to_numpy(), 1.0, rtol=0.0, atol=1e-9):
+        raise ValueError(f"Severity weights do not sum to 1 (max gap {np.abs(totals - 1.0).max():.2e})")
+    if list(summary.columns) != SEVERITY_SUMMARY_COLUMNS or len(summary) != len(SCENARIO_DIRS) * 2 or summary.duplicated(["scenario", "variant"]).any():
+        raise ValueError("Severity summary must have one row per scenario and variant and the documented columns")
+    if summary[["step1", "step2", "step3", "adopted"]].isna().any().any():
+        raise ValueError("Severity summary has an undefined step")
+
+
+evt_severity_nodes_export_df = build_severity_node_table()
+evt_severity_summary_export_df = severity_summary_df[SEVERITY_SUMMARY_COLUMNS].copy()
+for column in ("n_obs", "n_days"):
+    evt_severity_summary_export_df[column] = evt_severity_summary_export_df[column].astype("int64")
+validate_severity_tables(evt_severity_nodes_export_df, evt_severity_summary_export_df)
+evt_severity_nodes_reloaded_df = export_shock_table(evt_severity_nodes_export_df, SEVERITY_NODES_EXPORT_PATH)
+evt_severity_summary_reloaded_df = export_shock_table(evt_severity_summary_export_df, SEVERITY_SUMMARY_EXPORT_PATH)
+validate_severity_tables(evt_severity_nodes_reloaded_df, evt_severity_summary_reloaded_df)
+logger.info(
+    "Conditional severity nodes (%d rows) and summary (%d rows) written to %s and %s (manual notebook dump, NOT for production)",
+    len(evt_severity_nodes_reloaded_df), len(evt_severity_summary_reloaded_df), SEVERITY_NODES_EXPORT_PATH.resolve(), SEVERITY_SUMMARY_EXPORT_PATH.resolve(),
+)
+display(evt_severity_summary_reloaded_df.set_index(["scenario", "variant"]).style.format("{:.4f}", subset=["u_star", "mass_above_u_star", "mass_lo", "mass_hi", "realised_uncovered_share"], na_rep="-").set_caption(f"Severity summary reloaded from {SEVERITY_SUMMARY_EXPORT_PATH.name}"))
