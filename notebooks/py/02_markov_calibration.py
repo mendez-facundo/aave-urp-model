@@ -47,15 +47,16 @@
 # 7. **The event.** `S7` is a composite event, *liquidation or eligibility for liquidation*: $HF \le 1$ in the snapshot that ends the interval, or a `liquidationCall` in the interval. The 30-day PD is the probability of the first arrival at `S7`; it is not the probability that the protocol ends with bad debt. Section 9.3 splits the arrivals into only $HF \le 1$, only `liquidationCall` and both, and reconciles the different counts of `S7` that a reader meets.
 # 8. **Credibility estimators.** Two estimators of the credibility matrices are reported side by side at the same level: the Bühlmann-Straub estimator with a common $k$ taken from the out-of-sample grid (the result of Section 17.3 is $k = 3000$) and the one with wallets as periods and a $k$ per row. Neither is selected here: the choice is deferred to evaluations at valuation dates before $t$, and $(t, t+30]$ stays as the final test (Sections 16-17).
 #
-# **Outputs (Section 18, written to `data/02_interim/`, or to `data/sample/02_interim/` in a sample run). Six files:**
+# **Outputs (Section 18, written to `data/02_interim/`, or to `data/sample/02_interim/` in a sample run). Seven files:**
 #
 # - `markov_segment_params_not_for_prod.csv`: per scenario, profile and origin state, the counts $n_{S1..S7}$, the full row of $\mathbf{P}^{30}$, the 30-day PD with its wallet-bootstrap interval and the row depth. Consumed by notebook 04 (PD side of the ECL).
 # - `markov_wallet_cohorts_not_for_prod.csv`: one row per wallet and cohort. The `valuation` cohort (wallets observed on $t$: state and EAD) feeds notebook 04; the `day1` cohort feeds its in-sample backtest; `s7_trigger`, `hf_at_s7_entry`, `lt_w` and `lb_w` are for the LGD module (the last five columns, `lb_eth_core`, `lb_wbtc`, `lb_uni`, `lb_link` and `lb_stable`, give the collateral-weighted liquidation bonus of each collateral group of the wallet-day, empty where the wallet holds none of it), and the `oot_*` columns for the later out-of-time backtest.
 # - `markov_credibility_not_for_prod.csv`: per scenario, collateral class (the profiles A and B and the auxiliary classes) and origin state S2-S6, the exposure $n$, the Bühlmann-Straub variance components, $k$ and its source, the credibility factor $Z$, the empirical, collective and credibility rows of the daily matrix, and the 30-day PD of the empirical and of the credibility matrix (with the wallet-bootstrap interval of the latter, which re-estimates $k$). Input of the final ECL tables of notebook 04.
 # - `markov_credibility_wallets_not_for_prod.csv`: the same schema for the second estimator, Bühlmann-Straub with wallets as periods (`k_source = bs_wallets`).
 # - `markov_liquidation_observations_not_for_prod.csv` and `markov_liquidation_daily_risk_not_for_prod.csv` (Section 9.4): the `liquidationCall` events dated in $[t-60, t-1]$ valued with the oracle price of the event date, one row per wallet, day and collateral group with the snapshots of $d$ and $d+1$, and the wallets at risk and liquidated by calendar day and group. Inputs of the severity modules of notebooks 03 and 04.
+# - `markov_partial_liquidations_not_for_prod.csv` (Section 9.5): one row per scenario, wallet and day with a liquidation call before $t$: the share of the debt covered, the number of calls, the position on $d+1$ (closed, or open by $C/D$ against 1 and $1 + LB$), the later liquidation dates of the wallet inside the window and where the uncovered debt appears. Descriptive: it delimits the scope of the one-liquidation assumption of the LGD.
 #
-# **Layout.** Part A, inputs (Sections 1-2; 2.6 is the timeline of the valuation: blocks, last calibration interval, first validation interval and the events that each one absorbs). Part B, panel (3-6; 6.1 builds the auxiliary-class panel and checks that no day after $t$ enters the labels). Part C, states and trajectories (7-9; 9.1 classifies the `S7` outcomes without an entry transition, 9.2 runs the auxiliary-class chains and reports the class sizes, 9.3 splits the arrivals at `S7` into only $HF \le 1$, only `liquidationCall` and both and reconciles the counts, and 9.4 describes the liquidation calls before $t$: collateral seized, debt covered and the snapshots around each event). Part D, estimation of $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$ and the PD (10-11; the end of 11.2 exposes the per-class transitions and per-wallet counts for the credibility part, and 11.3 audits the data sufficiency of every origin state: events, rule of three, interval width, concentration and the sample size a $\pm 50\%$ interval would need). Part E, robustness and calibration window (12-14): sub-window comparison and out-of-sample selection of the window length (12), Health Factor cut points (13), minimum debt (14). Part F, credibility across collateral classes, Bühlmann-Straub (15-17): the daily worsening series and the variance components of every origin state (15), the credibility matrices, the PD, the rule when the variance of the hypothetical means is not positive and the bootstrap that re-estimates $k$ (16), and the out-of-sample validation of the credibility estimators and the evidence on $k$ (17; 17.5 shows the daily and 30-day credibility matrices of the two estimators that are reported, $k = 3000$ and wallets as periods). Part G, export and summary (18-19).
+# **Layout.** Part A, inputs (Sections 1-2; 2.6 is the timeline of the valuation: blocks, last calibration interval, first validation interval and the events that each one absorbs). Part B, panel (3-6; 6.1 builds the auxiliary-class panel and checks that no day after $t$ enters the labels). Part C, states and trajectories (7-9; 9.1 classifies the `S7` outcomes without an entry transition, 9.2 runs the auxiliary-class chains and reports the class sizes, 9.3 splits the arrivals at `S7` into only $HF \le 1$, only `liquidationCall` and both and reconciles the counts, 9.4 describes the liquidation calls before $t$: collateral seized, debt covered and the snapshots around each event, and 9.5 describes the partial liquidations: share of the debt covered, position left open on $d+1$, repeated liquidations and where the uncovered debt appears). Part D, estimation of $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$ and the PD (10-11; the end of 11.2 exposes the per-class transitions and per-wallet counts for the credibility part, and 11.3 audits the data sufficiency of every origin state: events, rule of three, interval width, concentration and the sample size a $\pm 50\%$ interval would need). Part E, robustness and calibration window (12-14): sub-window comparison and out-of-sample selection of the window length (12), Health Factor cut points (13), minimum debt (14). Part F, credibility across collateral classes, Bühlmann-Straub (15-17): the daily worsening series and the variance components of every origin state (15), the credibility matrices, the PD, the rule when the variance of the hypothetical means is not positive and the bootstrap that re-estimates $k$ (16), and the out-of-sample validation of the credibility estimators and the evidence on $k$ (17; 17.5 shows the daily and 30-day credibility matrices of the two estimators that are reported, $k = 3000$ and wallets as periods). Part G, export and summary (18-19).
 #
 # **Development.** The raw folder is configurable through `RAW_DATA_DIR` (default `../data/01_raw`; set the environment variable `MARKOV_RAW_DATA_DIR=../data/sample` to develop on the small sample). A run on the sample writes its exports under `data/sample/02_interim/` so that it can never be mistaken for a full run.
 
@@ -2146,6 +2147,295 @@ print(
     f"{len(liquidation_observations_df):,}; the daily risk table has {len(liquidation_daily_risk_df):,} rows "
     f"({HISTORY_DAYS} days x {len(LIQUIDATION_GROUPS)} groups x {len(SCENARIO_KEYS)} scenarios)."
 )
+
+# %% [markdown]
+# ### 9.5 Partial liquidations before t: how much of the debt a liquidation covers and what is left open
+#
+# The chain ends its follow-up at `S7`, but a `liquidationCall` need not close the position: the call covers part of the debt and the wallet may keep borrowing against what is left. This section **describes** that, with no estimation and no choice between alternatives, to delimit the scope of the stylised one-liquidation assumption of the LGD (notebook 04, Part 2). It uses only what Section 9.4 already loads: the `liquidationCall` events dated in $[t-60, t-1]$ (asserted again below) and the snapshots of $d$ (before) and $d+1$ (after), both $\le t$. Nothing dated $t$ or later is read.
+#
+# **Unit.** One row per scenario, wallet and day: the collateral groups of the observations of Section 9.4 are added up (`n_calls`, `seized_usd`, `covered_usd`); the wallet's debt, collateral and HF before and the debt and collateral after are already wallet-day values (checked to be constant across the groups). Every measure is given for all wallets and, apart, for the wallets that were profile A or B on $d$ (`profile_ab_before`).
+#
+# **Measures.**
+# - **(a) Covered share** = `covered_usd` of the day / `debt_before` (needs the snapshot before): quantiles 5, 25, 50, 75 and 95, and the share of wallet-days below 25%, from 25% to 50%, from 50% to 99% and of 99% or more.
+# - **(b) Calls per wallet-day**: 1, 2, or 3 or more.
+# - **(c) Position on $d+1$.** *Closed*: the wallet is absent from the snapshot of $d+1$ or `debt_after` $\le$ USD 1. *Open* otherwise, split by $C/D$ = `total_collateral_usd` / `total_debt_usd` on $d+1$ and by the wallet's weighted liquidation bonus $LB$ (`lb_w` of $d+1$, from `user_day`): $C/D \ge 1 + LB$; $1 \le C/D < 1 + LB$; $C/D < 1$. The function `classify_position_after` is the pure rule (unit-tested in `tests/test_fase3_markov.py`). The cell also counts how many open positions still have $HF \le 1$ on $d+1$ (still eligible for liquidation).
+# - **(d) Repeated liquidations.** The number of distinct liquidation dates of each wallet inside the window; the share of wallet-days followed by another liquidation date of the same wallet inside $[t-60, t-1]$, and the gap in days. **The follow-up is right-truncated at $t-1$** (a later liquidation dated $t$ or after is not read), and the first date seen in the window is not necessarily the first liquidation of the wallet (left-truncated at $t-60$); the share restricted to wallet-days with at least 7 days of follow-up left in the window is shown next to it. For the A/B rows the distinct dates are those of the wallets with at least one A/B wallet-day, counting all their dates.
+# - **(e) Where the uncovered debt appears.** For the wallet-days with uncovered debt on $d+1$ (the `uncovered_flag` rule of Section 9.4 at wallet level: debt above USD 1 with collateral below the debt), the position of that date in the wallet's sequence of liquidation dates (first, second, ...) and whether the wallet was already uncovered on $d$ (`collateral_before` $<$ `debt_before`).
+# - **(f) Consistency with Section 9.4**: the wallet-days with both snapshots and the uncovered counts and USD reproduce the totals of the table of Section 9.4 once the wallet-days with more than one collateral group (counted once per group there) are taken into account.
+#
+# **What the snapshots can and cannot show.** The two snapshots are a day apart: a repayment, a withdrawal, a new borrowing, or a price move between $d$ and $d+1$ other than the liquidation itself cannot be separated from its effect, and a wallet absent from the snapshot of $d+1$ is read as closed without knowing how (full repayment, a later liquidation, or a data gap). `debt_before` is the snapshot of the start of $d$, so the covered share can exceed 100% if the wallet borrowed during the day. These are descriptive measures of the observed positions, **not an estimate of the loss given default**; the protocol rules (close factor, bonus, what happens to debt without collateral) and the reading for the LGD are documented in notebook 04, Part 2.
+#
+# The cell builds `partial_liquidations_df`, which Section 18 exports as `markov_partial_liquidations_not_for_prod.csv`.
+
+# %%
+POSITION_CLOSED = "closed"
+POSITION_OPEN_ABOVE_BONUS = "open_cd_ge_1_plus_lb"  # open, C/D >= 1 + LB
+POSITION_OPEN_BELOW_BONUS = "open_cd_between_1_and_1_plus_lb"  # open, 1 <= C/D < 1 + LB
+POSITION_OPEN_UNDERWATER = "open_cd_lt_1"  # open, C/D < 1 (debt above the collateral)
+POSITION_NO_BEFORE = "no_snapshot_before"  # the wallet has no snapshot on d: outside the population of the measures
+POSITION_AFTER_CATEGORIES = [POSITION_CLOSED, POSITION_OPEN_ABOVE_BONUS, POSITION_OPEN_BELOW_BONUS, POSITION_OPEN_UNDERWATER]
+PARTIAL_LIQ_MIN_DEBT_USD = 1.0  # a position with at most this debt after the call is closed (same dust level as Section 9.4)
+COVERED_SHARE_QUANTILES = [0.05, 0.25, 0.50, 0.75, 0.95]
+PARTIAL_LIQ_COLUMNS = [
+    "scenario", "date", "user_id", "n_calls", "n_groups", "seized_usd", "covered_usd", "has_before", "has_after",
+    "debt_before", "collateral_before", "hf_before", "debt_after", "collateral_after", "hf_after", "lb_w_after", "profile_ab_before",
+    "covered_share", "position_after", "still_eligible_after", "uncovered_flag", "uncovered_usd", "uncovered_before",
+    "n_liq_dates_wallet", "liq_date_rank", "next_liq_date", "days_to_next_liq", "followed_by_liq", "days_to_window_end",
+]  # fmt: skip
+
+
+def classify_position_after(has_after: bool, debt_after: float, collateral_after: float, lb_w: float, min_debt_usd: float = PARTIAL_LIQ_MIN_DEBT_USD) -> str:
+    """Position of a wallet on d + 1: closed, or open by C/D against 1 and 1 + LB (``lb_w`` is the weighted bonus of d + 1).
+
+    Closed: absent from the snapshot of d + 1 (``has_after`` false) or ``debt_after`` <= ``min_debt_usd``. Open: C/D = ``collateral_after`` /
+    ``debt_after`` below 1 (underwater), from 1 up to but excluding 1 + LB, or at least 1 + LB.
+    """
+    if not has_after:
+        return POSITION_CLOSED
+    if pd.isna(debt_after) or pd.isna(collateral_after):
+        raise ValueError("A wallet present on d + 1 needs a debt and a collateral value.")
+    if debt_after <= min_debt_usd:
+        return POSITION_CLOSED
+    ratio = collateral_after / debt_after
+    if ratio < 1.0:
+        return POSITION_OPEN_UNDERWATER
+    if pd.isna(lb_w):
+        raise ValueError("An open position with C/D >= 1 needs the weighted liquidation bonus of d + 1.")
+    return POSITION_OPEN_ABOVE_BONUS if ratio >= 1.0 + lb_w else POSITION_OPEN_BELOW_BONUS
+
+
+def build_partial_liquidation_table(obs: pd.DataFrame, after_lookup: pd.DataFrame, valuation_date: pd.Timestamp) -> pd.DataFrame:
+    """One row per wallet and day of one scenario from the observations of Section 9.4 (wallet, day, group), plus d + 1 lookups.
+
+    ``after_lookup`` has ``user_id``, ``date`` (the day d whose next-day snapshot it describes), ``hf_after`` and ``lb_w_after``.
+    The sequence fields use only the liquidation dates of the table itself, all dated up to ``valuation_date - 1`` day.
+    """
+    assert obs["scenario"].nunique() <= 1, "One scenario at a time."
+    keys = ["scenario", "user_id", "date"]
+    work = obs.assign(date=pd.to_datetime(obs["date"]))
+    wallet_cols = ["has_before", "has_after", "debt_before", "collateral_before", "hf_before", "debt_after", "collateral_after", "profile_ab_before"]
+    assert work.groupby(keys)[wallet_cols].nunique(dropna=False).max().max() <= 1, "A wallet-day value differs across collateral groups."
+    table = (
+        work.groupby(keys, sort=True)
+        .agg(n_calls=("n_calls", "sum"), n_groups=("group", "size"), seized_usd=("seized_usd", "sum"), covered_usd=("covered_usd", "sum"),
+             **{column: (column, "first") for column in wallet_cols})
+        .reset_index()
+    )  # fmt: skip
+    table = table.merge(after_lookup[["user_id", "date", "hf_after", "lb_w_after"]], on=["user_id", "date"], how="left", validate="many_to_one")
+    table["has_before"] = table["has_before"].astype(bool)
+    table["has_after"] = table["has_after"].astype(bool)
+    table["profile_ab_before"] = table["profile_ab_before"].astype(bool)
+    positive_debt = table["has_before"] & (table["debt_before"] > 0)
+    table["covered_share"] = np.where(positive_debt, table["covered_usd"] / table["debt_before"].where(table["debt_before"] > 0), np.nan)
+    positions = [
+        classify_position_after(has_after, debt, collateral, bonus) if has_before else POSITION_NO_BEFORE
+        for has_before, has_after, debt, collateral, bonus in zip(
+            table["has_before"], table["has_after"], table["debt_after"], table["collateral_after"], table["lb_w_after"]
+        )
+    ]  # fmt: skip
+    table["position_after"] = positions
+    is_open = table["position_after"].isin(POSITION_AFTER_CATEGORIES[1:])
+    table["still_eligible_after"] = is_open & (table["hf_after"] <= 1.0)
+    ends_with_debt = table["debt_after"] > 1.0
+    table["uncovered_flag"] = (ends_with_debt & (table["collateral_after"] < table["debt_after"])).where(table["has_after"], False).astype(bool)  # the rule of Section 9.4
+    table["uncovered_usd"] = np.where(table["uncovered_flag"], table["debt_after"] - table["collateral_after"], 0.0)
+    table["uncovered_before"] = table["has_before"] & (table["collateral_before"] < table["debt_before"])
+    table = table.sort_values(["user_id", "date"], kind="mergesort").reset_index(drop=True)
+    by_wallet = table.groupby("user_id", sort=False)
+    table["n_liq_dates_wallet"] = by_wallet["date"].transform("size").astype("int64")
+    table["liq_date_rank"] = (by_wallet.cumcount() + 1).astype("int64")
+    next_date = by_wallet["date"].shift(-1)
+    table["followed_by_liq"] = next_date.notna()
+    table["days_to_next_liq"] = (next_date - table["date"]).dt.days.astype("float64")
+    last_day = valuation_date - pd.Timedelta(1, unit="D")
+    assert table.empty or table["date"].max() <= last_day, "A liquidation date at or after t."
+    table["days_to_window_end"] = (last_day - table["date"]).dt.days.astype("int64")
+    table["next_liq_date"] = next_date.dt.strftime(DATE_FORMAT)
+    table["date"] = table["date"].dt.strftime(DATE_FORMAT)
+    return table.sort_values(["date", "user_id"], kind="mergesort").reset_index(drop=True)[PARTIAL_LIQ_COLUMNS]
+
+
+def validate_partial_liquidation_table(table: pd.DataFrame, valuation_dates: dict[str, pd.Timestamp]) -> None:
+    """Checks of the export: columns, key, dates before t, positions and flags consistent with each other and with the counts."""
+    assert list(table.columns) == PARTIAL_LIQ_COLUMNS, "Unexpected columns."
+    assert not table.duplicated(["scenario", "date", "user_id"]).any(), "Duplicated wallet-days."
+    for label, valuation_date in valuation_dates.items():
+        dates = pd.to_datetime(table.loc[table["scenario"] == label, "date"])
+        first, last = valuation_date - pd.Timedelta(HISTORY_DAYS, unit="D"), valuation_date - pd.Timedelta(1, unit="D")
+        assert dates.empty or (dates.min() >= first and dates.max() <= last), f"{label}: a date outside [{first.date()}, {last.date()}]."
+    assert set(table["scenario"]) <= set(valuation_dates), "Unknown scenario."
+    assert set(table["position_after"]) <= set(POSITION_AFTER_CATEGORIES + [POSITION_NO_BEFORE]), "Unknown position."
+    assert (table["position_after"].eq(POSITION_NO_BEFORE) == ~table["has_before"].astype(bool)).all(), "Position without the snapshot before."
+    assert (table["n_calls"] >= table["n_groups"]).all() and (table["n_groups"] >= 1).all()
+    assert (table["covered_usd"] >= 0).all() and (table["seized_usd"] >= 0).all()
+    assert (table["covered_share"].dropna() >= 0).all() and table["covered_share"].notna().sum() <= table["has_before"].sum()
+    in_population = table["has_before"].astype(bool)
+    assert (table.loc[in_population, "uncovered_flag"].astype(bool) == table.loc[in_population, "position_after"].eq(POSITION_OPEN_UNDERWATER)).all(), "uncovered_flag and C/D < 1 disagree."
+    assert (table["uncovered_usd"] >= 0).all() and ((table["uncovered_usd"] > 0) == table["uncovered_flag"].astype(bool)).all()
+    assert (table.loc[table["still_eligible_after"].astype(bool), "position_after"] != POSITION_CLOSED).all(), "A closed position still eligible."
+    assert (table["liq_date_rank"] <= table["n_liq_dates_wallet"]).all() and (table["days_to_window_end"] >= 0).all()
+    assert (table["followed_by_liq"].astype(bool) == table["next_liq_date"].notna()).all()
+    assert (table["followed_by_liq"].astype(bool) == table["days_to_next_liq"].notna()).all()
+    assert (table["days_to_next_liq"].dropna() >= 1).all(), "The next liquidation date must be later."
+    assert (table["days_to_next_liq"].dropna() <= table.loc[table["days_to_next_liq"].notna(), "days_to_window_end"]).all(), "A follow-up after t - 1."
+
+
+def share_pct(mask: pd.Series, base: pd.Series) -> float:
+    """Percentage of the rows of ``base`` that also satisfy ``mask`` (NaN on an empty base)."""
+    return 100.0 * float((mask & base).sum()) / float(base.sum()) if base.sum() else np.nan
+
+
+def partial_liquidation_summary(table: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """The measures (a)-(e) by scenario and population (all wallets, A/B wallets on d); one table per measure."""
+    covered_rows, calls_rows, position_rows, repeat_rows, uncovered_rows = [], [], [], [], []
+    for scenario, block in table.groupby("scenario", sort=False):
+        for population, rows in (("all wallets", block), ("A/B wallets", block.loc[block["profile_ab_before"]])):
+            index = (scenario, population)
+            everyone = pd.Series(True, index=rows.index)
+            with_before = rows["has_before"]
+            share = rows.loc[with_before & rows["covered_share"].notna(), "covered_share"]
+            quantiles = share.quantile(COVERED_SHARE_QUANTILES) if len(share) else pd.Series(np.nan, index=COVERED_SHARE_QUANTILES)
+            covered_rows.append(
+                {
+                    "scenario": scenario, "population": population, "wallet-days": len(rows), "with snapshot before": int(with_before.sum()),
+                    "with a covered share": len(share),
+                    **{f"p{int(100 * q)}": float(quantiles[q]) for q in COVERED_SHARE_QUANTILES},
+                    "< 25% (%)": 100 * float((share < 0.25).mean()) if len(share) else np.nan,
+                    "25-50% (%)": 100 * float(((share >= 0.25) & (share < 0.50)).mean()) if len(share) else np.nan,
+                    "50-99% (%)": 100 * float(((share >= 0.50) & (share < 0.99)).mean()) if len(share) else np.nan,
+                    ">= 99% (%)": 100 * float((share >= 0.99).mean()) if len(share) else np.nan,
+                    "above 100% (%)": 100 * float((share > 1.0).mean()) if len(share) else np.nan,
+                }
+            )  # fmt: skip
+            calls_rows.append(
+                {
+                    "scenario": scenario, "population": population, "wallet-days": len(rows),
+                    "1 call (%)": share_pct(rows["n_calls"] == 1, everyone), "2 calls (%)": share_pct(rows["n_calls"] == 2, everyone),
+                    "3 or more (%)": share_pct(rows["n_calls"] >= 3, everyone), "max calls": int(rows["n_calls"].max()) if len(rows) else 0,
+                }
+            )  # fmt: skip
+            position = rows["position_after"]
+            is_open = position.isin(POSITION_AFTER_CATEGORIES[1:])
+            position_rows.append(
+                {
+                    "scenario": scenario, "population": population, "wallet-days (snapshot before)": int(with_before.sum()),
+                    "closed": int((position == POSITION_CLOSED).sum()),
+                    "  of which absent on d+1": int(((position == POSITION_CLOSED) & ~rows["has_after"]).sum()),
+                    "open, C/D >= 1+LB": int((position == POSITION_OPEN_ABOVE_BONUS).sum()),
+                    "open, 1 <= C/D < 1+LB": int((position == POSITION_OPEN_BELOW_BONUS).sum()),
+                    "open, C/D < 1": int((position == POSITION_OPEN_UNDERWATER).sum()),
+                    "closed (%)": share_pct(position == POSITION_CLOSED, with_before),
+                    "open, C/D >= 1+LB (%)": share_pct(position == POSITION_OPEN_ABOVE_BONUS, with_before),
+                    "open, 1 <= C/D < 1+LB (%)": share_pct(position == POSITION_OPEN_BELOW_BONUS, with_before),
+                    "open, C/D < 1 (%)": share_pct(position == POSITION_OPEN_UNDERWATER, with_before),
+                    "open with HF <= 1 on d+1": int(rows["still_eligible_after"].sum()),
+                    "  as % of open": share_pct(rows["still_eligible_after"], is_open),
+                }
+            )  # fmt: skip
+            wallets = rows.groupby("user_id")["n_liq_dates_wallet"].first()  # all the liquidation dates of the wallet, also for the A/B rows
+            followed = rows["followed_by_liq"]
+            gaps = rows.loc[followed, "days_to_next_liq"]
+            long_follow_up = rows["days_to_window_end"] >= 7
+            repeat_rows.append(
+                {
+                    "scenario": scenario, "population": population, "wallets": len(wallets),
+                    "1 date (%)": 100 * float((wallets == 1).mean()) if len(wallets) else np.nan,
+                    "2 dates (%)": 100 * float((wallets == 2).mean()) if len(wallets) else np.nan,
+                    "3 or more (%)": 100 * float((wallets >= 3).mean()) if len(wallets) else np.nan,
+                    "max dates": int(wallets.max()) if len(wallets) else 0,
+                    "wallet-days followed (%)": share_pct(followed, everyone),
+                    "followed, >= 7 days of follow-up (%)": share_pct(followed, long_follow_up),
+                    "gap p25 (days)": float(gaps.quantile(0.25)) if len(gaps) else np.nan,
+                    "gap median": float(gaps.median()) if len(gaps) else np.nan,
+                    "gap p75": float(gaps.quantile(0.75)) if len(gaps) else np.nan,
+                    "gap = 1 day (% of followed)": share_pct(gaps == 1, pd.Series(True, index=gaps.index)),
+                }
+            )  # fmt: skip
+            both = rows["has_before"] & rows["has_after"]
+            uncovered = rows.loc[both & rows["uncovered_flag"]]
+            uncovered_rows.append(
+                {
+                    "scenario": scenario, "population": population, "wallet-days with both snapshots": int(both.sum()),
+                    "uncovered on d+1": len(uncovered), "uncovered USD": float(uncovered["uncovered_usd"].sum()),
+                    "1st date of the wallet": int((uncovered["liq_date_rank"] == 1).sum()),
+                    "2nd date": int((uncovered["liq_date_rank"] == 2).sum()),
+                    "3rd or later": int((uncovered["liq_date_rank"] >= 3).sum()),
+                    "already uncovered on d": int(uncovered["uncovered_before"].sum()),
+                    "covered on d": int((~uncovered["uncovered_before"]).sum()),
+                    "1st date, all wallet-days with both (%)": share_pct(rows["liq_date_rank"] == 1, both),
+                }
+            )  # fmt: skip
+    return {
+        name: pd.DataFrame(data).set_index(["scenario", "population"])
+        for name, data in (("covered", covered_rows), ("calls", calls_rows), ("position", position_rows), ("repeat", repeat_rows), ("uncovered", uncovered_rows))
+    }
+
+
+partial_parts = []
+for scenario_key, scenario_label in SCENARIO_KEYS:
+    valuation = VALUATION_DATE[scenario_key]
+    after_snapshots = user_day.loc[(user_day["scenario"] == scenario_key) & (user_day["date"] <= valuation), ["user_id", "date", "health_factor", "lb_w"]]
+    assert after_snapshots["date"].max() <= valuation, "A snapshot after t."
+    after_lookup = after_snapshots.assign(user_id=after_snapshots["user_id"].str.lower(), date=after_snapshots["date"] - pd.Timedelta(1, unit="D"))  # the snapshot of d + 1 is matched on d
+    after_lookup = after_lookup.rename(columns={"health_factor": "hf_after", "lb_w": "lb_w_after"})
+    partial_parts.append(
+        build_partial_liquidation_table(liquidation_observations_df.loc[liquidation_observations_df["scenario"] == scenario_label], after_lookup, valuation)
+    )
+partial_liquidations_df = pd.concat(partial_parts, ignore_index=True)
+PARTIAL_LIQ_VALUATION_DATES = {label: VALUATION_DATE[key] for key, label in SCENARIO_KEYS}
+validate_partial_liquidation_table(partial_liquidations_df, PARTIAL_LIQ_VALUATION_DATES)
+
+# (f) consistency with Section 9.4: wallet-days with both snapshots, uncovered counts and USD (Section 9.4 counts a wallet-day once per collateral group)
+liquidation_checks_df = pd.DataFrame(liquidation_checks)
+consistency_rows = []
+for scenario_key, scenario_label in SCENARIO_KEYS:
+    totals = liquidation_checks_df.loc[liquidation_checks_df["scenario"] == scenario_key]
+    obs_both = liquidation_observations_df.loc[(liquidation_observations_df["scenario"] == scenario_label) & liquidation_observations_df["has_before"] & liquidation_observations_df["has_after"]]
+    obs_uncovered = obs_both.loc[obs_both["uncovered_flag"]]
+    mine = partial_liquidations_df.loc[(partial_liquidations_df["scenario"] == scenario_label) & partial_liquidations_df["has_before"] & partial_liquidations_df["has_after"]]
+    mine_uncovered = mine.loc[mine["uncovered_flag"]]
+    duplicate_rows = len(obs_both) - len(obs_both.drop_duplicates(["date", "user_id"]))
+    duplicate_uncovered = len(obs_uncovered) - len(obs_uncovered.drop_duplicates(["date", "user_id"]))
+    assert int(totals["with both snapshots"].sum()) == len(obs_both), f"{scenario_label}: Section 9.4 and its observations disagree."
+    assert len(mine) == len(obs_both) - duplicate_rows, f"{scenario_label}: wallet-days with both snapshots differ from Section 9.4."
+    assert int(totals["uncovered on d+1"].sum()) == len(obs_uncovered) and len(mine_uncovered) == len(obs_uncovered) - duplicate_uncovered, f"{scenario_label}: uncovered counts differ from Section 9.4."
+    obs_usd = float(obs_uncovered["uncovered_usd"].sum())
+    mine_usd = float(mine_uncovered["uncovered_usd"].sum())
+    assert np.isclose(float(totals["uncovered USD"].sum()), obs_usd, rtol=1e-9, atol=1e-6), f"{scenario_label}: uncovered USD differs from Section 9.4."
+    assert np.isclose(mine_usd, float(obs_uncovered.drop_duplicates(["date", "user_id"])["uncovered_usd"].sum()), rtol=1e-9, atol=1e-6)
+    assert int(mine["position_after"].eq(POSITION_OPEN_UNDERWATER).sum()) == len(mine_uncovered), f"{scenario_label}: C/D < 1 and uncovered_flag disagree."
+    consistency_rows.append(
+        {
+            "scenario": scenario_label, "9.4: rows with both snapshots": len(obs_both), "wallet-days with both": len(mine),
+            "9.4: uncovered rows": len(obs_uncovered), "wallet-days uncovered": len(mine_uncovered),
+            "9.4: uncovered USD": obs_usd, "wallet-days uncovered USD": mine_usd, "wallet-days with several groups": duplicate_rows,
+        }
+    )  # fmt: skip
+
+partial_summary = partial_liquidation_summary(partial_liquidations_df)
+print(f"Partial liquidations: {len(partial_liquidations_df):,} wallet-days (one row per scenario, wallet and day) from {len(liquidation_observations_df):,} observations.")
+print("(f) Consistency with Section 9.4 (asserted):")
+display(pd.DataFrame(consistency_rows).set_index("scenario").round(2))
+print("(a) Covered share of the debt before (covered USD of the day / debt before; quantiles, and the share of wallet-days by bucket):")
+display(partial_summary["covered"].round(3))
+print("(b) Calls per wallet-day:")
+display(partial_summary["calls"].round(2))
+print("(c) Position on d+1 (closed: absent or debt <= USD 1; open: split by C/D against 1 and 1 + LB; still eligible: open with HF <= 1 on d+1):")
+display(partial_summary["position"].round(2).T)
+print("(d) Repeated liquidations (the follow-up is right-truncated at t-1; 'followed' = another liquidation date of the wallet inside [t-60, t-1]):")
+display(partial_summary["repeat"].round(2).T)
+print("(e) Where the uncovered debt appears (wallet-days with both snapshots and debt above USD 1 with collateral below the debt on d+1):")
+display(partial_summary["uncovered"].round(2).T)
+
+# %% [markdown]
+# **Reading (full run; A/B in parentheses).** The tables reproduce the totals of Section 9.4 (asserted): baseline 185 wallet-days (49 A/B) from 126 wallets, stress 894 (508) from 571; 184 (49) and 891 (508) have the snapshot before.
+#
+# - **Covered share.** A single call usually covers about half of the debt that the wallet had at the start of the day: median 0.500 (0.500) in the baseline and 0.499 (0.500) under stress, with the 25th-75th percentiles at 0.384-0.500 (0.500-0.500) and 0.358-0.500 (0.427-0.500). By bucket, baseline: 9.8% below 25%, 27.2% from 25% to 50%, 57.6% from 50% to 99%, 5.4% at 99% or more (2.0%, 24.5%, 67.3%, 6.1%); stress: 7.3%, 49.3%, 38.7%, 4.7% (5.1%, 47.2%, 42.5%, 5.1%). The 95th percentile is 0.99 in all four cases. The share exceeds 100% in 4.9% (4.1%) and 2.4% (2.0%) of the wallet-days: the wallet borrowed again during the day, or the debt moved between the snapshot and the call.
+# - **Calls.** One call per wallet-day in 92.4% (87.8%) of the baseline and 91.9% (92.7%) of the stress wallet-days; two calls in 6.5% (8.2%) and 5.6% (5.3%); three or more in 1.1% (4.1%) and 2.5% (2.0%). The maximum is 8 calls in the baseline and 72 in a single stress wallet-day (5 among the A/B wallet-days).
+# - **Position on $d+1$** (wallet-days with the snapshot before). Closed: 10 of 184 (5.4%; 9 of them absent from the snapshot of $d+1$) and 2 of 49 (4.1%) in the baseline; 55 of 891 (6.2%; 24 absent) and 32 of 508 (6.3%) under stress. Open with $C/D \ge 1 + LB$: 170 (92.4%) and 46 (93.9%) in the baseline, 825 (92.6%) and 474 (93.3%) under stress. **No open position falls in $1 \le C/D < 1 + LB$** (0 in the four columns). Open with $C/D < 1$: 4 (2.2%) and 1 (2.0%) in the baseline, 11 (1.2%) and 2 (0.4%) under stress. Open positions still with $HF \le 1$ on $d+1$: 6 (3.4% of the open ones) and 3 (6.4%) in the baseline, 11 (1.3%) and 2 (0.4%) under stress. So after a call the position is mostly still open and mostly well above the bonus threshold: the call leaves a position that is not underwater; what is left uncovered is rare.
+# - **Repeated liquidations.** Distinct dates per wallet: baseline 69.0% one, 19.0% two, 11.9% three or more, maximum 6 (A/B: 79.5%, 15.4%, 5.1%, maximum 3); stress 68.0%, 20.3%, 11.7%, maximum 10 (64.5%, 21.2%, 14.3%, maximum 10). The share of wallet-days followed by another liquidation date of the wallet inside the window is 31.9% (20.4%) in the baseline and 36.1% (38.0%) under stress; restricted to the wallet-days with at least 7 days left in the window it is 34.5% (21.7%) and 48.7% (56.2%), so the truncation at $t-1$ lowers the first figure, mainly under stress. Gap to the next date: median 7 days (1.5) in the baseline and 11 (11) under stress, 25th-75th percentile 2.5-12.5 (1.0-7.8) and 2-29 (2-30); the next day in 18.6% (50.0%) and 22.6% (24.9%) of the followed wallet-days. A wallet can therefore be liquidated several times, mostly on different days, and the first date seen is not always its first liquidation (left truncation at $t-60$).
+# - **Where the uncovered debt appears.** Of the wallet-days with both snapshots (175 and 867; A/B 47 and 496), 4 (1) in the baseline and 11 (2) under stress end with debt above the collateral: USD 216.6 (12.2) and USD 104,500.6 (54.9). By position in the wallet's sequence: baseline 2 first date, 1 second, 1 third or later (the A/B one is the third); stress 10 first, 1 second (both A/B ones are first). For reference, the first date is 68.0% (80.9%) and 63.1% (60.9%) of all wallet-days with both snapshots; with so few cases no pattern by position in the sequence can be read. **The wallet was already uncovered on $d$** (`collateral_before` $<$ `debt_before`) in 1 of 4 (0 of 1) baseline cases and 8 of 11 (2 of 2) stress cases: in most of the stress cases the liquidation arrived when the position was already underwater. The USD are concentrated: three wallet-days of two wallets add up to USD 103,868, 99.4% of the stress total.
+# - **Scope.** In these data a liquidation call leaves the position open in about nine out of ten wallet-days and, in most cases, with collateral above the debt plus the bonus; repeated liquidation dates are common (a third of the wallet-days are followed by another one inside the window), and the uncovered debt on $d+1$ is rare (about 2% of the baseline and 1% of the stress wallet-days with both snapshots) and concentrated in a few wallet-days that were already underwater. The snapshots do not show whether the debt left uncovered was later repaid, written off or liquidated again beyond $d+1$, so this is not a measure of residual debt; how this delimits the stylised one-liquidation assumption is discussed in notebook 04, Part 2.
 
 # %% [markdown]
 # # Part D. Estimation
@@ -5141,7 +5431,7 @@ print(f"Section 17.5: daily, difference and {HORIZON_DAYS}-day credibility matri
 #
 # ## 18. Export of segment parameters, wallet cohorts and credibility results (not for production)
 #
-# One export step writes six files to `data/02_interim/` (to `data/sample/02_interim/` in a sample run). The previous `notebook_export_*` files are left untouched.
+# One export step writes seven files to `data/02_interim/` (to `data/sample/02_interim/` in a sample run). The previous `notebook_export_*` files are left untouched.
 #
 # **1. `markov_segment_params_not_for_prod.csv`.** One row per `(scenario, profile, current_state)`: the transition counts `n_S1..n_S7` (Section 10.2), the full row of $\mathbf{P}^{30}$ (`p30_S1..p30_S7`, from the Section 10 matrices), the 30-day PD `pd30_point` with its wallet-bootstrap interval `pd30_ci_low` / `pd30_ci_high` (Section 11.2), `min_debt_usd`, `row_depth` (the number of transitions behind the row) and `row_empty`. Rows of `S1` and `S7` are identity by definition. A transient state without observed transitions has no estimate: `row_empty` is `True` and its `p30_*` and `pd30_*` are left empty (the cell prints a warning that lists them).
 #
@@ -5540,17 +5830,36 @@ print(f"  liquidation observations: {LIQUIDATION_OBS_EXPORT_PATH.resolve()}  ({l
 print(f"  liquidation daily risk: {LIQUIDATION_RISK_EXPORT_PATH.resolve()}  ({len(liquidation_daily_risk_df):,} rows; exact round trip OK)")
 
 # %% [markdown]
+# **7. `markov_partial_liquidations_not_for_prod.csv` (Section 9.5).** One row per scenario, wallet and day with a `liquidationCall` dated in $[t-60, t-1]$ (the collateral groups of file 5 added up). Columns (`PARTIAL_LIQ_COLUMNS`): the key (`scenario`, `date`, `user_id`); the day's calls (`n_calls`, `n_groups`, `seized_usd`, `covered_usd`); the snapshots of $d$ and $d+1$ (`has_before`, `has_after`, `debt_before`, `collateral_before`, `hf_before`, `debt_after`, `collateral_after`, `hf_after`, `lb_w_after`) and `profile_ab_before`; `covered_share` (= `covered_usd` / `debt_before`); `position_after` (`closed`, `open_cd_ge_1_plus_lb`, `open_cd_between_1_and_1_plus_lb`, `open_cd_lt_1`, or `no_snapshot_before` where the wallet has no snapshot on $d$), `still_eligible_after` (open with $HF \le 1$ on $d+1$); `uncovered_flag`, `uncovered_usd` (the rule of Section 9.4 at wallet level) and `uncovered_before` (`collateral_before` $<$ `debt_before`); and the sequence of the wallet's liquidation dates inside the window (`n_liq_dates_wallet`, `liq_date_rank`, `next_liq_date`, `days_to_next_liq`, `followed_by_liq`, `days_to_window_end`). The follow-up fields are right-truncated at $t-1$. It is a description of the observed positions, not an estimate; `validate_partial_liquidation_table` checks it before the write and after the exact round trip, and the written file is compared with the table of file 5.
+
+# %%
+# --- 7. markov_partial_liquidations_not_for_prod.csv (Section 9.5); written after the six files above, which it does not touch -----------------
+PARTIAL_LIQ_EXPORT_PATH = INTERIM_DATA_DIR / "markov_partial_liquidations_not_for_prod.csv"
+
+validate_partial_liquidation_table(partial_liquidations_df, PARTIAL_LIQ_VALUATION_DATES)
+partial_liquidations_reloaded = write_csv_exact(partial_liquidations_df, PARTIAL_LIQ_EXPORT_PATH)
+pd.testing.assert_frame_equal(partial_liquidations_reloaded, partial_liquidations_df, check_dtype=False, rtol=0, atol=0)
+validate_partial_liquidation_table(partial_liquidations_reloaded, PARTIAL_LIQ_VALUATION_DATES)
+# the wallet-days of the file are exactly the (scenario, date, wallet) triples of file 5, and the calls and USD add up to it
+observation_keys = liquidation_observations_df[["scenario", "date", "user_id"]].drop_duplicates()
+assert len(observation_keys) == len(partial_liquidations_reloaded), "Wallet-days of file 7 differ from file 5."
+by_wallet_day = liquidation_observations_df.groupby(["scenario", "date", "user_id"], sort=False)[["n_calls", "covered_usd", "seized_usd"]].sum()
+file7_by_wallet_day = partial_liquidations_reloaded.set_index(["scenario", "date", "user_id"])[["n_calls", "covered_usd", "seized_usd"]]
+pd.testing.assert_frame_equal(file7_by_wallet_day.sort_index(), by_wallet_day.sort_index(), check_dtype=False, rtol=1e-12, atol=1e-6)
+print(f"  partial liquidations: {PARTIAL_LIQ_EXPORT_PATH.resolve()}  ({len(partial_liquidations_reloaded):,} rows; exact round trip OK)")
+
+# %% [markdown]
 # ## 19. Results summary
 #
 # What the notebook delivers, section by section (no new numbers: the figures are in the tables above and in the exports).
 #
-# - **Panel and trajectories (Parts B-C).** The pure A and B wallets of each scenario, their daily states and the exit reason of every spell (`S1_repay`, `S7_hf`, `S7_liquidation_call`, `censored_filter_exit`, `censored_window_end`). Sections 9 and 9.1 report the sample sizes, the informative-censoring check and the `S7` outcomes that $\mathbf{N}$ does not see; Section 9.3 splits the arrivals at `S7` (liquidation or eligibility for liquidation) into only $HF \le 1$, only `liquidationCall` and both, and reconciles the counts; Section 9.4 describes the liquidation calls dated before $t$ (collateral seized, debt covered, snapshots around the event). Sections 2.6 and 6.1 fix the timeline of the valuation and check that no day after $t$ enters the labels.
+# - **Panel and trajectories (Parts B-C).** The pure A and B wallets of each scenario, their daily states and the exit reason of every spell (`S1_repay`, `S7_hf`, `S7_liquidation_call`, `censored_filter_exit`, `censored_window_end`). Sections 9 and 9.1 report the sample sizes, the informative-censoring check and the `S7` outcomes that $\mathbf{N}$ does not see; Section 9.3 splits the arrivals at `S7` (liquidation or eligibility for liquidation) into only $HF \le 1$, only `liquidationCall` and both, and reconciles the counts; Section 9.4 describes the liquidation calls dated before $t$ (collateral seized, debt covered, snapshots around the event) and Section 9.5 the partial liquidations (share of the debt covered, position left open on $d+1$, repeated liquidations, where the uncovered debt appears). Sections 2.6 and 6.1 fix the timeline of the valuation and check that no day after $t$ enters the labels.
 # - **Matrices (Section 10).** Four daily matrices $\mathbf{P}$ (baseline and stress, profiles A and B) with their count matrices $\mathbf{N}$. The `S1` and `S7` rows are the identity by definition; an origin state with fewer than `MIN_ROW_DEPTH` transitions is flagged as thin, and one without transitions has no estimate.
 # - **PD (Section 11).** $\text{PD}_i = [\mathbf{P}^{30}]_{i,S7}$ by origin state with the 95% wallet-bootstrap interval. Read the thin rows together with their interval. Section 11.3 audits the data behind every row (events, rule of three, share of bootstrap replicates with PD = 0, concentration in the top wallets, transitions needed for a $\pm 50\%$ interval).
 # - **Auxiliary credibility classes (Sections 6.1, 9.2 and the end of 11.2).** The WBTC, AAVE and GOV classes (panel, chains, class sizes against the pre-registered minimum of 50 wallets on $t$, and the AAVE-into-GOV rule) and the objects `CLASS_TRANSITIONS` and `CLASS_WALLET_COUNTS` for the five classes. They enter only the credibility part (Sections 15-17) and its export; the A and B exports of Section 18 are unchanged.
 # - **Calibration window (Section 12).** The sub-window comparison (days 1-15 versus 16-30, and rolling 10-day windows) shows whether the PD by state moves inside the 30-day window. The out-of-sample selection compares the window lengths of `WINDOW_GRID` by the one-day-ahead log score over the origins $t-30, \dots, t-1$ and applies the 1-SE rule to pick one $W^*$; Section 12.3 shows its impact on the PD. `CALIBRATION_DAYS` stays 30 until the author and the tutor decide, and the 30 extra days of history are used only for this selection.
 # - **Robustness (Part E).** Section 13 shows how the PD moves when the intermediate cut points are shifted by $\pm 0.05$ and Section 14 when the minimum debt rises to USD 1,000: they tell whether those choices matter for the thesis.
 # - **Credibility across collateral classes (Part F, Sections 15-17).** The daily worsening series of every class, origin state and day, the Bühlmann-Straub variance components of each row and scenario (EPV, VHM, $k$, $Z$), the credibility matrices of the five classes with the collective of the scenario, the 30-day PD of the credibility matrix against the empirical one with a wallet bootstrap that re-estimates $k$, the rule when the variance of the hypothetical means is not positive, the out-of-sample evaluation and the pre-registered rule for the common $k$, and the extensions reported in 17.4 (extended grid of $k$, Bühlmann-Straub with wallets as periods, the case of every row), which do not change the result of 17.3. Section 17.5 shows the daily and 30-day credibility matrices of $k = 3000$ and of wallets as periods for the four segments, and their difference with the empirical matrices; the two estimators are reported side by side and neither is selected here. Profiles A and B are the segments of the thesis; the auxiliary classes only inform the variance components and the collective and appear in an annex.
-# - **Exports (Section 18).** `markov_segment_params_not_for_prod.csv`, `markov_wallet_cohorts_not_for_prod.csv` (with the liquidation bonus of each collateral group) and `markov_credibility_not_for_prod.csv`, checked by an exact round trip. `markov_credibility_wallets_not_for_prod.csv` holds the second credibility estimator, wallets as periods (Section 17.4), with the same schema and `k_source = "bs_wallets"`; the two are reported at the same level. `markov_liquidation_observations_not_for_prod.csv` and `markov_liquidation_daily_risk_not_for_prod.csv` hold the liquidation calls dated in $[t-60, t-1]$ (Section 9.4). A sample run writes under `data/sample/02_interim/` and its figures are not estimates (the sample is stratified, not representative).
+# - **Exports (Section 18).** `markov_segment_params_not_for_prod.csv`, `markov_wallet_cohorts_not_for_prod.csv` (with the liquidation bonus of each collateral group) and `markov_credibility_not_for_prod.csv`, checked by an exact round trip. `markov_credibility_wallets_not_for_prod.csv` holds the second credibility estimator, wallets as periods (Section 17.4), with the same schema and `k_source = "bs_wallets"`; the two are reported at the same level. `markov_liquidation_observations_not_for_prod.csv` and `markov_liquidation_daily_risk_not_for_prod.csv` hold the liquidation calls dated in $[t-60, t-1]$ (Section 9.4), and `markov_partial_liquidations_not_for_prod.csv` the same calls by wallet and day with the position left open on $d+1$ and the later liquidation dates (Section 9.5). A sample run writes under `data/sample/02_interim/` and its figures are not estimates (the sample is stratified, not representative).
 #
 # Open points: the out-of-time backtest (the final test) uses the `oot_*` columns of the cohort export; the choice between the two credibility estimators is left to temporal evaluations at valuation dates before $t$; the `S7` outcomes without an entry transition (Sections 9.1 and 9.3) should be reported apart in the in-sample backtest.

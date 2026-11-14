@@ -1,0 +1,179 @@
+"""Plain-assert checks of the Phase 3 additions to notebooks/py/02_markov_calibration.py (run directly, no pytest needed).
+
+Run from the repository root with: venv/Scripts/python.exe tests/test_fase3_markov.py
+
+The functions are loaded from the notebook source text with ``scripts/revision_nov/_nb.py`` (no notebook run, no data files, no
+out-of-time columns); the inputs are synthetic frames.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts" / "revision_nov"))
+
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+from _nb import MARKOV_PY, exec_defs  # noqa: E402
+
+PARTIAL_LIQUIDATION_NAMES = [
+    "DATE_FORMAT", "HISTORY_DAYS", "POSITION_CLOSED", "POSITION_OPEN_ABOVE_BONUS", "POSITION_OPEN_BELOW_BONUS", "POSITION_OPEN_UNDERWATER",
+    "POSITION_NO_BEFORE", "POSITION_AFTER_CATEGORIES", "PARTIAL_LIQ_MIN_DEBT_USD", "COVERED_SHARE_QUANTILES", "PARTIAL_LIQ_COLUMNS",
+    "classify_position_after", "build_partial_liquidation_table", "validate_partial_liquidation_table", "share_pct", "partial_liquidation_summary",
+]  # fmt: skip
+
+
+def _namespace() -> dict[str, Any]:
+    namespace: dict[str, Any] = {"pd": pd, "np": np}
+    return exec_defs(namespace, MARKOV_PY, PARTIAL_LIQUIDATION_NAMES)
+
+
+NS = _namespace()
+classify = NS["classify_position_after"]
+CLOSED, ABOVE, BELOW, UNDERWATER = NS["POSITION_CLOSED"], NS["POSITION_OPEN_ABOVE_BONUS"], NS["POSITION_OPEN_BELOW_BONUS"], NS["POSITION_OPEN_UNDERWATER"]
+
+
+def test_closed_positions() -> None:
+    assert classify(False, np.nan, np.nan, np.nan) == CLOSED  # absent from the snapshot of d + 1
+    assert classify(True, 1.0, 500.0, 0.05) == CLOSED  # debt of exactly USD 1 is dust (<= 1)
+    assert classify(True, 0.0, 0.0, np.nan) == CLOSED
+    assert classify(True, 0.5, 0.0, np.nan) == CLOSED  # no collateral but no debt worth counting
+
+
+def test_open_positions_by_collateral_to_debt() -> None:
+    assert classify(True, 100.0, 120.0, 0.05) == ABOVE
+    assert classify(True, 100.0, 105.0, 0.05) == ABOVE  # C/D = 1 + LB exactly is in the upper class
+    assert classify(True, 100.0, 104.99, 0.05) == BELOW
+    assert classify(True, 100.0, 100.0, 0.05) == BELOW  # C/D = 1 exactly is not underwater
+    assert classify(True, 100.0, 99.99, 0.05) == UNDERWATER
+    assert classify(True, 100.0, 0.0, np.nan) == UNDERWATER  # no collateral left: the bonus is not needed
+    assert classify(True, 1.01, 0.5, 0.1) == UNDERWATER  # just above the dust level
+
+
+def test_classify_rejects_missing_inputs() -> None:
+    for args in ((True, np.nan, 10.0, 0.05), (True, 10.0, np.nan, 0.05), (True, 10.0, 20.0, np.nan)):
+        try:
+            classify(*args)
+        except ValueError:
+            continue
+        raise AssertionError(f"classify_position_after{args} should raise ValueError.")
+
+
+def _obs() -> pd.DataFrame:
+    """Section 9.4 style observations: wallet w1 has two groups on day 1 and a call on day 3; w2 and w3 one call each."""
+    base = {"scenario": "s", "collateral_symbols": "X", "has_before": True, "has_after": True, "profile_ab_before": False}
+    rows = [
+        dict(base, date="2024-01-10", user_id="w1", group="eth_core", n_calls=2, seized_usd=50.0, covered_usd=40.0, debt_before=100.0, collateral_before=120.0,
+             hf_before=0.95, debt_after=60.0, collateral_after=70.0, profile_ab_before=True),
+        dict(base, date="2024-01-10", user_id="w1", group="wbtc", n_calls=1, seized_usd=10.0, covered_usd=8.0, debt_before=100.0, collateral_before=120.0,
+             hf_before=0.95, debt_after=60.0, collateral_after=70.0, profile_ab_before=True),
+        dict(base, date="2024-01-12", user_id="w1", group="eth_core", n_calls=1, seized_usd=70.0, covered_usd=60.0, debt_before=60.0, collateral_before=50.0,
+             hf_before=0.8, debt_after=10.0, collateral_after=5.0, profile_ab_before=True),
+        dict(base, date="2024-01-11", user_id="w2", group="uni", n_calls=1, seized_usd=105.0, covered_usd=100.0, debt_before=100.0, collateral_before=110.0,
+             hf_before=0.9, debt_after=np.nan, collateral_after=np.nan, has_after=False),
+        dict(base, date="2024-01-14", user_id="w3", group="link", n_calls=1, seized_usd=10.0, covered_usd=5.0, debt_before=np.nan, collateral_before=np.nan,
+             hf_before=np.nan, debt_after=20.0, collateral_after=40.0, has_before=False),
+    ]
+    return pd.DataFrame(rows)
+
+
+def _after_lookup() -> pd.DataFrame:
+    """The d + 1 snapshot values of the wallets that are present on d + 1 (w2 is absent)."""
+    rows = [
+        {"user_id": "w1", "date": pd.Timestamp("2024-01-10"), "hf_after": 0.9, "lb_w_after": 0.05},
+        {"user_id": "w1", "date": pd.Timestamp("2024-01-12"), "hf_after": 0.4, "lb_w_after": 0.05},
+        {"user_id": "w3", "date": pd.Timestamp("2024-01-14"), "hf_after": 1.2, "lb_w_after": 0.05},
+    ]
+    return pd.DataFrame(rows)
+
+
+def _table() -> pd.DataFrame:
+    return NS["build_partial_liquidation_table"](_obs(), _after_lookup(), pd.Timestamp("2024-01-16"))
+
+
+def test_build_adds_up_groups() -> None:
+    table = _table().set_index(["user_id", "date"])
+    assert len(table) == 4  # w1 on two days (groups added up), w2, w3
+    first = table.loc[("w1", "2024-01-10")]
+    assert first["n_calls"] == 3 and first["n_groups"] == 2 and first["covered_usd"] == 48.0 and first["seized_usd"] == 60.0
+    assert abs(first["covered_share"] - 0.48) < 1e-12
+    assert list(NS["PARTIAL_LIQ_COLUMNS"]) == list(_table().columns)
+
+
+def test_build_positions_and_flags() -> None:
+    table = _table().set_index(["user_id", "date"])
+    day1, day3, w2, w3 = table.loc[("w1", "2024-01-10")], table.loc[("w1", "2024-01-12")], table.loc[("w2", "2024-01-11")], table.loc[("w3", "2024-01-14")]
+    assert day1["position_after"] == ABOVE and not day1["uncovered_flag"] and day1["uncovered_usd"] == 0.0 and day1["still_eligible_after"]  # 70 / 60 >= 1.05, HF 0.9
+    assert day3["position_after"] == UNDERWATER and day3["uncovered_flag"] and day3["uncovered_usd"] == 5.0 and day3["uncovered_before"]  # 5 / 10, was 50 / 60
+    assert not day1["uncovered_before"]
+    assert w2["position_after"] == CLOSED and not w2["still_eligible_after"] and w2["covered_share"] == 1.0 and not w2["has_after"]
+    assert w3["position_after"] == NS["POSITION_NO_BEFORE"] and np.isnan(w3["covered_share"]) and not w3["uncovered_flag"]
+
+
+def test_build_sequence_fields() -> None:
+    table = _table().set_index(["user_id", "date"])
+    day1, day3, w2 = table.loc[("w1", "2024-01-10")], table.loc[("w1", "2024-01-12")], table.loc[("w2", "2024-01-11")]
+    assert day1["n_liq_dates_wallet"] == 2 and day1["liq_date_rank"] == 1 and day3["liq_date_rank"] == 2
+    assert day1["followed_by_liq"] and day1["next_liq_date"] == "2024-01-12" and day1["days_to_next_liq"] == 2.0
+    assert not day3["followed_by_liq"] and pd.isna(day3["next_liq_date"]) and np.isnan(day3["days_to_next_liq"])
+    assert day1["days_to_window_end"] == 5 and w2["days_to_window_end"] == 4  # window ends the day before t = 2024-01-16
+
+
+def test_build_rejects_dates_at_or_after_t() -> None:
+    try:
+        NS["build_partial_liquidation_table"](_obs(), _after_lookup(), pd.Timestamp("2024-01-14"))  # w3's call is dated on t - 0
+    except AssertionError:
+        return
+    raise AssertionError("A liquidation date at or after t must be rejected.")
+
+
+def test_validate_accepts_and_rejects() -> None:
+    validate = NS["validate_partial_liquidation_table"]
+    table = _table()
+    valuation = {"s": pd.Timestamp("2024-01-16")}
+    validate(table, valuation)
+    broken = table.copy()
+    broken.loc[0, "position_after"] = CLOSED if broken.loc[0, "position_after"] != CLOSED else ABOVE
+    for bad, dates in ((broken, valuation), (table, {"s": pd.Timestamp("2024-01-12")}), (pd.concat([table, table.iloc[:1]]), valuation)):
+        try:
+            validate(bad, dates)
+        except AssertionError:
+            continue
+        raise AssertionError("The validation should have failed.")
+
+
+def test_summary_counts() -> None:
+    summary = NS["partial_liquidation_summary"](_table())
+    covered, calls, position, repeat, uncovered = (summary[k].loc[("s", "all wallets")] for k in ("covered", "calls", "position", "repeat", "uncovered"))
+    assert covered["wallet-days"] == 4 and covered["with snapshot before"] == 3 and covered["with a covered share"] == 3
+    assert covered["p50"] == 1.0 and abs(covered[">= 99% (%)"] - 200 / 3) < 1e-9 and abs(covered["25-50% (%)"] - 100 / 3) < 1e-9  # shares 0.48, 1.0, 1.0 (w3 has no snapshot before)
+    assert calls["1 call (%)"] == 75.0 and calls["3 or more (%)"] == 25.0 and calls["max calls"] == 3
+    assert position["closed"] == 1 and position["open, C/D >= 1+LB"] == 1 and position["open, C/D < 1"] == 1 and position["open with HF <= 1 on d+1"] == 2
+    assert repeat["wallets"] == 3 and repeat["wallet-days followed (%)"] == 25.0 and repeat["gap median"] == 2.0
+    assert uncovered["uncovered on d+1"] == 1 and uncovered["2nd date"] == 1 and uncovered["1st date of the wallet"] == 0 and uncovered["already uncovered on d"] == 1
+    assert uncovered["uncovered USD"] == 5.0 and uncovered["wallet-days with both snapshots"] == 2
+    ab = summary["covered"].loc[("s", "A/B wallets")]
+    assert ab["wallet-days"] == 2  # only w1 was profile A or B
+
+
+def main() -> int:
+    tests = {k: v for k, v in globals().items() if k.startswith("test_") and callable(v)}
+    failures = 0
+    for name, fn in tests.items():
+        try:
+            fn()
+        except Exception as exc:  # noqa: BLE001
+            failures += 1
+            print(f"FAIL {name}: {type(exc).__name__}: {exc}")
+        else:
+            print(f"PASS {name}")
+    print(f"{len(tests) - failures}/{len(tests)} passed")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
