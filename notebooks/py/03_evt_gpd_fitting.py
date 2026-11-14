@@ -34,9 +34,9 @@
 # 7. One consolidated parameter table per scenario ($u^*$, $\xi$, $\sigma$, $ES_{0.99}$).
 # 8. The **break-even price shocks** implied by the real Aave parameters (Section 16) and their comparison with the $ES_{0.99}$ price shock at the one-day horizon (Section 17).
 # 9. The **tail-averaged LGD** (Section 18): the LGD of a liquidated position averaged over the tail instead of evaluated at the mean tail shock ($p = 0.99$, $h = 1$).
-# 10. **GARCH-EVT** (Section 19, McNeil and Frey, 2000): the conditional tail of the one-day loss for the day after $t$. Volatility clustering (ACF and Ljung-Box), GARCH(1,1) by quasi-maximum likelihood, diagnostics of the standardised residuals, POT/GPD on their upper tail, the conditional $VaR_{0.99}$, $ES_{0.99}$ and price shock compared with the unconditional ones and with the break-evens, and the single-asset LGD at $HF = 1$ on the conditional tail nodes (LGD3); the estimation uncertainty of the conditional ES, price shock and LGD3 (residual-excess bootstrap and parametric bootstrap of the two stages); and a backtest of the one-day $VaR$ of the unconditional EVT, GARCH-normal and GARCH-EVT models (Kupiec, Christoffersen and the exceedance-residual test of the ES); the sensitivity of LGD2 and LGD3 to the GPD shape $\xi$ (Section 19.9); and the liquidation days of the 60 days before $t$ placed in the conditional distribution of the daily loss, with an empirical (G) and a logistic (L) severity conditional on liquidation, an exploratory comparison with the tail severity that is judged against the realised uncovered debt (Section 19.10).
+# 10. **GARCH-EVT** (Section 19, McNeil and Frey, 2000): the conditional tail of the one-day loss for the day after $t$. Volatility clustering (ACF and Ljung-Box), GARCH(1,1) by quasi-maximum likelihood, diagnostics of the standardised residuals, POT/GPD on their upper tail, the conditional $VaR_{0.99}$, $ES_{0.99}$ and price shock compared with the unconditional ones and with the break-evens, and the single-asset LGD at $HF = 1$ on the conditional tail nodes (LGD3); the estimation uncertainty of the conditional ES, price shock and LGD3 (residual-excess bootstrap and parametric bootstrap of the two stages); and a backtest of the one-day $VaR$ of the unconditional EVT, GARCH-normal and GARCH-EVT models (Kupiec, Christoffersen and the exceedance-residual test of the ES, whose definition, procedure and results by asset are in Section 19.8.1); the sensitivity of LGD2 and LGD3 to the GPD shape $\xi$ (Section 19.9); and the liquidation days of the 60 days before $t$ placed in the conditional distribution of the daily loss, with an empirical (G) and a logistic (L) severity conditional on liquidation, an exploratory comparison with the tail severity that is judged against the realised uncovered debt (Section 19.10).
 # 11. **Appendix: discarded alternatives** (Sections 20-23), kept as sensitivities and not as LGD candidates: $ES_p$ at $p \in \{0.995, 0.999\}$, the ES of the $h$-day loss by Monte Carlo ($h$ = 2, 3, 5), and the break-even comparison and the tail-averaged LGD at those levels and horizons.
-# 12. **Exports** (Section 24): the manual test dumps, among them the tail shock nodes (unconditional and GARCH-EVT) that notebook 04 needs to compute the tail-averaged LGD for whole portfolios, the GARCH-EVT parameters with their bootstrap intervals, the VaR backtest, and the nodes and summary of the liquidation-conditional severity of Section 19.10.
+# 12. **Exports** (Section 24): the manual test dumps, among them the tail shock nodes (unconditional and GARCH-EVT) that notebook 04 needs to compute the tail-averaged LGD for whole portfolios, the GARCH-EVT parameters with their bootstrap intervals, the VaR backtest, the exceedance residuals of its ES test (Section 19.8.1), and the nodes and summary of the liquidation-conditional severity of Section 19.10.
 #
 # **What the severity is.** The LGD of this notebook is a loss measure under a conservative **tail severity** with explicit assumptions: a stylised liquidation that starts from $HF = 1$, a full one-day price move, and comonotonic assets. It is not the expected loss conditional on the liquidation event. LGD3 (the loss averaged over the GARCH-EVT conditional tail, Section 19) is the main specification, LGD2 (the same average over the unconditional tail, Section 18) the unconditional comparison, and LGD1 (the loss at the mean tail shock, Section 17) the reference that shows the effect of the non-linearity. The choice rests on the economic and statistical arguments of Sections 18-19 (a convex payoff, a volatility forecast that sets the level of the risk), not on the fact that an alternative gives positive losses. Section 19.10 asks, with the liquidations observed before $t$, whether a severity conditional on liquidation can be supported by the data. A known limitation of all the variants: they apply the full daily fall from $HF = 1$, while part of that fall may have caused the crossing of $HF = 1$ and is then applied a second time.
 #
@@ -3319,6 +3319,154 @@ plot_backtest_var("ETH")
 
 
 # %% [markdown]
+# ### 19.8.1 The exceedance-residual test of the ES: definition, procedure and results by asset
+#
+# This subsection documents and tabulates the ES test that Section 19.8 already runs; it chooses nothing and draws nothing new. The p-values below are the ones stored in `backtest_df`; the studentised statistic, the standard deviation of the residuals and the violation table are recomputed deterministically from the stored forecasts.
+#
+# **Definition.** Take a model $m$ of Section 19.8 and the confidence level $q$ = `CONFIDENCE_LEVEL` = 0.99 (the ES of the backtest is only forecast at this level). On every forecast day $d$ the model gives, with the losses dated up to $d-1$, a $VaR_{q,d}^{m}$ and an $ES_{q,d}^{m}$; the **violation days** of the model are $V_m = \{d : x_d > VaR_{q,d}^{m}\}$, so each model is tested on its own days. The **exceedance residual** of a violation day is
+#
+# $$
+# r_d^{(i)} = x_d - ES_{q,d}^{(i)}, \qquad r_d^{(m)} = \frac{x_d - ES_{q,d}^{(m)}}{\sigma_d} \quad (m = \text{ii, iii}),
+# $$
+#
+# where (i) is the unconditional EVT, (ii) the GARCH-normal and (iii) the GARCH-EVT, and $\sigma_d$ is the one-day-ahead volatility forecast of the GARCH models (the one in $ES_{q,d} = \mu_d + \sigma_d\, ES_q(Z)$, so the conditional residual is the standardised loss minus the ES of the innovation). The unconditional EVT has no volatility forecast, so its residuals are in **loss units** (daily log-loss) and are **not scaled**; the other two are in conditional standard deviations, and the two kinds are not comparable. A violation day whose ES is not finite (a refit with $\hat\xi \ge 1$) has no residual and is dropped from the test, but counts as a violation.
+#
+# With $k$ = $|V_m|$ residuals (minus the non-finite ones), mean $\bar r$ and standard deviation $s$ (denominator $k - 1$), the hypotheses and the **studentised statistic** are
+#
+# $$
+# H_0: \mathbb{E}[r_d \mid d \in V_m] = 0, \qquad H_1: \mathbb{E}[r_d \mid d \in V_m] > 0, \qquad T = \frac{\bar r}{s/\sqrt{k}}.
+# $$
+#
+# Under $H_0$ the ES is correct on average given a violation; under $H_1$ the exceedances are larger than the ES says, i.e. the ES is too low (the test is one-sided and has no power against an ES that is too high). The **bootstrap** does not assume normal residuals: the residuals are centred, $\tilde r_j = r_j - \bar r$, and for $b = 1, \dots, B$ with $B$ = `N_BOOTSTRAP_BACKTEST_ES` = 1,000 a sample of $k$ values is drawn from $\{\tilde r_j\}$ with replacement and its statistic $T^*_b = \bar r^*_b / (s^*_b/\sqrt{k})$ is computed (a resample with $s^*_b = 0$ has no statistic and is discarded; $B^*$ replicates remain). The p-value is
+#
+# $$
+# p = \frac{1 + \#\{b : T^*_b \ge T\}}{1 + B^*}.
+# $$
+#
+# The test needs **at least two finite residuals** and $s > 0$; otherwise it returns NaN. The smallest possible p-value is $1/(B + 1) \approx 0.001$, and with $k$ residuals there are at most $k^k$ different resamples (27 for $k$ = 3), so for small $k$ the bootstrap distribution is coarse.
+#
+# **What is held fixed (as implemented in Section 19.8).** Level $q$ = 0.99. Forecast of day $d$ from the rolling window of the 730 losses dated $d - 730, \dots, d - 1$. GARCH(1,1), the GPD of the losses (i) and the GPD of the standardised residuals (iii) are refitted every `BACKTEST_REFIT_DAYS` = 7 days at a fixed threshold quantile per asset; between refits $\sigma_d$ follows the GARCH recursion at the last-refit parameters, and the unconditional VaR and ES stay at the last-refit values. Backtest period: `BACKTEST_START` = 2022-03-16 to `BACKTEST_END` = 2024-08-04 (UNI starts on its first day with 730 prior losses; the set-up table of Section 19.8 gives each first day). The last forecast day is 2024-08-04, one day before the valuation date of the stress scenario ($t$ = 2024-08-05): the loss dated 2024-08-04 is the return that closes at 00:00 UTC of $t$, the last loss of the stress window, and the candle dated $t$ (the crash of 5 August) is never used; the cell below asserts it. The backtest spans both windows, so for the baseline scenario ($t$ = 2024-03-15) it also uses days after $t$: it checks the method and is not an input of any estimate.
+#
+# **Procedure.**
+#
+# 1. For each asset, `run_var_backtest` builds the table of forecast days with the loss $x_d$, $\mu_d$, $\sigma_d$, $VaR_{0.95,d}$, $VaR_{0.99,d}$ and, for each model, $ES_{0.99,d}$ (the 730-day rolling window, refit every 7 days).
+# 2. For each model, the violation days are those with $x_d > VaR_{0.99,d}^{m}$.
+# 3. On each violation day the residual is computed as above: scaled by $\sigma_d$ for (ii) and (iii), unscaled for (i); non-finite residuals are dropped.
+# 4. $\bar r$, $s$ and $T$ are computed from the $k$ residuals.
+# 5. `es_exceedance_test` resamples the centred residuals $B$ times and returns $p$. There is one generator per asset (`make_rng("stress", asset, "backtest_es_test")`; the backtest has no scenario, the key only names the stream), consumed in the order (i), (ii), (iii); the $q$ = 0.95 rows draw nothing.
+# 6. `backtest_table` stores $p$, $k$ and $\bar r$ in `backtest_df` (Section 19.8). The cells below do not draw again: they take $p$ from `backtest_df`, rebuild every residual from the stored forecasts (second table), compute $s$ and $T$ with `studentised_mean` and check that $k$ and $\bar r$ agree with `backtest_df`.
+#
+# The first table gives the results by asset and model (bold red: $p <$ 5%); the second lists every violation behind the test.
+
+# %%
+def studentised_mean(residuals: np.ndarray) -> float:
+    """Studentised mean mean / (s / sqrt(k)) of the finite residuals, with s the sample standard deviation (ddof = 1).
+
+    It is the statistic of ``es_exceedance_test``; NaN with fewer than two finite residuals or a zero standard deviation.
+    """
+    finite = np.asarray(residuals, dtype=float)
+    finite = finite[np.isfinite(finite)]
+    if finite.size < 2 or finite.std(ddof=1) == 0.0:
+        return float("nan")
+    return float(finite.mean() / (finite.std(ddof=1) / np.sqrt(finite.size)))
+
+
+def es_exceedance_residuals(loss: np.ndarray, es: np.ndarray, sigma: np.ndarray, conditional: bool) -> np.ndarray:
+    """Exceedance residuals of the violation days: (x - ES) / sigma for the GARCH models, the unscaled x - ES for the unconditional EVT."""
+    residuals = np.asarray(loss, dtype=float) - np.asarray(es, dtype=float)
+    return residuals / np.asarray(sigma, dtype=float) if conditional else residuals
+
+
+ES_TEST_VIOLATION_COLUMNS: list[str] = ["asset", "model", "date", "loss", "var_99", "es_99", "sigma", "residual"]
+ES_TEST_KEY_COLUMNS: list[str] = ["asset", "model", "date"]
+
+
+def es_test_violation_table(asset: str, frame: pd.DataFrame) -> pd.DataFrame:
+    """One row per model and violation day (x_d > VaR_0.99) of one asset, with the VaR, ES, volatility forecast and residual behind the ES test.
+
+    ``sigma`` is NaN for the unconditional EVT, whose residual is unscaled; ``date`` is the ISO date of the forecast day.
+    """
+    label = level_label(CONFIDENCE_LEVEL)
+    parts: list[pd.DataFrame] = []
+    for model_key in BACKTEST_MODELS:
+        conditional = model_key != "evt_unconditional"
+        violated = (frame["loss"] > frame[f"var_{model_key}_{label}"]).to_numpy()
+        days = frame.loc[violated]
+        parts.append(
+            pd.DataFrame(
+                {
+                    "asset": asset, "model": model_key, "date": days.index.strftime("%Y-%m-%d"), "loss": days["loss"].to_numpy(),
+                    "var_99": days[f"var_{model_key}_{label}"].to_numpy(), "es_99": days[f"es_{model_key}"].to_numpy(),
+                    "sigma": days["sigma"].to_numpy() if conditional else np.nan,
+                    "residual": es_exceedance_residuals(days["loss"].to_numpy(), days[f"es_{model_key}"].to_numpy(), days["sigma"].to_numpy(), conditional),
+                }
+            )
+        )
+    return pd.concat(parts, ignore_index=True)[ES_TEST_VIOLATION_COLUMNS]
+
+
+def es_test_results_table(backtest: pd.DataFrame, violations: pd.DataFrame) -> pd.DataFrame:
+    """Results of the ES test by asset and model at q = 0.99: counts, mean, standard deviation and studentised statistic of the residuals, and the stored p-value.
+
+    The p-value is taken from ``backtest`` (no new draws); ``k`` and the mean are checked against the stored ones.
+
+    Raises:
+        ValueError: If the number of residuals or their mean differ from the values stored in ``backtest``.
+    """
+    rows: list[dict[str, object]] = []
+    for _, stored in backtest[np.isclose(backtest["q"], CONFIDENCE_LEVEL)].iterrows():
+        residuals = violations.loc[(violations["asset"] == stored["asset"]) & (violations["model"] == stored["model"]), "residual"].to_numpy()
+        finite = residuals[np.isfinite(residuals)]
+        mean = float(finite.mean()) if finite.size else float("nan")
+        if finite.size != stored["n_es_residuals"] or not np.isclose(mean, stored["es_residual_mean"], rtol=1e-9, atol=1e-12, equal_nan=True):
+            raise ValueError(f"{stored['asset']} {stored['model']}: the residuals differ from the stored ones ({finite.size}, {mean} vs {stored['n_es_residuals']}, {stored['es_residual_mean']})")
+        rows.append(
+            {
+                "asset": stored["asset"], "model": stored["model"], "n_days": int(stored["n"]), "expected": float(stored["expected"]), "observed": int(stored["observed"]),
+                "n_residuals": int(finite.size), "mean": mean, "std": float(finite.std(ddof=1)) if finite.size > 1 else float("nan"),
+                "statistic": studentised_mean(finite), "p_es_test": float(stored["p_es_test"]),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+assert all(frame.index.max() < pd.Timestamp(VALUATION_DATES["stress"]) for frame in backtest_series.values()), "the backtest must end before the stress valuation date"
+assert pd.Timestamp(BACKTEST_END) < pd.Timestamp(VALUATION_DATES["stress"])
+es_test_last_date = max(frame.index.max() for frame in backtest_series.values()).date()
+es_test_violations_df = pd.concat([es_test_violation_table(asset, frame) for asset, frame in backtest_series.items()], ignore_index=True)
+assert es_test_violations_df["date"].max() < VALUATION_DATES["stress"]
+es_test_results_df = es_test_results_table(backtest_df, es_test_violations_df)
+print(f"Last forecast day of the backtest: {es_test_last_date} (valuation date of the stress scenario: {VALUATION_DATES['stress']}); {len(es_test_violations_df)} violation days in total")
+
+display(
+    es_test_results_df.set_index(["asset", "model"])
+    .style.format(precision=3, na_rep="-")
+    .format({"n_days": "{:.0f}", "expected": "{:.1f}", "observed": "{:.0f}", "n_residuals": "{:.0f}", "mean": "{:.4f}", "std": "{:.4f}", "statistic": "{:.2f}", "p_es_test": "{:.3f}"})
+    .map(highlight_rejections, subset=["p_es_test"])
+    .set_caption(
+        "ES exceedance-residual test at q = 0.99 by asset and model: forecast days, expected and observed violations, residuals (mean and standard deviation in loss units for the unconditional EVT, "
+        f"in conditional standard deviations for the GARCH models), studentised statistic and stored bootstrap p-value (B = {N_BOOTSTRAP_BACKTEST_ES}; bold red: rejects at 5%)"
+    )
+)
+
+# %%
+display(
+    es_test_violations_df.set_index(ES_TEST_KEY_COLUMNS)
+    .style.format(precision=4, na_rep="-")
+    .set_caption("Every violation behind the ES test: loss, VaR and ES of the model, volatility forecast (GARCH models) and residual (unscaled for the unconditional EVT)")
+)
+
+# %% [markdown]
+# **Reading (full-data run; 12 tests at $q$ = 0.99 on 89 violation days, no multiplicity correction).**
+#
+# - **Results.** Three of the 12 tests reject at 5%: the **GARCH-normal** for ETH ($p$ = 0.011; mean residual 0.35 conditional standard deviations on 15 residuals) and BTC ($p$ = 0.008; 0.37 on 16), and the **GARCH-EVT** for LINK ($p$ = 0.037; 0.65 on 3). The GARCH-EVT is not rejected for ETH, BTC and UNI ($p$ = 0.71, 0.42 and 0.72; mean residuals $-$0.18, 0.02 and $-$0.13). The **unconditional EVT** is not rejected for any asset ($p$ between 0.34 and 1.00): its mean residuals are $-$0.024, 0.008, $-$0.018 and $-$0.027 in loss units, and the studentised statistic is negative for three of the four assets (the loss exceeds the VaR by less than the ES says), which a one-sided test does not flag.
+# - **What it can support.** On the violation days of the normal model the loss goes beyond its ES for ETH and BTC, so the normal tail is too thin there; on those of the GARCH-EVT the exceedances are not larger than its ES on average for three of the four assets. This agrees with the VaR backtest, which supports conditioning on the volatility. **What it cannot support:** it does not by itself validate the ES or the LGD. It looks at the mean exceedance beyond the VaR on the days when the VaR fails, one day ahead at $q$ = 0.99, in 2022-2024. The LGD of Sections 18-19 also depends on tail nodes beyond the 730 observations of the window, which a test with a handful of violations does not reach.
+# - **Few residuals.** Each test rests on 3 to 16 residuals (GARCH-EVT: 8, 7, 5 and 3 for ETH, BTC, UNI and LINK; unconditional EVT: 5, 4, 5 and 5; GARCH-normal: 15, 16, 9 and 7), so a non-rejection is weak evidence, and the rejection of LINK rests on 3 residuals (at most 27 different resamples). The violation days are also shared across assets and cluster in time (the 23 GARCH-EVT violation days fall on 13 different dates, 7 of them hit more than one asset), so the tests are not independent of each other and the bootstrap treats the residuals of an asset as independent.
+# - **Units.** The residuals of the unconditional model are in loss units (between $-$0.045 and 0.043) and those of the GARCH models in conditional standard deviations (between $-$0.78 and 2.27 for the GARCH-EVT): their means and standard deviations are not comparable across the two groups. Only the studentised statistic is free of the scale.
+# - **Multiplicity.** Twelve assets-and-models are tested (and 24 tests of each other kind in Section 19.8), so with all the null hypotheses true about 0.6 rejections at 5% are expected by chance; an isolated rejection is therefore weak evidence of a mis-specified ES. None of the three $p$-values is below $0.05/12 \approx 0.004$, the threshold of a Bonferroni correction over the 12 tests.
+
+
+# %% [markdown]
 # ### 19.9 Sensitivity of LGD2 and LGD3 to the GPD shape $\xi$
 #
 # Most of LGD2 and LGD3 comes from tail nodes whose return period exceeds the 730 observations (`share_from_out_of_sample` in Section 18, `lgd3_share_beyond_sample` in Section 19.6), and the Wald interval of $\hat\xi$ includes zero in most fits (Section 9). This section refits every tail with the shape fixed and recomputes the tail nodes and the single-asset LGD at $HF_{entry} = 1$, keeping the threshold and $\zeta_u$ of the base fit:
@@ -4256,7 +4404,7 @@ display(
 # %% [markdown]
 # ## 24. Exports (manual test dumps, not for production)
 #
-# This is the only section of the notebook that writes to disk, and it comes last because two of the files need the appendix tables (the full shock grid and the full tail node table) and five need the GARCH-EVT results of Section 19. The nine files follow the same pattern and carry the same disclaimer: validate, write, reload and compare exactly with the in-memory table; they are manual test dumps of this notebook, not the official artefact of the automated pipeline, and must not be consumed in production; each one is overwritten on every run. The objects built in the previous sections are only read, never modified. Scenarios are labelled by their raw-data folder (`baseline_mar2024`, `stress_aug2024`).
+# This is the only section of the notebook that writes to disk, and it comes last because two of the files need the appendix tables (the full shock grid and the full tail node table) and five need the GARCH-EVT results of Section 19. The ten files follow the same pattern and carry the same disclaimer: validate, write, reload and compare exactly with the in-memory table; they are manual test dumps of this notebook, not the official artefact of the automated pipeline, and must not be consumed in production; each one is overwritten on every run. The objects built in the previous sections are only read, never modified. Scenarios are labelled by their raw-data folder (`baseline_mar2024`, `stress_aug2024`).
 #
 # - Section 24.1: `notebook_export_evt_shocks_not_for_prod.csv`, the $ES_{0.99}$ collateral shocks.
 # - Section 24.2: `evt_shock_grid_not_for_prod.csv` and `evt_breakeven_not_for_prod.csv`, the ES shock grid and the break-even shocks.
@@ -4265,6 +4413,7 @@ display(
 # - Section 24.5: `evt_garch_backtest_not_for_prod.csv`, the VaR backtest of Section 19.8.
 # - Section 24.6: `evt_xi_sensitivity_nodes_not_for_prod.csv`, the tail nodes of the shape sensitivity of Section 19.9.
 # - Section 24.7: `evt_conditional_severity_nodes_not_for_prod.csv` and `evt_conditional_severity_summary_not_for_prod.csv`, the nodes of the distribution $G$ of the liquidation-conditional severity and the outcome of its selection steps (Section 19.10).
+# - Section 24.8: `evt_es_test_residuals_not_for_prod.csv`, the exceedance residuals of the ES test of the VaR backtest, one row per asset, model and violation day (Section 19.8.1).
 
 # %% [markdown]
 # ### 24.1 Manual export of $ES_{0.99}$ collateral shocks (test dump, not for production)
@@ -5137,3 +5286,78 @@ logger.info(
     len(evt_severity_nodes_reloaded_df), len(evt_severity_summary_reloaded_df), SEVERITY_NODES_EXPORT_PATH.resolve(), SEVERITY_SUMMARY_EXPORT_PATH.resolve(),
 )
 display(evt_severity_summary_reloaded_df.set_index(["scenario", "variant"]).style.format("{:.4f}", subset=["u_star", "mass_above_u_star", "mass_lo", "mass_hi", "realised_uncovered_share"], na_rep="-").set_caption(f"Severity summary reloaded from {SEVERITY_SUMMARY_EXPORT_PATH.name}"))
+
+
+# %% [markdown]
+# ### 24.8 Manual export of the residuals of the ES test (test dump, not for production)
+#
+# `data/02_interim/evt_es_test_residuals_not_for_prod.csv`: one row per `(asset, model, date)` with a violation of the $VaR_{0.99}$ of the backtest of Section 19.8, i.e. the second table of Section 19.8.1 (89 rows in the full-data run); same pattern and disclaimer as Sections 24.1-24.7. The backtest has no scenario. The existing `evt_garch_backtest_not_for_prod.csv` (Section 24.5) is not changed. Columns:
+#
+# - `asset`, `model` (`evt_unconditional`, `garch_normal`, `garch_evt`) and `date` (ISO date of the forecast day, between the first forecast day and `BACKTEST_END`, always before the valuation date of the stress scenario).
+# - `loss`: the daily log-loss $x_d$; `var_99` and `es_99`: the $VaR_{0.99,d}$ and $ES_{0.99,d}$ of the model; empty `es_99` if the refit behind it had $\hat\xi \ge 1$.
+# - `sigma`: the volatility forecast $\sigma_d$ of the GARCH models (decimal units); empty for `evt_unconditional`.
+# - `residual`: $(x_d - ES_{0.99,d})/\sigma_d$ for the GARCH models and the unscaled $x_d - ES_{0.99,d}$ for `evt_unconditional` (loss units; not comparable with the others); empty when `es_99` is empty.
+#
+# Before writing, the table is checked for the documented columns and unique keys, a count of rows per `(asset, model)` equal to the `observed` violations of the backtest at $q$ = 0.99, a count of finite residuals equal to `n_es_residuals`, dates inside the backtest period and before the stress valuation date, `loss` $>$ `var_99`, `es_99` $>$ `var_99` when present, `sigma` positive for the GARCH models and empty for the unconditional EVT, and `residual` consistent with its definition.
+
+# %%
+EVT_ES_TEST_RESIDUALS_EXPORT_PATH: Path = INTERIM_DATA_DIR / "evt_es_test_residuals_not_for_prod.csv"
+
+
+def validate_es_test_residuals(table: pd.DataFrame, backtest: pd.DataFrame, first_days: dict[str, str]) -> None:
+    """Check the residual table of the ES test against the backtest table and the definitions of Section 19.8.1.
+
+    Args:
+        table: The residual table (one row per asset, model and violation day).
+        backtest: The backtest table of Section 19.8 (``observed`` and ``n_es_residuals`` at q = 0.99).
+        first_days: First forecast day (ISO date) of every asset.
+
+    Raises:
+        ValueError: If the columns, keys, counts, dates or values break a rule.
+    """
+    if list(table.columns) != ES_TEST_VIOLATION_COLUMNS:
+        raise ValueError(f"ES-test residual table must have the columns {ES_TEST_VIOLATION_COLUMNS}, found {list(table.columns)}")
+    if table.duplicated(ES_TEST_KEY_COLUMNS).any():
+        raise ValueError(f"ES-test residual table contains duplicated keys {ES_TEST_KEY_COLUMNS}")
+    if not set(table["asset"]) <= set(ASSETS) or not set(table["model"]) <= set(BACKTEST_MODELS):
+        raise ValueError("ES-test residual table has an unknown asset or model")
+    at_es_level = backtest[np.isclose(backtest["q"], CONFIDENCE_LEVEL)].set_index(["asset", "model"])
+    row_counts = table.groupby(["asset", "model"]).size().reindex(at_es_level.index, fill_value=0)
+    residual_counts = table.groupby(["asset", "model"])["residual"].apply(lambda column: int(np.isfinite(column).sum())).reindex(at_es_level.index, fill_value=0)
+    if not (row_counts.to_numpy() == at_es_level["observed"].to_numpy()).all():
+        raise ValueError(f"The violations per (asset, model) differ from the backtest: {(row_counts - at_es_level['observed'])[row_counts != at_es_level['observed']].to_dict()}")
+    if not (residual_counts.to_numpy() == at_es_level["n_es_residuals"].to_numpy()).all():
+        raise ValueError("The finite residuals per (asset, model) differ from n_es_residuals of the backtest")
+
+    conditional = table["model"] != "evt_unconditional"
+    has_es = table["es_99"].notna()
+    first_day = table["asset"].map(first_days)
+    dates_ok = (table["date"] >= first_day) & (table["date"] <= BACKTEST_END) & (table["date"] < VALUATION_DATES["stress"])
+    sigma = table["sigma"].to_numpy(dtype=float)
+    expected_residual = (table["loss"] - table["es_99"]) / table["sigma"].where(conditional, 1.0)
+    rules: dict[str, pd.Series] = {
+        "date in [first forecast day, BACKTEST_END] and before the stress valuation date": dates_ok,
+        "loss and var_99 finite, loss > var_99": np.isfinite(table[["loss", "var_99"]].to_numpy(dtype=float)).all(axis=1) & (table["loss"] > table["var_99"]),
+        "es_99 > var_99 when present": ~has_es | (table["es_99"] > table["var_99"]),
+        "sigma finite and positive for the GARCH models, empty for the unconditional EVT": pd.Series(np.where(conditional, np.isfinite(sigma) & (sigma > 0.0), np.isnan(sigma)), index=table.index),
+        "residual present exactly when es_99 is present": table["residual"].notna() == has_es,
+        "residual == (loss - es_99) / sigma (unscaled for the unconditional EVT)": ~has_es | pd.Series(np.isclose(table["residual"], expected_residual, rtol=1e-9, atol=1e-12), index=table.index),
+    }
+    for rule, passed in rules.items():
+        if not passed.all():
+            raise ValueError(f"ES-test residual validation failed ({rule}) for: {_failing_rows(table, ES_TEST_KEY_COLUMNS, ~passed)}")
+
+
+es_test_first_days: dict[str, str] = {asset: frame.index[0].strftime("%Y-%m-%d") for asset, frame in backtest_series.items()}
+evt_es_test_residuals_export_df = es_test_violations_df[ES_TEST_VIOLATION_COLUMNS].copy()
+validate_es_test_residuals(evt_es_test_residuals_export_df, backtest_df, es_test_first_days)
+evt_es_test_residuals_reloaded_df = export_shock_table(evt_es_test_residuals_export_df, EVT_ES_TEST_RESIDUALS_EXPORT_PATH)
+validate_es_test_residuals(evt_es_test_residuals_reloaded_df, backtest_df, es_test_first_days)
+logger.info(
+    "ES-test residuals written to %s (%d rows; manual notebook dump, NOT for production)",
+    EVT_ES_TEST_RESIDUALS_EXPORT_PATH.resolve(), len(evt_es_test_residuals_reloaded_df),
+)
+display(
+    evt_es_test_residuals_reloaded_df.groupby(["asset", "model"]).agg(n_violations=("date", "size"), first_date=("date", "min"), last_date=("date", "max"), mean_residual=("residual", "mean"))
+    .style.format({"mean_residual": "{:.4f}"}).set_caption(f"ES-test residuals reloaded from {EVT_ES_TEST_RESIDUALS_EXPORT_PATH.name}: violations per asset and model")
+)
