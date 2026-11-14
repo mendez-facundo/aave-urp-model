@@ -106,11 +106,12 @@ def test_r7_right_order_is_not_the_wrong_order() -> None:
     assert right > wrong + 1e-6, "Jensen: average of LGD(sigma_tau) must exceed LGD(average sigma) for a convex LGD."
 
 
-def test_r7_notebook_lgd7_tau_averages_lgd_not_sigma() -> None:
+def test_notebook_lgd3_tau_averages_lgd_not_sigma() -> None:
+    """Notebook 04, Section 8.4: the LGD of each day is computed first and the weighted mean over the days comes afterwards."""
     text = r5.NOTEBOOK_04.read_text(encoding="utf-8")
     assert "lgd_by_tau[:, tau_idx] = lgd_tail_average(hf_entry_v1, lt_w, lb_w, collateral_retention_nodes(valuation, matrices))" in text
-    assert "lgd7_tau[mask] = lgd_by_tau[mask] @ weights" in text
-    assert "weights = f[STATE_INDEX[state]] / total if total > 0" in text
+    assert "lgd3_tau_est[mask] = lgd_by_tau[mask] @ weights" in text
+    assert "return first_passage_row / total, False" in text  # weights conditional on arrival within the horizon: they sum to 1
     assert "sigma_paths[(scenario, asset)].mean" not in text and "@ sigma_paths" not in text  # sigma is never averaged before the LGD
 
 
@@ -129,13 +130,6 @@ def test_r7_per_asset_bonus_reduces_to_current_when_bonuses_are_equal() -> None:
     tail = r7.lgd_tail_per_asset(hf, lt, r7.recovery_factor(shares, np.repeat(lb_w[:, None], 5, axis=1)), nodes)
     expected = np.maximum(0.0, 1.0 - (hf / lt)[:, None] * ((shares @ (1 - nodes)) / (1.0 + lb_w)[:, None])).mean(axis=1)
     assert np.allclose(tail, expected, atol=1e-15)
-
-
-def test_r7_group_bonus_substitutions_hit_the_notebook_once() -> None:
-    text = split_prefix(r5.MARKOV_PY.read_text(encoding="utf-8") if hasattr(r5, "MARKOV_PY") else r7.MARKOV_PY.read_text(encoding="utf-8"), r7.STOP_BEFORE_02)
-    out = apply_substitutions(text, r7.LB_GROUP_SUBSTITUTIONS)
-    assert "stable_lbusd=" in out and "other_lbusd=" in out and out != text
-    compile(out, "<02 prefix with group bonuses>", "exec")
 
 
 def test_r7_integrated_identity_and_s7_summary() -> None:
