@@ -18,9 +18,9 @@
 #
 # ## 0. Purpose, conventions and outputs
 #
-# **Purpose.** Rebuild the empirical **Health Factor (HF)** panel of Aave v3 from the **daily time-travel snapshots** (The Graph, one positions file per UTC day, every position valued with the **Aave oracle** price of the day), apply the actuarial purity filters, and calibrate for each market regime and collateral profile a discrete-time **Markov chain over the states S1-S7**. The chain gives the probability that a wallet that starts in a given HF state reaches a liquidation event within 30 days: the PD of $\text{ECL} = \text{EAD} \times \text{PD} \times \text{LGD}$.
+# **Purpose.** Rebuild the empirical **Health Factor (HF)** panel of Aave v3 from the **daily time-travel snapshots** (The Graph, one positions file per UTC day, every position valued with the **Aave oracle** price of the day), apply the actuarial purity filters, and calibrate for each market regime and collateral profile a discrete-time **Markov chain over the states S1-S7**. The chain gives the probability that a wallet that starts in a given HF state **arrives for the first time at `S7`, liquidation or eligibility for liquidation, within 30 days**: the PD of $\text{ECL} = \text{EAD} \times \text{PD} \times \text{LGD}$. It is the probability of the *first arrival* at that event, not the probability that the protocol ends with bad debt: how much is lost once the event happens is the subject of the LGD (notebooks 03 and 04).
 #
-# **Scenarios and windows.** Both scenarios are processed in parallel: baseline, $t$ = 15 March 2024 (`data/01_raw/baseline_mar2024/`), and stress, $t$ = 5 August 2024 (`data/01_raw/stress_aug2024/`). Every raw input is filtered at load time to $[t-\text{HISTORY\_DAYS},\, t+\text{OOT\_DAYS}]$ = $[t-60, t+30]$ (91 snapshots); the raw folders may hold a longer range, which is ignored. **Calibration uses $[t-30, t]$ only** (`CALIBRATION_DAYS = 30`): the transition counts $\mathbf{N}$ and the matrices $\mathbf{P}$ come from the 30 daily transitions inside that window, and every production table (states, trajectories, $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$, bootstrap, cohorts, sensitivities, exports) is built on the panel restricted to $[t-30, t+30]$, so its rules are the ones of a 61-snapshot run. The days $(t, t+30]$ are reserved for the out-of-time validation: they never enter $\mathbf{N}$ or $\mathbf{P}$, but the export records what that backtest needs (`oot_outcome`, `oot_event_date`). The 30 extra days of history $[t-60, t-31)$ are used **only** by Section 12.2, which selects the length of the calibration window out of sample: lengths $W \in \{5, 7, 10, 14, 21, 30\}$ (`WINDOW_GRID`), forecast origins $s \in [t-30, t-1]$ (each may look back up to 30 days), Jeffreys pseudo-count 0.5 and a 500-replicate wallet bootstrap for the standard error.
+# **Scenarios and windows.** Both scenarios are processed in parallel: baseline, $t$ = 15 March 2024 (`data/01_raw/baseline_mar2024/`), and stress, $t$ = 5 August 2024 (`data/01_raw/stress_aug2024/`). Every raw input is filtered at load time to $[t-\text{HISTORY\_DAYS},\, t+\text{OOT\_DAYS}]$ = $[t-60, t+30]$ (91 snapshots); the raw folders may hold a longer range, which is ignored. **Calibration uses $[t-30, t]$ only** (`CALIBRATION_DAYS = 30`): the transition counts $\mathbf{N}$ and the matrices $\mathbf{P}$ come from the 30 daily transitions inside that window, and every production table (states, trajectories, $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$, bootstrap, cohorts, sensitivities, exports) is built on the panel restricted to $[t-30, t+30]$, so its rules are the ones of a 61-snapshot run. The days $(t, t+30]$ are reserved for the out-of-time validation, the final test: they never enter $\mathbf{N}$ or $\mathbf{P}$, but the export records what that backtest needs (`oot_outcome`, `oot_event_date`). The valuation instant is the snapshot of $t$ (00:00 UTC): the last calibration interval is the one from the snapshot of $t-1$ to the snapshot of $t$ and absorbs the events dated $t-1$, while the events dated $t$ (in stress, those of 2024-08-05) belong to the first out-of-time interval (the timeline of Section 2.6). The loaded history $[t-60, t-31)$ also feeds the description of the liquidation calls of Section 9.4. The 30 extra days of history $[t-60, t-31)$ are used **only** by Section 12.2, which selects the length of the calibration window out of sample: lengths $W \in \{5, 7, 10, 14, 21, 30\}$ (`WINDOW_GRID`), forecast origins $s \in [t-30, t-1]$ (each may look back up to 30 days), Jeffreys pseudo-count 0.5 and a 500-replicate wallet bootstrap for the standard error.
 #
 # **States and Health Factor cut-offs.**
 #
@@ -31,7 +31,7 @@
 # | S4 | $1.25 \le HF < 1.5$ |
 # | S5 | $1.10 \le HF < 1.25$ |
 # | S6 | $1.0 < HF < 1.10$ |
-# | **S7** | **liquidation event (technical default)**: $HF \le 1$ in the daily snapshot, or a `liquidationCall` on the wallet in the interval that ends on that day |
+# | **S7** | **liquidation or eligibility for liquidation**: $HF \le 1$ in the daily snapshot, or a `liquidationCall` on the wallet in the interval that ends on that day |
 # | **S1** | **repayment observed on-chain**: a `repay` event after which the total debt is at most `DUST_DEBT_USD` (USD 1) in the next snapshot |
 #
 # $HF = \sum_i (\text{collateral USD}_i \times LT_i) / \text{total debt USD}$, with the liquidation thresholds of the day (`src.utils.protocol_params`, the single source of LT, LB and eMode; the fixed constants of `src.utils.config` are not used, and Binance prices are not used here).
@@ -39,19 +39,23 @@
 # **Conventions (from `docs/decisions.md`; none is re-litigated here).**
 #
 # 1. **Causal timing of events.** Snapshots are taken at 00:00 UTC, so an event dated $d$ happens between snapshot $d$ and snapshot $d+1$ and is attached to the transition $d \to d+1$ (`LIQUIDATION_DAY_OFFSET = 0`). The wallet is `S7` on $d+1$, where its HF is already restored. The calibration therefore uses information up to the snapshot of $t$ only: the liquidations dated $t$ itself (in stress, the crash of 2024-08-05) fall in the out-of-time period. Repayments are read the same way: `S1` is defined by the debt of the next snapshot.
-# 2. **`S1` and `S7` are absorbing by definition, not censoring.** The trajectory ends at the first hit, nothing is forward-filled, the `S1` and `S7` rows of $\mathbf{P}$ are the identity and their rows of $\mathbf{N}$ are 0. After an `S7` the wallet is not followed again inside the window; a repayment closes a *spell* and a new borrowing opens a new one (a late entrant).
+# 2. **`S1` and `S7` are absorbing by definition, not censoring.** The trajectory ends at the first hit, nothing is forward-filled, the `S1` and `S7` rows of $\mathbf{P}$ are the identity and their rows of $\mathbf{N}$ are 0. After an `S7` the wallet is not followed again inside the window; a repayment closes a *spell* and a new borrowing opens a new one (a late entrant). Making `S7` absorbing is a **convention to study the first arrival** at the event: a partial liquidation may leave the position open, and the chain stops following it by design.
 # 3. **Censoring** applies only to wallets whose outcome is not observed: still transient on $t$ (`censored_window_end`) or out of the profile filter with debt $> 0$ for good (`censored_filter_exit`). The trajectory is cut at the last observation, without `S1`. Transitions across days on which the wallet is not observed are never counted.
 # 4. **Minimum debt.** A user-day enters the panel only with `total_debt_usd >= MIN_DEBT_USD` (USD 100); a USD 1,000 minimum is reported as a sensitivity (Section 14).
 # 5. **Profiles.** A: at least 85% of the collateral in ETH and ETH liquid staking tokens. B: at least 85% in UNI + LINK. Debt 100% in USD stablecoins; the yield-bearing wrappers sDAI and sUSDe count as stable collateral. A wallet's profile is the set of daily labels it shows inside $[t-30, t]$; hybrid wallets (A on some days, B on others) are dropped.
-# 6. **Auxiliary credibility classes.** The two profiles A and B are the segments of the thesis; three further classes of the same kind (`WBTC`, `AAVE` and `GOV`, the latter the tokens MKR, LDO, CRV, SNX, ENS, BAL, 1INCH, FXS, KNC, STG and RPL) exist only to estimate the structure shared across collateral classes in the Bühlmann-Straub credibility part (pre-registered in `docs/decisions.md`, 2026-10-31). They follow the rules of A and B (at least 85% of the collateral in the class, stablecoin debt only, USD 100 minimum debt, the rest of the collateral only in stablecoins, ETH core or WBTC) and are built **apart** from the A and B panel: a wallet that is A or B on a day of the calibration window $[t-30, t]$, or that falls in more than one auxiliary class there, is left out (days after $t$ are never used to classify a wallet). Nothing of A and B changes: their panel, chains, matrices and exports are the same objects as before (Sections 6.1 and 9.2).
+# 6. **Auxiliary credibility classes.** The two profiles A and B are the segments of the thesis; three further classes of the same kind (`WBTC`, `AAVE` and `GOV`, the latter the tokens MKR, LDO, CRV, SNX, ENS, BAL, 1INCH, FXS, KNC, STG and RPL) exist only to estimate the structure shared across collateral classes in the Bühlmann-Straub credibility part (pre-registered in `docs/decisions.md`, 2026-10-31). They follow the rules of A and B (at least 85% of the collateral in the class, stablecoin debt only, USD 100 minimum debt, the rest of the collateral only in stablecoins, ETH core or WBTC) and are built **apart** from the A and B panel: a wallet that is A or B on a day of the calibration window $[t-30, t]$, or that falls in more than one auxiliary class there, is left out (days after $t$ are never used to classify a wallet). Nothing of A and B changes: their panel, chains, matrices and exports are the same objects as before (Sections 6.1 and 9.2). Section 6.1 checks that removing every user-day after $t$ before labelling changes neither the A and B filter nor the exclusions.
+# 7. **The event.** `S7` is a composite event, *liquidation or eligibility for liquidation*: $HF \le 1$ in the snapshot that ends the interval, or a `liquidationCall` in the interval. The 30-day PD is the probability of the first arrival at `S7`; it is not the probability that the protocol ends with bad debt. Section 9.3 splits the arrivals into only $HF \le 1$, only `liquidationCall` and both, and reconciles the different counts of `S7` that a reader meets.
+# 8. **Credibility estimators.** Two estimators of the credibility matrices are reported side by side at the same level: the Bühlmann-Straub estimator with a common $k$ taken from the out-of-sample grid (the result of Section 17.3 is $k = 3000$) and the one with wallets as periods and a $k$ per row. Neither is selected here: the choice is deferred to evaluations at valuation dates before $t$, and $(t, t+30]$ stays as the final test (Sections 16-17).
 #
-# **Outputs (Section 18, written to `data/02_interim/`, or to `data/sample/02_interim/` in a sample run).**
+# **Outputs (Section 18, written to `data/02_interim/`, or to `data/sample/02_interim/` in a sample run). Six files:**
 #
 # - `markov_segment_params_not_for_prod.csv`: per scenario, profile and origin state, the counts $n_{S1..S7}$, the full row of $\mathbf{P}^{30}$, the 30-day PD with its wallet-bootstrap interval and the row depth. Consumed by notebook 04 (PD side of the ECL).
-# - `markov_wallet_cohorts_not_for_prod.csv`: one row per wallet and cohort. The `valuation` cohort (wallets observed on $t$: state and EAD) feeds notebook 04; the `day1` cohort feeds its in-sample backtest; `s7_trigger`, `hf_at_s7_entry`, `lt_w` and `lb_w` are for the LGD module, and the `oot_*` columns for the later out-of-time backtest.
+# - `markov_wallet_cohorts_not_for_prod.csv`: one row per wallet and cohort. The `valuation` cohort (wallets observed on $t$: state and EAD) feeds notebook 04; the `day1` cohort feeds its in-sample backtest; `s7_trigger`, `hf_at_s7_entry`, `lt_w` and `lb_w` are for the LGD module (the last five columns, `lb_eth_core`, `lb_wbtc`, `lb_uni`, `lb_link` and `lb_stable`, give the collateral-weighted liquidation bonus of each collateral group of the wallet-day, empty where the wallet holds none of it), and the `oot_*` columns for the later out-of-time backtest.
 # - `markov_credibility_not_for_prod.csv`: per scenario, collateral class (the profiles A and B and the auxiliary classes) and origin state S2-S6, the exposure $n$, the Bühlmann-Straub variance components, $k$ and its source, the credibility factor $Z$, the empirical, collective and credibility rows of the daily matrix, and the 30-day PD of the empirical and of the credibility matrix (with the wallet-bootstrap interval of the latter, which re-estimates $k$). Input of the final ECL tables of notebook 04.
+# - `markov_credibility_wallets_not_for_prod.csv`: the same schema for the second estimator, Bühlmann-Straub with wallets as periods (`k_source = bs_wallets`).
+# - `markov_liquidation_observations_not_for_prod.csv` and `markov_liquidation_daily_risk_not_for_prod.csv` (Section 9.4): the `liquidationCall` events dated in $[t-60, t-1]$ valued with the oracle price of the event date, one row per wallet, day and collateral group with the snapshots of $d$ and $d+1$, and the wallets at risk and liquidated by calendar day and group. Inputs of the severity modules of notebooks 03 and 04.
 #
-# **Layout.** Part A, inputs (Sections 1-2). Part B, panel (3-6; 6.1 builds the auxiliary-class panel). Part C, states and trajectories (7-9; 9.2 runs the auxiliary-class chains and reports the class sizes). Part D, estimation of $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$ and the PD (10-11; the end of 11.2 exposes the per-class transitions and per-wallet counts for the credibility part, and 11.3 audits the data sufficiency of every origin state: events, rule of three, interval width, concentration and the sample size a $\pm 50\%$ interval would need). Part E, robustness and calibration window (12-14): sub-window comparison and out-of-sample selection of the window length (12), Health Factor cut points (13), minimum debt (14). Part F, credibility across collateral classes, Bühlmann-Straub (15-17): the daily worsening series and the variance components of every origin state (15), the credibility matrices, the PD and the bootstrap that re-estimates $k$ (16), and the out-of-sample validation and the choice of $k$ (17; 17.5 shows the daily and 30-day credibility matrices of the two candidate estimators, $k = 3000$ and wallets as periods). Part G, export and summary (18-19).
+# **Layout.** Part A, inputs (Sections 1-2; 2.6 is the timeline of the valuation: blocks, last calibration interval, first validation interval and the events that each one absorbs). Part B, panel (3-6; 6.1 builds the auxiliary-class panel and checks that no day after $t$ enters the labels). Part C, states and trajectories (7-9; 9.1 classifies the `S7` outcomes without an entry transition, 9.2 runs the auxiliary-class chains and reports the class sizes, 9.3 splits the arrivals at `S7` into only $HF \le 1$, only `liquidationCall` and both and reconciles the counts, and 9.4 describes the liquidation calls before $t$: collateral seized, debt covered and the snapshots around each event). Part D, estimation of $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$ and the PD (10-11; the end of 11.2 exposes the per-class transitions and per-wallet counts for the credibility part, and 11.3 audits the data sufficiency of every origin state: events, rule of three, interval width, concentration and the sample size a $\pm 50\%$ interval would need). Part E, robustness and calibration window (12-14): sub-window comparison and out-of-sample selection of the window length (12), Health Factor cut points (13), minimum debt (14). Part F, credibility across collateral classes, Bühlmann-Straub (15-17): the daily worsening series and the variance components of every origin state (15), the credibility matrices, the PD, the rule when the variance of the hypothetical means is not positive and the bootstrap that re-estimates $k$ (16), and the out-of-sample validation of the credibility estimators and the evidence on $k$ (17; 17.5 shows the daily and 30-day credibility matrices of the two estimators that are reported, $k = 3000$ and wallets as periods). Part G, export and summary (18-19).
 #
 # **Development.** The raw folder is configurable through `RAW_DATA_DIR` (default `../data/01_raw`; set the environment variable `MARKOV_RAW_DATA_DIR=../data/sample` to develop on the small sample). A run on the sample writes its exports under `data/sample/02_interim/` so that it can never be mistaken for a full run.
 
@@ -120,6 +124,8 @@ INTERIM_DATA_DIR = SAMPLE_DATA_DIR / "02_interim" if IS_SAMPLE_RUN else Path("..
 SEGMENT_EXPORT_PATH = INTERIM_DATA_DIR / "markov_segment_params_not_for_prod.csv"
 COHORT_EXPORT_PATH = INTERIM_DATA_DIR / "markov_wallet_cohorts_not_for_prod.csv"
 CREDIBILITY_EXPORT_PATH = INTERIM_DATA_DIR / "markov_credibility_not_for_prod.csv"
+LIQUIDATION_OBS_EXPORT_PATH = INTERIM_DATA_DIR / "markov_liquidation_observations_not_for_prod.csv"
+LIQUIDATION_RISK_EXPORT_PATH = INTERIM_DATA_DIR / "markov_liquidation_daily_risk_not_for_prod.csv"
 
 # --- Scenarios and window (Section 2) -------------------------------------------------------------
 SCENARIO_KEYS = [
@@ -612,6 +618,46 @@ for scenario_key, scenario_label in SCENARIO_KEYS:
     )
 
 # %% [markdown]
+# ### 2.6 Timeline of the valuation
+#
+# Every snapshot is the first block at or after 00:00 UTC of its date, so the valuation instant is the snapshot of $t$ and the information of a day $d$ is cut at that block. The table fixes, for each scenario, which interval is the last one that the calibration absorbs and which is the first one of the out-of-time period. The rules that decide it are those of Sections 7-8: an event dated $d$ is attached to the transition $d \to d+1$ (`LIQUIDATION_DAY_OFFSET = 0`), and a transition counts only if it lands on a day $\le t$.
+#
+# - **Last calibration interval.** The transition from the snapshot of $t-1$ to the snapshot of $t$. It absorbs the events dated $t-1$ (UTC). An event timestamped before the snapshot block of its own date (the first seconds of the day) still belongs, by its date, to $d \to d+1$.
+# - **Events dated $t$** happen after the valuation instant. They attach to the transition $t \to t+1$, the first interval of the out-of-time validation (in stress, the events of 2024-08-05, the crash day), so they are outside $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$ and the PD. The in-sample backtest of Section 18 (day-1 cohort) ends with the snapshot of $t$ and absorbs the events dated up to $t-1$.
+# - **Prices.** The HF of a day uses the oracle price of that day's snapshot block; the last price that the calibration uses is the one of $t$ (the cell checks that the oracle block of each date is the snapshot block). Binance prices enter only the EVT of notebook 03, whose window ends with the candle dated $t-1$ (it closes at 00:00 UTC of $t$).
+
+# %%
+ONE_DAY = pd.Timedelta(1, unit="D")
+timeline = {}
+for scenario_key, scenario_label in SCENARIO_KEYS:
+    t = VALUATION_DATE[scenario_key]
+    blocks = daily_blocks_by_scenario[scenario_key].set_index("date")
+    oracle_blocks = pd.read_csv(RAW_DATA_DIR / scenario_label / "prices" / "aave_oracle_daily.csv", usecols=["date", "block"], dtype={"date": str})
+    oracle_blocks["date"] = pd.to_datetime(oracle_blocks["date"])
+    for date in (t - ONE_DAY, t, t + ONE_DAY):
+        assert list(oracle_blocks.loc[oracle_blocks["date"] == date, "block"].unique()) == [int(blocks.loc[date, "block"])], (
+            f"{scenario_label}: the oracle block of {date.date()} is not the snapshot block."
+        )
+
+    def snapshot_text(date: pd.Timestamp) -> str:
+        row = blocks.loc[date]
+        return f"{date.date()} block {int(row['block']):,} ({pd.Timestamp(int(row['timestamp']), unit='s'):%H:%M:%S} UTC)"
+
+    offset = pd.Timedelta(LIQUIDATION_DAY_OFFSET, unit="D")
+    last_events, first_events = t - ONE_DAY + offset, t + offset  # events dated o + offset attach to the interval o -> o + 1
+    if last_events >= t:
+        print(f"WARNING {scenario_label}: LIQUIDATION_DAY_OFFSET = {LIQUIDATION_DAY_OFFSET} puts the events dated t in the calibration.")
+    timeline[scenario_key] = {
+        "Valuation instant (t)": f"{t.date()} 00:00 UTC, snapshot {snapshot_text(t)}",
+        "Last calibration interval": f"snapshot {snapshot_text(t - ONE_DAY)} -> snapshot {snapshot_text(t)}",
+        "Events it absorbs": f"dated {last_events.date()} only",
+        "Last oracle price used by the calibration": f"{t.date()} (block {int(blocks.loc[t, 'block']):,})",
+        "First validation interval (out of time)": f"snapshot {snapshot_text(t)} -> snapshot {snapshot_text(t + ONE_DAY)}",
+        "Events it absorbs (out of time)": f"dated {first_events.date()} (outside N, P and the PD)",
+    }
+display(pd.DataFrame(timeline))
+
+# %% [markdown]
 # # Part B. Panel
 #
 # The raw positions become the observation table of the chain: valuation in USD (Section 3), aggregation to one row per (wallet, day) with the profile flags and the Health Factor (Section 4), the minimum-debt panel (Section 5) and the purity filter (Section 6).
@@ -623,6 +669,8 @@ for scenario_key, scenario_label in SCENARIO_KEYS:
 # - `collateral_usd = a_token_balance * price`, counted only when the user enabled the reserve as collateral (`usage_as_collateral_enabled`) **and** the reserve is collateral-capable in the protocol parameters of that day.
 # - `debt_usd = (variable_debt + stable_debt) * price`.
 # - `lt` / `lb`: the reserve LT / LB of the day, or the **eMode category** LT / LB when the user's eMode id is $> 0$ and the reserve belongs to that category.
+#
+# The collateral weighted by the bonus is also kept **by group** (`<group>_lbusd`), so that the bonus of each collateral group of a wallet-day can be recovered (`lb_<group>` in the cohort export of Section 18); the group bonuses re-average to the wallet's `lb_w`.
 #
 # Sub-microdollar residuals (`DUST_USD`) are treated as zero so that leftover wei does not contaminate the purity tests; this is a numerical floor and is unrelated to the repayment threshold `DUST_DEBT_USD` of Section 7. A position with a balance but no oracle price would be unvalued; the cell asserts that there is none, and that each valued price equals the price of `aave_oracle_daily.csv` for the same day.
 
@@ -686,6 +734,8 @@ def value_scenario_positions(scenario_key: str) -> pd.DataFrame:
         work[f"{group}_usd"] = work["collateral_usd"].where(work["symbol_group"] == group, 0.0)
     work["coll_lt_usd"] = work["collateral_usd"] * work["lt"]
     work["coll_lb_usd"] = work["collateral_usd"] * work["lb"]
+    for group in GROUPS:
+        work[f"{group}_lbusd"] = work["coll_lb_usd"].where(work["symbol_group"] == group, 0.0)  # bonus x collateral of the group
     work["stable_debt_usd"] = work["debt_usd"].where(work["reserve_symbol"].isin(STABLE_SYMBOLS), 0.0)
 
     users = work.groupby(["user_id", "date"], sort=False).agg(
@@ -695,6 +745,14 @@ def value_scenario_positions(scenario_key: str) -> pd.DataFrame:
         stable_debt_usd=("stable_debt_usd", "sum"),
         thr_weighted_collateral_usd=("coll_lt_usd", "sum"),
         lb_weighted_collateral_usd=("coll_lb_usd", "sum"),
+        eth_core_lbusd=("eth_core_lbusd", "sum"),
+        wbtc_lbusd=("wbtc_lbusd", "sum"),
+        uni_lbusd=("uni_lbusd", "sum"),
+        link_lbusd=("link_lbusd", "sum"),
+        stable_lbusd=("stable_lbusd", "sum"),
+        aave_lbusd=("aave_lbusd", "sum"),
+        gov_lbusd=("gov_lbusd", "sum"),
+        other_lbusd=("other_lbusd", "sum"),
         eth_core_usd=("eth_core_usd", "sum"),
         wbtc_usd=("wbtc_usd", "sum"),
         uni_usd=("uni_usd", "sum"),
@@ -996,6 +1054,37 @@ for scenario_key, scenario_label in SCENARIO_KEYS:
     )
 
 # %% [markdown]
+# **No look-ahead in the labels.** Both exclusion rules read only the days $[t-30, t]$ (the defaults of `drop_hybrid_wallets` and `auxiliary_class_panel`), and the profile and class flags of a user-day depend on that day alone (Section 4). Removing every user-day after $t$ before labelling therefore cannot change who is kept. The cell checks it: it repeats Sections 5-6.1 on the (user, day) table cut at $t$ and compares the wallet profile labels, the pure panel and the auxiliary panel up to $t$, and the exclusion counts with the production objects. The same holds at every forecast origin $s$ of Sections 12.2 and 17.2: their label window ends at $s$ (`label_last_day = origin_day`), never at $t$.
+
+# %%
+user_day_cut = user_day.loc[user_day["day"] <= T_IDX]  # no user-day after t
+hf_panel_cut = production_window(qualifying_panel(user_day_cut, MIN_DEBT_USD))
+pure_panel_cut, wallet_profile_cut = drop_hybrid_wallets(hf_panel_cut)
+aux_panel_cut, aux_exclusions_cut = auxiliary_class_panel(user_day_cut)
+
+assert wallet_profile.equals(wallet_profile_cut), "The wallet profile labels depend on days after t."
+for name, production, cut in (("pure panel", pure_panel, pure_panel_cut), ("auxiliary panel", aux_panel_full, aux_panel_cut)):
+    pd.testing.assert_frame_equal(
+        production.loc[production["day"] <= T_IDX].reset_index(drop=True), cut.loc[cut["day"] <= T_IDX].reset_index(drop=True), check_dtype=False, rtol=0, atol=0
+    )
+assert aux_exclusions.equals(aux_exclusions_cut), "The auxiliary exclusions depend on days after t."
+
+kept_rows = []
+for scenario_key, scenario_label in SCENARIO_KEYS:
+    for credibility_class in CREDIBILITY_CLASSES:
+        is_profile = credibility_class in PROFILE_KEYS
+        kept = []
+        for panel in (pure_panel, pure_panel_cut) if is_profile else (aux_panel_full, aux_panel_cut):
+            in_class = panel["scenario"].eq(scenario_key) & panel["profile"].eq(credibility_class) & (panel["day"] <= T_IDX)
+            kept.append(int(panel.loc[in_class, "wid"].nunique()))
+        kept_rows.append({"scenario": scenario_key, "class": credibility_class, "kept wallets (production)": kept[0], "kept wallets (cut at t)": kept[1], "identical": kept[0] == kept[1]})
+kept_check = pd.DataFrame(kept_rows).set_index(["scenario", "class"])
+assert kept_check["identical"].all()
+print("Wallets kept per class with the full table and with the table cut at t (the panels, labels and exclusion counts are identical):")
+display(kept_check.T)
+del user_day_cut, hf_panel_cut, pure_panel_cut, aux_panel_cut
+
+# %% [markdown]
 # # Part C. States and trajectories
 #
 # Each observation of the pure panel receives a state (Section 7); the interval to the next snapshot ends in an absorbing state, a transient state or no transition (Section 8); the resulting sample sizes, exit reasons and the informative-censoring check are verified in Section 9.
@@ -1011,8 +1100,10 @@ for scenario_key, scenario_label in SCENARIO_KEYS:
 # | S4 | $1.25 \le HF < 1.5$ |
 # | S5 | $1.10 \le HF < 1.25$ |
 # | S6 | $1.0 < HF < 1.10$ |
-# | **S7** | **liquidation event (technical default)**: $HF \le 1$ in the day's snapshot (`S7_hf`) **or** a `liquidationCall` on the wallet in the snapshot interval ending that day (`S7_liquidation_call`) |
+# | **S7** | **liquidation or eligibility for liquidation**: $HF \le 1$ in the day's snapshot (`S7_hf`) **or** a `liquidationCall` on the wallet in the snapshot interval ending that day (`S7_liquidation_call`) |
 # | **S1** | **observed repayment**: it is never the state of an observation, only the *next* state of a wallet that repaid (Section 8) |
+#
+# **What `S7` is.** `S7` is a composite event, *liquidation or eligibility for liquidation*: the wallet is liquidatable in the snapshot ($HF \le 1$) or a liquidation was executed on it in the interval. It is not the default of the protocol. The PD of Section 11 is the probability of the **first arrival** at this event within 30 days; whether the arrival leaves bad debt is the LGD's question. `S7` is absorbing by convention, to study that first arrival: a partial liquidation may leave the position open and the chain stops following it by design (the position is not followed again inside the window).
 #
 # `pd.cut` assigns bins with a closed right edge. The single boundary $HF == 1.10$ is remapped from `S6` to `S5` so that the target band is $1.10 \le HF < 1.25$ and the critical band is $1.0 < HF < 1.10$.
 #
@@ -1116,7 +1207,7 @@ for (scenario_key, profile), block in calibration_states.groupby(["scenario", "p
 # 3. **A transient state** $S_j$: the wallet is observed on $d+1$, in the filter and not absorbed.
 # 4. **No transition**: the wallet is not observed on $d+1$ and nothing explains it (a gap, or a filter exit).
 #
-# **Absorbing, not censored.** `S1` and `S7` are absorbing by definition. The entry transition $S_i(d) \to S1/S7(d+1)$ is counted once and the trajectory **ends** at the first hit: nothing is forward-filled. A trajectory that is observed for the first time already in `S7` ($HF \le 1$) ends there without an entry transition. Section 10 sets the `S1` and `S7` rows of $\mathbf{P}$ to the identity by definition, and their rows of $\mathbf{N}$ stay at 0.
+# **Absorbing, not censored.** `S1` and `S7` are absorbing by definition. The entry transition $S_i(d) \to S1/S7(d+1)$ is counted once and the trajectory **ends** at the first hit: nothing is forward-filled. A trajectory that is observed for the first time already in `S7` ($HF \le 1$) ends there without an entry transition. The first hit is the **first arrival** at the event; absorbing is a convention for studying it, not a statement that the position is closed after a liquidation. Section 10 sets the `S1` and `S7` rows of $\mathbf{P}$ to the identity by definition, and their rows of $\mathbf{N}$ stay at 0.
 #
 # **Spells.** A repayment closes a *spell*: if the wallet borrows again inside the window, its next observation opens a **new spell**, a new trajectory that counts as a late entrant from its re-entry day (`spell_id`, internal key `sid = wid * 16 + spell`). `exit_reason` is therefore reported per spell, and the number of spells is the number of wallets plus the re-entries after `S1`. After `S7` the wallet is **not followed again** inside the window (project rule): its later observations are ignored for $\mathbf{N}$ and the cell reports how many there are. The bootstrap of Section 11 still resamples wallets, so that all the spells of a wallet stay together.
 #
@@ -1556,7 +1647,7 @@ print(
 # 1. **The spell starts already in `S7`** (HF $\le 1$ on its first observed day, or a liquidation that precedes its first observation): there is no origin observation (Section 8).
 # 2. **The origin day is not an observation of the wallet.** The `liquidationCall` trigger is attached to the landing observation through the wallet's events whether or not the wallet was in the profile filter on the origin day (Section 7), while $\mathbf{N}$ needs two consecutive observed days (Section 8). A wallet that is outside the filter on the origin day (no position, debt under the minimum or not in stablecoins, the other profile label, a collateral mix that matches neither profile) and is back in the filter on the landing day closes its spell in `S7` without a transition. In the full baseline run (checked on the raw positions) the one profile-B day-1 wallet that ends in `S7` through a `liquidationCall` is of this type: it held LINK against USDT on day 1, added WETH until it was about half of the collateral, so it was neither A nor B when it was liquidated on 2024-03-05; the liquidation seized WETH and the wallet was a profile-B wallet again, already in `S7`, on 2024-03-06. The other two profile-B wallets are of the first type (HF $\le 1$ on day 1, debts under USD 1,000).
 #
-# This is a consequence of the rules, not an implementation error: such outcomes count in the day-1 cohort and never enter $\mathbf{N}$ or the PD. The in-sample backtest should therefore report them separately or leave them out of the observed `S7` count.
+# This is a consequence of the rules, not an implementation error: such outcomes count in the day-1 cohort and never enter $\mathbf{N}$ or the PD (Section 9.3 reconciles these counts with the arrivals counted in $\mathbf{N}$ and with the wallets observed in `S7` on $t$). The in-sample backtest should therefore report them separately or leave them out of the observed `S7` count.
 
 # %%
 S7_TYPES = ["S7_hf", "S7_liquidation_call"]
@@ -1733,6 +1824,330 @@ if not IS_SAMPLE_RUN:
     assert not too_small, f"Pre-registered minimum of {MIN_CLASS_WALLETS_ON_T} wallets on t not met: {too_small}"
 
 # %% [markdown]
+# ### 9.3 Composition and reconciliation of the S7 event
+#
+# **What S7 is.** `S7` is a composite event, *liquidation or eligibility for liquidation*: the wallet shows $HF \le 1$ in the snapshot that ends the interval, or a `liquidationCall` was executed on it in that interval (Section 7). The two pieces of evidence are different: a position that crosses $HF = 1$ is liquidated within minutes and the snapshot of the next day may already show the restored $HF$, so the `liquidationCall` is often the only trace; the other way round, a snapshot with $HF \le 1$ and no event is a position that was eligible and left open. `s7_trigger` (Section 7) gives priority to $HF$, so a wallet that has both pieces of evidence is labelled `S7_hf`. The table below rebuilds the three groups from the underlying flags (not from `s7_trigger`):
+#
+# - `only_hf`: $HF \le 1$ on the landing snapshot and no `liquidationCall` dated on the origin day;
+# - `only_liq`: a `liquidationCall` dated on the origin day and $HF > 1$ on the landing snapshot;
+# - `both`: $HF \le 1$ on the landing snapshot and a `liquidationCall` on the origin day.
+#
+# The arrivals are the transitions into `S7` counted in $\mathbf{N}$ (`transition_in_N`) and, apart, the spells whose first observation is already `S7` (`first_observation_is_S7`, which have no entry transition). The debt is the total debt of the origin observation (of the observation itself for a first observation). The 30-day PD of the chain is the probability of the **first arrival** at this event: it is not the probability that the protocol ends with bad debt. Making `S7` absorbing is a convention to study that first arrival: a partial liquidation may leave the position open, and the chain stops following it by design (the loss given the event is the subject of the LGD, notebooks 03 and 04).
+#
+# **Reconciliation of the counts.** A reader meets several numbers that look alike and are different objects. For each A and B segment the second table lists them: the transitions into `S7` counted in $\mathbf{N}$ (one per spell at most); the spells that end in `S7`, and among them those without an entry transition (the classes of Section 9.1); the day-1 cohort wallets that end in `S7` (those already in `S7` on $t-30$ are not at risk and are reported apart); the wallets observed in `S7` on the snapshot of $t$; and the distinct wallets that are in `S7` by `liquidationCall` in the day-1 cohort or on $t$ (the union of the two lists). The last columns give the identity that links the first count with the union: the entries counted in $\mathbf{N}$ by `liquidationCall` are those whose wallet is in the union plus the late entrants that were liquidated inside the window and are not in `S7` on $t$; the union holds, in addition, the wallets whose first observation is already `S7`. The third table gives the day on which the `S7` of the at-risk day-1 cohort lands, in days before $t$: landing on the snapshot of $t$ (0 days) means that the liquidation event is dated $t-1$.
+
+# %%
+cal_obs = chain["traj"]["obs"].loc[lambda frame: frame["day"] <= T_IDX]  # calibration days only
+aux_cal_obs = aux_chain["traj"]["obs"].loc[lambda frame: frame["day"] <= T_IDX]
+S7_ARRIVAL_GROUPS = ["only_hf", "only_liq", "both"]
+
+
+def s7_flag_group(hf_at_or_below_1: np.ndarray, liquidation_call: np.ndarray) -> np.ndarray:
+    """Group of an S7 arrival from the two underlying flags (``s7_trigger`` would give priority to HF)."""
+    return np.select(
+        [hf_at_or_below_1 & liquidation_call, hf_at_or_below_1 & ~liquidation_call, ~hf_at_or_below_1 & liquidation_call],
+        ["both", "only_hf", "only_liq"],
+        default="neither",
+    )
+
+
+def s7_arrival_table(scenario_key: str, credibility_class: str) -> pd.DataFrame:
+    """S7 arrivals of one class in [t-30, t]: the transitions counted in N and the spells whose first observation is S7.
+
+    One row per arrival: ``kind``, ``user_id``, ``sid``, ``day`` (origin of a transition; the observation for a first observation),
+    ``debt_usd`` (total debt of that observation), ``hf_le1`` (HF <= 1 on the landing snapshot), ``liq`` (a liquidationCall dated on
+    the origin day) and ``group``. The flags come from the Health Factor and the event keys, and are checked against the outcome of
+    Section 8 and the trigger of Section 7.
+    """
+    is_profile = credibility_class in PROFILE_KEYS
+    transitions = markov_transitions_df if is_profile else aux_transitions_df  # auxiliary: before any AAVE -> GOV relabelling
+    obs_class = (cal_obs if is_profile else aux_cal_obs).loc[lambda frame: frame["scenario"].eq(scenario_key) & frame["profile"].eq(credibility_class)]
+    summary = wallet_summary if is_profile else aux_wallet_summary
+    health = obs_class.set_index("key")["health_factor"]
+
+    entries = transitions.loc[transitions["scenario"].eq(scenario_key) & transitions["profile"].eq(credibility_class) & transitions["next_state"].eq("S7")]
+    origin = entries[["user_id", "sid", "day"]].merge(
+        obs_class[["sid", "day", "key", "liq_in_interval", "outcome", "total_debt_usd"]], on=["sid", "day"], how="left", validate="one_to_one"
+    )
+    assert origin["key"].notna().all(), "A counted transition without its origin observation."
+    keys = origin["key"].to_numpy().astype("int64")
+    hf_le1 = health.reindex(keys + 1).to_numpy() <= 1.0  # NaN (not in the panel the next day) -> False
+    liq = np.isin(keys, LIQ_ORIGIN_KEYS)
+    assert (liq == origin["liq_in_interval"].to_numpy()).all()
+    group = s7_flag_group(hf_le1, liq)
+    assert (group != "neither").all(), "An S7 arrival with neither HF <= 1 nor a liquidationCall."
+    assert (np.where(hf_le1, "S7_hf", "S7_liquidation_call") == origin["outcome"].to_numpy()).all(), "The flags and the outcome of Section 8 disagree."
+    arrivals = [
+        pd.DataFrame(
+            {"kind": "transition_in_N", "user_id": origin["user_id"], "sid": origin["sid"], "day": origin["day"],
+             "debt_usd": origin["total_debt_usd"], "hf_le1": hf_le1, "liq": liq, "group": group}
+        )
+    ]  # fmt: skip
+
+    spells = summary.loc[summary["scenario"].eq(scenario_key) & summary["profile"].eq(credibility_class) & summary["type"].isin(S7_TYPES)]
+    first = spells.loc[spells["first_day"] == spells["landing"], ["user_id", "first_day"]].rename_axis("sid").reset_index()
+    if len(first):
+        rows = first.merge(
+            obs_class[["sid", "day", "key", "total_debt_usd", "health_factor", "s7_trigger"]],
+            left_on=["sid", "first_day"], right_on=["sid", "day"], how="left", validate="one_to_one",
+        )  # fmt: skip
+        keys = rows["key"].to_numpy().astype("int64")
+        hf_first = rows["health_factor"].to_numpy() <= 1.0
+        liq_first = np.isin(keys - 1, LIQ_ORIGIN_KEYS) & (rows["day"].to_numpy() > CAL_START_IDX)  # the rule of assign_day_states
+        group_first = s7_flag_group(hf_first, liq_first)
+        assert (group_first != "neither").all()
+        assert (np.where(hf_first, "S7_hf", "S7_liquidation_call") == rows["s7_trigger"].to_numpy()).all()
+        arrivals.append(
+            pd.DataFrame(
+                {"kind": "first_observation_is_S7", "user_id": rows["user_id"], "sid": rows["sid"], "day": rows["day"],
+                 "debt_usd": rows["total_debt_usd"], "hf_le1": hf_first, "liq": liq_first, "group": group_first}
+            )
+        )  # fmt: skip
+    return pd.concat(arrivals, ignore_index=True)
+
+
+s7_arrivals_by_class = {
+    (scenario_key, credibility_class): s7_arrival_table(scenario_key, credibility_class)
+    for scenario_key, _ in SCENARIO_KEYS
+    for credibility_class in CREDIBILITY_CLASSES
+}
+composition_rows = []
+for (scenario_key, credibility_class), arrivals in s7_arrivals_by_class.items():
+    for kind in ("transition_in_N", "first_observation_is_S7"):
+        block = arrivals.loc[arrivals["kind"] == kind]
+        for group in S7_ARRIVAL_GROUPS + ["total"]:
+            part = block if group == "total" else block.loc[block["group"] == group]
+            composition_rows.append(
+                {"scenario": scenario_key, "class": credibility_class, "kind": kind, "group": group, "n": len(part),
+                 "share": len(part) / len(block) if len(block) else np.nan,
+                 "median_debt_usd": float(part["debt_usd"].median()) if len(part) else np.nan}
+            )  # fmt: skip
+s7_composition = pd.DataFrame(composition_rows)
+for kind in ("transition_in_N", "first_observation_is_S7"):
+    block = s7_composition.loc[s7_composition["kind"] == kind]
+    counts = block.pivot_table(index=["scenario", "class"], columns="group", values="n", sort=False)[S7_ARRIVAL_GROUPS + ["total"]].astype(int)
+    debts = block.pivot_table(index=["scenario", "class"], columns="group", values="median_debt_usd", sort=False, dropna=False).reindex(columns=S7_ARRIVAL_GROUPS)
+    print(f"S7 arrivals in [t-30, t], {kind}: counts and median origin debt (USD)")
+    display(counts.join(debts.add_prefix("median debt, ").round(0)))
+assert s7_composition.loc[(s7_composition["kind"] == "transition_in_N") & (s7_composition["group"] == "total"), "n"].sum() == int(
+    (markov_transitions_df["next_state"] == "S7").sum() + (aux_transitions_df["next_state"] == "S7").sum()
+), "The arrivals do not add up to the transitions into S7 of the five classes."
+
+reconciliation_rows = []
+landing_rows = []
+for scenario_key, scenario_label in SCENARIO_KEYS:
+    for profile in PROFILE_KEYS:
+        arrivals = s7_arrivals_by_class[(scenario_key, profile)]
+        entry = arrivals.loc[arrivals["kind"] == "transition_in_N"]
+        seg_obs = cal_obs.loc[cal_obs["scenario"].eq(scenario_key) & cal_obs["profile"].eq(profile)]
+        seg_summary = wallet_summary.loc[wallet_summary["scenario"].eq(scenario_key) & wallet_summary["profile"].eq(profile)]
+        seg_spells = s7_spells.loc[s7_spells["scenario"].eq(scenario_key) & s7_spells["profile"].eq(profile)]
+        day1 = seg_summary.loc[seg_summary["first_day"] == CAL_START_IDX]
+        day1_state = seg_obs.loc[seg_obs["day"] == CAL_START_IDX].set_index("sid")["state"].reindex(day1.index)
+        day1_s7 = day1.loc[day1["final_state"] == "S7"]
+        at_t = seg_obs.loc[(seg_obs["day"] == T_IDX) & (seg_obs["state"] == "S7")]
+        day1_liq = set(day1_s7.loc[day1_s7["type"] == "S7_liquidation_call", "user_id"])
+        valuation_liq = set(at_t.loc[at_t["s7_trigger"] == "S7_liquidation_call", "user_id"])
+        union = day1_liq | valuation_liq
+        liq_entries = set(entry.loc[~entry["hf_le1"], "user_id"])
+        reconciliation_rows.append(
+            {
+                "scenario": scenario_key, "profile": profile,
+                "into S7 in N": len(entry),
+                "spells ending in S7": len(seg_spells),
+                "of them, without an entry transition": int((seg_spells["entry_class"] != "entry_transition_in_N").sum()),
+                "day-1 cohort ending in S7": len(day1_s7),
+                "of them, at risk on day 1": int(((day1["final_state"] == "S7") & (day1_state != "S7")).sum()),
+                "wallets in S7 on t": int(at_t["user_id"].nunique()),
+                "liquidationCall wallets, day-1 cohort or t": len(union),
+                "N entries by liquidationCall in the union": len(liq_entries & union),
+                "N entries by liquidationCall outside the union": len(liq_entries - union),
+                "N entries with HF <= 1 on landing": int(entry["hf_le1"].sum()),
+                "union without an entry transition": len(union - liq_entries),
+            }
+        )  # fmt: skip
+        assert len(entry) == len(liq_entries & union) + len(liq_entries - union) + int(entry["hf_le1"].sum()), "The entries do not add up."
+        at_risk = day1_s7.loc[(day1_state != "S7").reindex(day1_s7.index).to_numpy()]
+        days_before_t = T_IDX - at_risk["landing"].astype(int)
+        landing_rows.append(
+            {
+                "scenario": scenario_key, "profile": profile, "at-risk day-1 events": len(at_risk),
+                "landing on the snapshot of t (%)": 100 * float((days_before_t == 0).mean()) if len(at_risk) else np.nan,
+                "landing in the last 3 days (%)": 100 * float((days_before_t <= 2).mean()) if len(at_risk) else np.nan,
+                "landing in the first 15 days (%)": 100 * float((days_before_t >= 15).mean()) if len(at_risk) else np.nan,
+            }
+        )  # fmt: skip
+s7_reconciliation = pd.DataFrame(reconciliation_rows).set_index(["scenario", "profile"])
+print("Reconciliation of the S7 counts of the A and B segments (all inside [t-30, t]):")
+display(s7_reconciliation.T)
+print("Landing of the S7 events of the at-risk day-1 cohort (the snapshot of t is day 0; an event dated t-1 lands there):")
+display(pd.DataFrame(landing_rows).set_index(["scenario", "profile"]).round(1))
+
+# %% [markdown]
+# ### 9.4 Liquidation calls before t: collateral seized, debt covered and the snapshots around them
+#
+# The chain says *when* a wallet arrives at `S7`; the notebooks that measure the loss need to know *what happens in a liquidation*. This section describes the `liquidationCall` events dated in $[t-60, t-1]$ of each scenario (the loaded history plus the calibration window; **nothing dated $t$ or later is read**: the file is filtered in chunks and the filter is asserted) and exports them as observations, with no estimation.
+#
+# - **Valuation.** Each event seizes `collateral_amount` of the collateral asset and covers `principal_amount` of the debt asset. Both are valued with the **Aave oracle price of the event date** (the `*_price_usd` columns of the events extract are unreliable and are never read). The ratio seized / covered is about $1 + LB$ by construction: it measures the bonus paid to the liquidator, not a loss.
+# - **Collateral group.** The group of the seized asset (`eth_core` includes the ETH liquid staking tokens, `wbtc`, `uni`, `link`; any other asset is `other`). An *observation* is a wallet, a day and a group: the calls of the same wallet, day and group are added up (`n_calls`, `seized_usd`, `covered_usd`).
+# - **Snapshots around the event.** An event dated $d$ happens between the snapshot of $d$ (before) and the snapshot of $d+1$ (after; $d+1 \le t$ always holds because $d \le t-1$). Each observation carries the wallet's debt, collateral and HF before, the debt and collateral after, and whether the profile filter held on $d$ (`profile_ab_before`). `uncovered_flag` marks a wallet that still has debt above USD 1 after the liquidation with collateral below that debt, and `uncovered_usd = debt_after - collateral_after` is the debt left uncovered on $d+1$ (`loss_rate` = `uncovered_usd / debt_before`). These are observations of what the snapshots show, not an estimate of the loss given default: the snapshot of $d+1$ is taken up to a day after the event, and the position may have moved since.
+# - **Daily risk set.** For each calendar day of $[t-60, t-1]$ and each group the cell counts the wallets at risk of a liquidation seizing that group (debt of at least `MIN_DEBT_USD` and at least USD 1 of the group in the snapshot of the day) and the wallets liquidated among them (`wallets_liquidated`: observations of the group with a snapshot before and at least USD 1 of the group before). This is the exposure that a model of the probability of liquidation per day and group needs.
+#
+# The cell builds two tables (`liquidation_observations_df`, `liquidation_daily_risk_df`) that Section 18 exports.
+
+# %%
+LIQUIDATION_GROUPS = ["eth_core", "wbtc", "uni", "link"]  # collateral groups with a market price in notebook 03; any other seized asset is "other"
+LIQUIDATION_SYMBOL_GROUP = {symbol: group for symbol, group in SYMBOL_GROUP.items() if group in LIQUIDATION_GROUPS}
+LIQUIDATION_MIN_GROUP_USD = 1.0  # a wallet "holds" a group above this value (risk set of the daily table)
+LIQUIDATION_EVENT_COLUMNS = [
+    "id", "date", "user_id", "collateral_symbol", "collateral_underlying_asset", "collateral_decimals",
+    "principal_underlying_asset", "principal_decimals", "collateral_amount", "principal_amount",
+]  # fmt: skip
+LIQUIDATION_OBS_COLUMNS = [
+    "scenario", "date", "user_id", "group", "n_calls", "collateral_symbols", "seized_usd", "covered_usd", "has_before", "has_after",
+    "debt_before", "collateral_before", "hf_before", "debt_after", "collateral_after", "uncovered_flag", "uncovered_usd", "loss_rate",
+    "profile_ab_before",
+]  # fmt: skip
+
+
+def assert_before_valuation(dates: pd.Series, scenario_key: str, what: str) -> None:
+    """The liquidation tables hold only dates in [t - HISTORY_DAYS, t - 1]."""
+    first, last = VALUATION_DATE[scenario_key] - pd.Timedelta(HISTORY_DAYS, unit="D"), VALUATION_DATE[scenario_key] - pd.Timedelta(1, unit="D")
+    assert dates.empty or (dates.min() >= first and dates.max() <= last), f"{scenario_key}: {what} has dates outside [{first.date()}, {last.date()}]."
+
+
+def load_liquidation_window(scenario_key: str, scenario_label: str) -> pd.DataFrame:
+    """The liquidationCall events dated in [t - HISTORY_DAYS, t - 1], filtered chunk by chunk (nothing later is kept)."""
+    first = VALUATION_DATE[scenario_key] - pd.Timedelta(HISTORY_DAYS, unit="D")
+    last = VALUATION_DATE[scenario_key] - pd.Timedelta(1, unit="D")
+    kept = []
+    reader = pd.read_csv(
+        RAW_DATA_DIR / scenario_label / "thegraph_events" / "liquidation_calls.csv",
+        usecols=LIQUIDATION_EVENT_COLUMNS, dtype={"date": str, "collateral_amount": str, "principal_amount": str}, chunksize=100_000,
+    )  # fmt: skip
+    for chunk in reader:
+        dates = pd.to_datetime(chunk["date"])
+        part = chunk.loc[(dates >= first) & (dates <= last)].copy()
+        part["date"] = dates.loc[part.index]
+        kept.append(part)
+    events = pd.concat(kept, ignore_index=True)
+    assert_before_valuation(events["date"], scenario_key, "the liquidation events")
+    events["collateral_amount"] = events["collateral_amount"].astype(float)
+    events["principal_amount"] = events["principal_amount"].astype(float)
+    events["user_id"] = events["user_id"].str.lower()
+    return events
+
+
+def value_liquidation_events(events: pd.DataFrame, scenario_key: str) -> pd.DataFrame:
+    """Seized collateral and covered debt in USD, with the oracle price of the event date (``covered_usd`` is the principal)."""
+    oracle = oracle_by_scenario[scenario_key]
+    oracle = oracle.loc[oracle["date"].between(events["date"].min(), events["date"].max()), ["date", "underlying_asset", "price_usd"]].copy()
+    oracle["underlying_asset"] = oracle["underlying_asset"].str.lower()
+    work = events.assign(
+        collateral_underlying_asset=events["collateral_underlying_asset"].str.lower(),
+        principal_underlying_asset=events["principal_underlying_asset"].str.lower(),
+    )  # fmt: skip
+    work = work.merge(
+        oracle.rename(columns={"underlying_asset": "collateral_underlying_asset", "price_usd": "collateral_price"}),
+        on=["date", "collateral_underlying_asset"], how="left", validate="many_to_one",
+    )  # fmt: skip
+    work = work.merge(
+        oracle.rename(columns={"underlying_asset": "principal_underlying_asset", "price_usd": "principal_price"}),
+        on=["date", "principal_underlying_asset"], how="left", validate="many_to_one",
+    )  # fmt: skip
+    work["seized_usd"] = work["collateral_amount"] / 10.0 ** work["collateral_decimals"].astype(float) * work["collateral_price"]
+    work["covered_usd"] = work["principal_amount"] / 10.0 ** work["principal_decimals"].astype(float) * work["principal_price"]
+    work["group"] = work["collateral_symbol"].map(LIQUIDATION_SYMBOL_GROUP).fillna("other")
+    return work.drop(columns=["collateral_price", "principal_price"])
+
+
+def liquidation_observations(events: pd.DataFrame, scenario_key: str, scenario_label: str) -> pd.DataFrame:
+    """One row per wallet, day and collateral group, crossed with the wallet's snapshots of d (before) and d + 1 (after)."""
+    t = VALUATION_DATE[scenario_key]
+    obs = (
+        events.groupby(["user_id", "date", "group"], sort=True)
+        .agg(n_calls=("id", "size"), seized_usd=("seized_usd", "sum"), covered_usd=("covered_usd", "sum"),
+             collateral_symbols=("collateral_symbol", lambda symbols: "|".join(sorted(set(symbols)))))
+        .reset_index()
+    )  # fmt: skip
+    obs.insert(0, "scenario", scenario_label)
+    snapshots = user_day.loc[(user_day["scenario"] == scenario_key) & (user_day["date"] <= t)]  # the snapshot of t is the last one used
+    assert snapshots["date"].max() <= t, "A snapshot after t."
+    columns = ["user_id", "date", "total_debt_usd", "total_collateral_usd", "health_factor", "is_profile_a", "is_profile_b"]
+    snapshots = snapshots[columns].assign(user_id=snapshots["user_id"].str.lower())
+    before = snapshots.rename(columns={"total_debt_usd": "debt_before", "total_collateral_usd": "collateral_before", "health_factor": "hf_before",
+                                       "is_profile_a": "profile_a_before", "is_profile_b": "profile_b_before"})  # fmt: skip
+    after = snapshots[["user_id", "date", "total_debt_usd", "total_collateral_usd"]].rename(columns={"total_debt_usd": "debt_after", "total_collateral_usd": "collateral_after"})
+    after = after.assign(date=after["date"] - pd.Timedelta(1, unit="D"))  # the snapshot of d + 1 is matched on d
+    obs = obs.merge(before, on=["user_id", "date"], how="left", validate="many_to_one").merge(after, on=["user_id", "date"], how="left", validate="many_to_one")
+    obs["has_before"] = obs["debt_before"].notna()
+    obs["has_after"] = obs["debt_after"].notna()
+    ends_with_debt = obs["debt_after"] > 1.0
+    obs["uncovered_flag"] = (ends_with_debt & (obs["collateral_after"] < obs["debt_after"])).where(obs["has_after"], False)
+    obs["uncovered_usd"] = np.where(obs["uncovered_flag"], obs["debt_after"] - obs["collateral_after"], 0.0)
+    obs["loss_rate"] = np.where(obs["has_before"] & (obs["debt_before"] > 0), obs["uncovered_usd"] / obs["debt_before"].where(obs["debt_before"] > 0), np.nan)
+    obs["profile_ab_before"] = obs["profile_a_before"].eq(True) | obs["profile_b_before"].eq(True)
+    assert_before_valuation(obs["date"], scenario_key, "the observations")
+    return obs
+
+
+def liquidation_daily_risk(obs: pd.DataFrame, scenario_key: str, scenario_label: str) -> pd.DataFrame:
+    """Wallets at risk and wallets liquidated by calendar day of [t - HISTORY_DAYS, t - 1] and collateral group."""
+    t = VALUATION_DATE[scenario_key]
+    days = pd.date_range(t - pd.Timedelta(HISTORY_DAYS, unit="D"), t - pd.Timedelta(1, unit="D"), freq="D")
+    snapshots = user_day.loc[(user_day["scenario"] == scenario_key) & user_day["date"].isin(days) & (user_day["total_debt_usd"] >= MIN_DEBT_USD)]
+    assert_before_valuation(snapshots["date"], scenario_key, "the risk-set snapshots")
+    held = snapshots.assign(user_id=snapshots["user_id"].str.lower())
+    parts = []
+    for group in LIQUIDATION_GROUPS:
+        at_risk = held.loc[held[f"{group}_usd"] >= LIQUIDATION_MIN_GROUP_USD].groupby("date").size().reindex(days, fill_value=0)
+        block = obs.loc[obs["group"].eq(group) & obs["has_before"]].merge(
+            held[["user_id", "date", f"{group}_usd"]].rename(columns={f"{group}_usd": "group_usd_before"}), on=["user_id", "date"], how="inner"
+        )
+        liquidated = block.loc[block["group_usd_before"] >= LIQUIDATION_MIN_GROUP_USD].groupby("date").size().reindex(days, fill_value=0)
+        parts.append(pd.DataFrame({"scenario": scenario_label, "date": days, "group": group, "wallets_at_risk": at_risk.to_numpy(), "wallets_liquidated": liquidated.to_numpy()}))
+    return pd.concat(parts, ignore_index=True)
+
+
+observation_parts, risk_parts, liquidation_checks = [], [], []
+for scenario_key, scenario_label in SCENARIO_KEYS:
+    liquidation_events = value_liquidation_events(load_liquidation_window(scenario_key, scenario_label), scenario_key)
+    assert liquidation_events[["seized_usd", "covered_usd"]].notna().all().all(), f"{scenario_label}: a liquidation event has no oracle price."
+    scenario_obs = liquidation_observations(liquidation_events, scenario_key, scenario_label)
+    observation_parts.append(scenario_obs)
+    risk_parts.append(liquidation_daily_risk(scenario_obs, scenario_key, scenario_label))
+    ratio = (liquidation_events["seized_usd"] / liquidation_events["covered_usd"]).where(liquidation_events["covered_usd"] > 0)
+    for group in LIQUIDATION_GROUPS + ["other"]:
+        mask = liquidation_events["group"] == group
+        both = scenario_obs.loc[scenario_obs["group"].eq(group) & scenario_obs["has_before"] & scenario_obs["has_after"]]
+        liquidation_checks.append(
+            {
+                "scenario": scenario_key, "group": group, "events": int(mask.sum()), "wallets": liquidation_events.loc[mask, "user_id"].nunique(),
+                "wallet-days": len(liquidation_events.loc[mask].drop_duplicates(["user_id", "date"])), "days": liquidation_events.loc[mask, "date"].nunique(),
+                "seized / covered, median": float(ratio[mask].median()) if mask.any() else np.nan,
+                "with both snapshots": len(both), "uncovered on d+1": int(both["uncovered_flag"].sum()),
+                "uncovered USD": float(both["uncovered_usd"].sum()),
+            }
+        )  # fmt: skip
+
+liquidation_observations_df = pd.concat(observation_parts, ignore_index=True)[LIQUIDATION_OBS_COLUMNS]
+liquidation_observations_df["date"] = liquidation_observations_df["date"].dt.strftime(DATE_FORMAT)
+liquidation_daily_risk_df = pd.concat(risk_parts, ignore_index=True)
+liquidation_daily_risk_df["date"] = liquidation_daily_risk_df["date"].dt.strftime(DATE_FORMAT)
+assert not liquidation_observations_df.duplicated(["scenario", "date", "user_id", "group"]).any()
+assert not liquidation_daily_risk_df.duplicated(["scenario", "date", "group"]).any()
+assert len(liquidation_daily_risk_df) == len(SCENARIO_KEYS) * HISTORY_DAYS * len(LIQUIDATION_GROUPS), "The daily risk table must cover every calendar day and group."
+assert (liquidation_daily_risk_df["wallets_liquidated"] <= liquidation_daily_risk_df["wallets_at_risk"]).all()
+
+print(f"Liquidation calls dated in [t-{HISTORY_DAYS}, t-1], by scenario and collateral group (oracle prices of the event date):")
+display(pd.DataFrame(liquidation_checks).set_index(["scenario", "group"]).round(3))
+print(
+    "Observations (wallet x day x group): "
+    f"{len(liquidation_observations_df):,}; the daily risk table has {len(liquidation_daily_risk_df):,} rows "
+    f"({HISTORY_DAYS} days x {len(LIQUIDATION_GROUPS)} groups x {len(SCENARIO_KEYS)} scenarios)."
+)
+
+# %% [markdown]
 # # Part D. Estimation
 #
 # From the calibration transitions `markov_transitions_df` (always split by market regime, `baseline_mar2024` and `stress_aug2024`, and collateral profile, A and B): the count matrices $\mathbf{N}$ and the row-stochastic daily matrices $\mathbf{P}$ (Section 10), and the 30-day projection $\mathbf{P}^{30}$, the PD $[\mathbf{P}^{30}]_{i,S7}$ and its wallet-level bootstrap intervals (Section 11).
@@ -1875,7 +2290,7 @@ for scenario_key, scenario_label in SCENARIO_KEYS:
 #
 # ### 11.1 Projection P^30 and PD by origin state
 #
-# The 30-day matrix is the matrix power of the daily matrix, $\mathbf{P}^{30}$, and the PD of an origin state $i$ is the probability of having reached the liquidation event: $\text{PD}_i = [\mathbf{P}^{30}]_{i,S7}$. Every projection of the notebook (the point estimate, each bootstrap replicate, the sensitivities of Part E and the round trip of the export) goes through `project_horizon`, which applies `np.linalg.matrix_power` to a single matrix or to a stack of matrices. `compute_horizon_matrix` wraps it with shape and finiteness checks, and `validate_horizon_matrix` checks that the result is stochastic and that its `S7` column equals `horizon_pd`. A transient row without observed transitions is an identity row of $\mathbf{P}$ (Section 10) and is not an estimate.
+# The 30-day matrix is the matrix power of the daily matrix, $\mathbf{P}^{30}$, and the PD of an origin state $i$ is the probability of having arrived at `S7` (liquidation or eligibility for liquidation) at least once within the horizon, the first arrival: $\text{PD}_i = [\mathbf{P}^{30}]_{i,S7}$. It is not the probability that the protocol ends with bad debt. Every projection of the notebook (the point estimate, each bootstrap replicate, the sensitivities of Part E and the round trip of the export) goes through `project_horizon`, which applies `np.linalg.matrix_power` to a single matrix or to a stack of matrices. `compute_horizon_matrix` wraps it with shape and finiteness checks, and `validate_horizon_matrix` checks that the result is stochastic and that its `S7` column equals `horizon_pd`. A transient row without observed transitions is an identity row of $\mathbf{P}$ (Section 10) and is not an estimate.
 
 # %%
 def project_horizon(daily: np.ndarray, horizon_days: int = HORIZON_DAYS) -> np.ndarray:
@@ -1937,7 +2352,7 @@ print(f"P^{HORIZON_DAYS} computed and validated for {len(empirical_P30)} segment
 #
 # Implementation: each wallet's transitions are compressed into a 7x7 count vector $C_w$. A replicate draws multinomial weights $w \sim \text{Multinomial}(n, 1/n)$ over the $n$ wallets, which is equivalent to sampling `user_id` with replacement, and its count matrix is $\sum_w w_w C_w$. All $B = 500$ replicates are obtained with a single matrix product. In every replicate the `S1` and `S7` rows are the identity by definition.
 #
-# For each origin state the table reports the point estimate and the 2.5% / 97.5% percentiles of the one-step probability $P_{i,S7}$ of a liquidation event, plus the same interval for the 30-day PD $[\mathbf{P}^{30}]_{i,S7}$. Replicates in which an origin state is never visited are excluded from that row's daily percentiles (`n_valid_draws`); for the 30-day PD such a row follows the Section 10 convention (an identity row).
+# For each origin state the table reports the point estimate and the 2.5% / 97.5% percentiles of the one-step probability $P_{i,S7}$ of arriving at `S7`, plus the same interval for the 30-day PD $[\mathbf{P}^{30}]_{i,S7}$. Replicates in which an origin state is never visited are excluded from that row's daily percentiles (`n_valid_draws`); for the 30-day PD such a row follows the Section 10 convention (an identity row).
 
 # %%
 def wallet_count_matrix(subset: pd.DataFrame) -> np.ndarray:
@@ -3027,7 +3442,7 @@ display(min_debt_sensitivity.groupby(["scenario", "profile"])[[f"N_min{MIN_DEBT_
 # | EPV | how much the experience of one class varies from day to day: sampling noise plus daily volatility |
 # | VHM | how much the classes truly differ, net of that noise |
 #
-# **Layout of the part.** Section 15 builds the daily series and the variance components; Section 16 builds the credibility matrices, the 30-day PD and its bootstrap interval; Section 17 validates out of sample and fixes the rule for $k$; 17.5 shows the credibility matrices of the two candidate estimators of the out-of-time backtest.
+# **Layout of the part.** Section 15 builds the daily series and the variance components; Section 16 builds the credibility matrices, the 30-day PD and its bootstrap interval; Section 17 evaluates the credibility estimators out of sample and gives the evidence on $k$ (the pre-registered rule sets the common $k$); 17.5 shows the credibility matrices of the two estimators that are reported side by side, a common $k$ and Bühlmann-Straub with wallets as periods.
 
 # %% [markdown]
 # ## 15. Daily worsening series and variance components
@@ -3044,6 +3459,8 @@ display(min_debt_sensitivity.groupby(["scenario", "profile"])[[f"N_min{MIN_DEBT_
 # $$m_c = \frac{\sum_d w_{cd} X_{cd}}{w_c}, \qquad m = \frac{\sum_c w_c m_c}{w}, \qquad \widehat{\text{EPV}} = \frac{\sum_c \sum_d w_{cd} (X_{cd} - m_c)^2}{\sum_c (D_c - 1)}, \qquad \widehat{\text{VHM}} = \frac{\sum_c w_c (m_c - m)^2 - (C - 1)\,\widehat{\text{EPV}}}{w - \sum_c w_c^2 / w},$$
 #
 # $$k = \frac{\widehat{\text{EPV}}}{\widehat{\text{VHM}}}, \qquad Z_{c,i} = \frac{n_{c,i}}{n_{c,i} + k_i}, \qquad n_{c,i} = w_c.$$
+#
+# **One scalar per row, applied to the whole row.** The variance components are estimated on a scalar, the share $X_{cd}$ of the transitions from $i$ that worsen, and the resulting $Z_{c,i}$ is applied to the whole multinomial row (all seven cells). This is an adaptation of Bühlmann-Straub, not the model itself. One weight per row keeps every credibility row a valid probability vector, and "worsening" is the scalar summary closest to the event of interest: the arrival at `S7` is too rare to estimate variances, and in row S6 worsening is the arrival at `S7`. But the optimality of Bühlmann-Straub (the best linear estimator of the hypothetical mean) holds for that scalar, not cell by cell. For the row as a whole, $Z$ is a **regularisation**, and its value is judged by its predictive performance (Section 17.2), not by that optimality.
 #
 # A VHM that is not positive means that the data show no heterogeneity between classes: $Z = 0$ for every class of that row (full pooling), flagged `vhm_nonpositive`. The same holds when fewer than two classes have transitions from $i$ (the VHM is not identified). Days are the periods, as in the guide; the days of a scenario share market shocks, which inflate the EPV and push $k$ up (more smoothing). The diagnostics that group days or use wallets as periods belong to Section 17 and do not decide.
 
@@ -3224,6 +3641,8 @@ display(class_components["z"].unstack("class")[ACTIVE_CLASSES].round(4))
 #
 # where the **collective** row is the standard Bühlmann-Straub one, weighted by $Z$ and not by exposure, $\hat P^{col}_{i\cdot} = \sum_c Z_{c,i} \hat P^{emp}_{c,i\cdot} / \sum_c Z_{c,i}$ (weighting by exposure would turn the baseline collective into profile A, which has ten times the transitions of B; $Z \le 1$ caps the weight of the big classes). If every $Z$ of the row is 0 the collective is the pooled row of the summed counts. A class with no transitions from $i$ has $Z = 0$ and takes the collective row. `S1` and `S7` stay absorbing. If no class has a transition from $i$ in the scenario nothing can be estimated and the row is the identity, as in Section 10 (it does not occur in a full run). `credibility_estimate` does all of this for one scenario and is the single code path of the point estimate and of every bootstrap replicate; its optional `k_override` replaces the Bühlmann-Straub $k$ (Section 17).
 #
+# **When the VHM is not positive.** (i) With the Bühlmann-Straub $k$ (days or wallets as periods) a row whose estimated VHM is not positive, or with transitions in fewer than two classes, has $k = \infty$ and $Z = 0$ for every class (flagged `vhm_nonpositive`): the collective is then the **count-pooled row** (`collective_rows` with every $Z$ equal to 0) and every class takes it. (ii) With a fixed common $k$ the credibility factor is $Z_{c,i} = n_{c,i} / (n_{c,i} + k)$, positive whenever $n_{c,i} > 0$ whatever the VHM of the row: `vhm_nonpositive` is then informative only, it does not change $Z$. (iii) If no class has a transition from the state the row is the identity row. The table of Section 17.4 shows which rows of each scenario hit each case.
+#
 # **k source.** `SELECTED_K_SOURCE = "bs"`: the $k$ of Bühlmann-Straub (EPV / VHM, Section 15) is the one used here and the one the export labels. Section 17 compares it with the grid of $k$ out of sample and may overwrite the variable; the tables of this section are then rebuilt with the selected $k$.
 #
 # **Checks.** Rows sum to 1, $Z \in [0, 1]$, probabilities are non-negative, and $k = 0$ reproduces the empirical row of every class on the rows with $n > 0$. Overriding $k$ with the estimated one gives the same matrices.
@@ -3231,6 +3650,8 @@ display(class_components["z"].unstack("class")[ACTIVE_CLASSES].round(4))
 # **PD.** $\text{PD}^{cred}_{30,i} = [(\hat P^{cred})^{30}]_{i,S7}$ with the horizon functions of Section 11. The empirical $\text{PD}_{30}$ is the one of Section 11 (it is left empty for a class without transitions from the state, as in the exports).
 #
 # **Bootstrap (wallets, within each class).** The intervals have to include the uncertainty of $k$, so every replicate repeats the whole estimation: multinomial wallet weights are drawn **within each class** (all the active classes, own random stream per scenario and class from `CREDIBILITY_SEED`), and from the weights the replicate's $\mathbf{N}$, $w_{cd}$ and $X_{cd}$ are rebuilt (per class a wallet $\times$ day $\times$ row array of transitions and of worsening transitions, and the per-wallet $7 \times 7$ counts, all combined by one matrix product), and then $k$, $Z$, the collective, $\hat P^{cred}$ and $\text{PD}_{30}$ of every class are recomputed. Intervals are the 2.5% and 97.5% percentiles of the replicates ($B$ = `N_BOOTSTRAP_CREDIBILITY`). A fixed $k$ would make them too narrow.
+#
+# **What the intervals measure.** The wallet bootstrap measures the **between-wallet** uncertainty conditional on the observed market period: it resamples the wallets of a window that shares one market, so the common component of the period (the market shocks that hit every wallet of a scenario at the same time) is the same in every replicate. Taking wallets as periods in the variance decomposition does not remove that common component either. The intervals are therefore conditional on the market period of the window; they are not a statement about other periods.
 
 # %%
 SELECTED_K_SOURCE = "bs"  # k of the credibility matrices and of the export: "bs" = Bühlmann-Straub EPV / VHM (this section); Section 17 may overwrite it
@@ -3560,9 +3981,11 @@ print(
 # **Reading the full run.** Look first at $Z$ and $k$ by row and at the share of replicates with a non-positive VHM (the S6 row of baseline is the weak one: only A, WBTC and AAVE have transitions there), then at the PD difference of each segment, and last at the interval of the credibility PD against the empirical one. Section 17 decides whether the Bühlmann-Straub $k$ is kept.
 
 # %% [markdown]
-# ## 17. Out-of-sample validation and choice of $k$
+# ## 17. Out-of-sample evaluation of the credibility estimators and evidence on $k$
 #
-# The Bühlmann-Straub constant $\hat k = \widehat{\text{EPV}} / \widehat{\text{VHM}}$ of Section 15 comes from a variance decomposition whose assumptions (independent periods, no shock shared by the classes) only hold approximately. This section does two things. **17.1** reports how $\hat k$ moves when the *periods* are defined differently: it is a diagnostic and it does not decide. **17.2** and **17.3** check **out of sample** whether credibility rows predict the next day of profiles A and B better than the empirical rows, and apply the rule pre-registered in `docs/decisions.md` (2026-10-31) to choose between $\hat k$ and the best common $k$ of a grid. The result is stored in `SELECTED_K_SOURCE` (`"bs"` or `"oos"`, defined in Section 16) and, if it is `"oos"`, the tables, the PD and the bootstrap of Section 16 are rebuilt with the selected $k$, so the export of Section 18 carries it.
+# The Bühlmann-Straub constant $\hat k = \widehat{\text{EPV}} / \widehat{\text{VHM}}$ of Section 15 comes from a variance decomposition whose assumptions (independent periods, no shock shared by the classes) only hold approximately. This section gives the evidence on it. **17.1** reports how $\hat k$ moves when the *periods* are defined differently: it is a diagnostic. **17.2** and **17.3** check **out of sample** whether credibility rows predict the next day of profiles A and B better than the empirical rows, and apply the rule pre-registered in `docs/decisions.md` (2026-10-31) to compare the Bühlmann-Straub $k$ estimated with days as periods against the best common $k$ of a grid. The rule and its result stay as evidence: they fix the common $k$ of the matrices of Section 16 and of the export (`SELECTED_K_SOURCE`, `"bs"` or `"oos"`, defined in Section 16; if it is `"oos"` the tables, the PD and the bootstrap of Section 16 are rebuilt with that $k$). **17.4** adds the estimator with wallets as periods and **17.5** shows the matrices of the two estimators.
+#
+# **Two estimators, side by side.** The common $k$ of the out-of-sample grid and Bühlmann-Straub with wallets as periods are reported at the same level, in the tables, the exports and the figures; neither is "selected" here. The choice between them is deferred to temporal evaluations at valuation dates **before** $t$; the out-of-time window $(t, t+30]$ is kept as the final test and does not choose.
 #
 # ### 17.1 Diagnostics of $k$
 #
@@ -3961,14 +4384,14 @@ plt.tight_layout()
 plt.show()
 
 # %% [markdown]
-# ### 17.3 Rule for $k$ (pre-registered)
+# ### 17.3 Rule for the common $k$ (pre-registered)
 #
 # Fixed in `docs/decisions.md` (2026-10-31) before any result was seen and applied mechanically, one rule for the four segments. Let $\bar s(k)$ be the pooled out-of-sample mean log score of 17.2, $k_{best}$ the common $k$ of `K_GRID` with the highest pooled score and $\text{SE}_{paired}$ the bootstrap standard error of $\bar s(k_{BS}) - \bar s(k_{best})$ (same wallets in every replicate):
 #
 # - if $\bar s(k_{BS}) \ge \bar s(k_{best}) - \text{SE}_{paired}$: the Bühlmann-Straub $k$ is kept, `SELECTED_K_SOURCE = "bs"`, and nothing in Section 16 changes;
 # - otherwise `SELECTED_K_SOURCE = "oos"` and `K_SELECTED` $= k_{best}$ is applied to **every row** and scenario. The credibility table, the 30-day PD and the bootstrap of Section 16 are rebuilt with `k_override`: $k$ is fixed across the replicates, and $Z$ and the collective are re-estimated in each one (so the intervals still carry the uncertainty of the data, but no longer that of $k$).
 #
-# It is the same 1-SE logic as the selection of $W^*$ (Section 12.2): among estimators that cannot be told apart from the best, the Bühlmann-Straub $k$ is preferred because it is data-driven by row and does not depend on a grid. The segment scores below are descriptive (does credibility hurt A? does it help B?) and do not enter the rule.
+# It is the same 1-SE logic as the selection of $W^*$ (Section 12.2): among estimators that cannot be told apart from the best, the Bühlmann-Straub $k$ is preferred because it is data-driven by row and does not depend on a grid. The segment scores below are descriptive (does credibility hurt A? does it help B?) and do not enter the rule. The rule compares the common-$k$ family with the Bühlmann-Straub $k$ estimated from days; it does not choose between the two estimators of Section 17.5, which are reported together (Section 17).
 
 # %%
 score_bs, score_best, se_bs = float(point_log[0]), float(point_log[BEST_GRID_EST]), float(oos_table.loc["BS", "se_paired"])
@@ -4034,9 +4457,9 @@ print(f"Section 17 (diagnostics, {len(SELECTION_ORIGINS)} chain rebuilds of all 
 # The branch `"oos"` (best grid $k$ for every row, Section 16 rebuilt with `k_override`) was exercised once by forcing the rule on the sample: the point estimate, the bootstrap (with $k$ fixed and $Z$ and the collective re-estimated per replicate), the table and the export (`k_source = "oos"`, $k = 300$) work and keep the A and B exports of Section 18 unchanged.
 
 # %% [markdown]
-# ### 17.4 Sensitivities of the credibility estimator (reported, not decisive)
+# ### 17.4 Sensitivities of the credibility estimator (reported alongside)
 #
-# Nothing in this subsection changes the decision of 17.3 (`SELECTED_K_SOURCE`, `K_SELECTED`), the tables of Section 16 or the three exports of Section 18: the rule was fixed before any result was seen and the production estimator is the pre-registered one. Here the two choices that the pre-registration leaves open are varied, to show how much the conclusions depend on them. The new file (`markov_credibility_wallets_not_for_prod.csv`) is written apart, after the existing exports.
+# Nothing in this subsection changes the result of 17.3 (`SELECTED_K_SOURCE`, `K_SELECTED`), the tables of Section 16 or the first three exports of Section 18: the rule was fixed before any result was seen. Here the two choices that the pre-registration leaves open are varied, to show how much the conclusions depend on them, and the estimator with wallets as periods is reported at the same level as the common $k$. The new file (`markov_credibility_wallets_not_for_prod.csv`) is written apart, after the existing exports.
 #
 # 1. **Extended grid (diagnostic).** The grid of 17.2 stops at $k = 3000$ and, on the full data, the pooled log score still rises there. `K_GRID_EXTRA` adds $k \in \{10{,}000,\ 30{,}000,\ \infty\}$ to show where the pooled optimum lies. $k = \infty$ is the **pooled row**: $Z = 0$ for every class and the collective is the pooled count row, so A and B get the same row in each scenario. Same evaluation transitions, Jeffreys base and paired bootstrap weights as 17.2; the scores of the estimators already in 17.2 are reproduced exactly (checked).
 # 2. **Bühlmann-Straub with wallets as periods ($k_{BS,w}$).** The period of the variance decomposition is the wallet: $X_{cw}$ is the share of the transitions from $i$ of wallet $w$ of class $c$, inside the window, that worsen, and its weight is their number. It is re-estimated in every origin window, row by row, and enters the out-of-sample comparison as one more estimator. Days as periods share market shocks, which inflate the EPV and push $k$ up; wallets as periods remove the time dimension, at the cost of the serial dependence of the transitions of one wallet (Section 17.1).
@@ -4429,6 +4852,34 @@ print("\nBühlmann-Straub k at t by definition of the period (days: Section 15; 
 display(pd.DataFrame(k_wallet_t).set_index(["scenario", "state"]).round(3))
 
 # %%
+# --- which rows hit each case of the rule when the VHM is not positive (Section 16) --------------------------------------------------
+def credibility_case(estimate: dict[str, np.ndarray], r_idx: int, common_k: bool) -> str:
+    """Case of one origin row: identity row, pooled row (k = inf, Z = 0 for every class) or Z from k."""
+    with_data = int((estimate["exposure"][:, r_idx] > 0).sum())
+    if with_data == 0:
+        return "identity row (no class has transitions)"
+    if common_k:
+        return "Z = n / (n + k) > 0 where n > 0"
+    return "pooled row: k = inf, Z = 0, collective = count-pooled" if bool(estimate["vhm_nonpositive"][r_idx]) else "Z from the Bühlmann-Straub k"
+
+
+case_rows = []
+for scenario_label in SCENARIO_LABELS:
+    for r_idx, state in enumerate(TRANSIENT_STATES):
+        point_days, point_wallets = CRED_POINT[scenario_label], CRED_WALLETS_POINT[scenario_label]
+        case_rows.append(
+            {
+                "scenario": scenario_label, "state": state, "classes with transitions": int((point_days["exposure"][:, r_idx] > 0).sum()),
+                "VHM <= 0, days": bool(point_days["vhm_nonpositive"][r_idx]), "VHM <= 0, wallets": bool(point_wallets["vhm_nonpositive"][r_idx]),
+                "days as periods": credibility_case(point_days, r_idx, False), "wallets as periods": credibility_case(point_wallets, r_idx, False),
+                "common k": credibility_case(point_days, r_idx, True),
+            }
+        )  # fmt: skip
+credibility_cases = pd.DataFrame(case_rows).set_index(["scenario", "state"])
+print("Case of every row at t (the common-k column applies to any fixed k; `VHM <= 0` is then informative only):")
+display(credibility_cases)
+
+# %%
 # PD30 of A and B by state: production versus wallets as periods, and the comparison of B with A (H2)
 profile_rows = []
 for scenario_label in SCENARIO_LABELS:
@@ -4483,7 +4934,7 @@ SECTION174_SECONDS = time.perf_counter() - SECTION174_STARTED
 print(f"\nSection 17.4 (extended grid, wallets as periods in the out-of-sample comparison and at t, bootstrap): {SECTION174_SECONDS:.1f} s. Production objects unchanged: SELECTED_K_SOURCE = '{SELECTED_K_SOURCE}'.")
 
 # %% [markdown]
-# **Reading of 17.4** (full run on the production data, run of 2026-10-31; the numbers change if the data or the seeds change). **The production decision is the pre-registered rule of 17.3** ($k = 3000$ for every row, `k_source = "oos"`); nothing below revisits it.
+# **Reading of 17.4** (full run on the production data, run of 2026-10-31; the numbers change if the data or the seeds change). **The result of the pre-registered rule of 17.3 is $k = 3000$ for every row** (`k_source = "oos"`); nothing below revisits it. The estimator with wallets as periods is reported next to it, and neither is selected.
 #
 # - **Pooling versus class differences.** On the extended grid the pooled log score peaks at $k = 3000$ and then falls: $-0.27505$ at 3,000, $-0.27516$ at 10,000, $-0.27531$ at 30,000 and $-0.27555$ for the pooled row, which is worse than not pooling at all ($k = 0$: $-0.27527$; the pooled row gives up 0.00028, 2 SE). The optimum of 17.3 is therefore not an artefact of the boundary of the pre-registered grid: the data support borrowing strength across classes, but not full pooling. The curve is flat (0.0002 of log score between $k = 0$ and $k = 3000$).
 # - **Heterogeneity across segments.** The best common $k$ is 30,000 in baseline A, 3,000 in baseline B, 10,000 in stress A and 30 in stress B: three segments want almost full pooling, and stress B, the only one hurt by a large $k$ ($k = 3000$ gives up 0.0026, 3.1 SE, against its own best), wants little. The pooled optimum is that of A, which holds 91% of the evaluation transitions, so a single common $k$ is a compromise that is paid for by stress B.
@@ -4492,9 +4943,9 @@ print(f"\nSection 17.4 (extended grid, wallets as periods in the out-of-sample c
 # - **Limits.** One window per scenario; the variance of the wallet periods ignores the serial dependence of the transitions of a wallet; the per-segment best $k$ are chosen on the evaluation data themselves; and the score is that of one-day transitions, not of the 30-day PD. The estimator with wallets as periods is exported apart (`markov_credibility_wallets_not_for_prod.csv`, `k_source = "bs_wallets"`).
 
 # %% [markdown]
-# ### 17.5 Credibility transition matrices of the two candidate estimators
+# ### 17.5 Credibility transition matrices of the two estimators
 #
-# The out-of-time backtest pre-registered in `docs/decisions.md` (2026-11-01) chooses between two credibility estimators: (i) $k = 3000$ in every row (the production result of the rule of 17.3 on the full data) and (ii) Bühlmann-Straub with wallets as periods (row-specific $k$, 17.4). This subsection shows, for the four segments (baseline/stress $\times$ A/B) and for each estimator:
+# Two credibility estimators are reported side by side: (i) $k = 3000$ in every row (the result of the rule of 17.3 on the full data) and (ii) Bühlmann-Straub with wallets as periods (row-specific $k$, 17.4). Neither is selected in this notebook: the choice is left to temporal evaluations at valuation dates before $t$, and the out-of-time window $(t, t+30]$ is kept as the final test. This subsection shows, for the four segments (baseline/stress $\times$ A/B) and for each estimator:
 #
 # - (a) the daily credibility matrix $\hat P^{cred}$;
 # - (b) its difference with the empirical matrix of Section 10.1, $\hat P^{cred} - \hat P^{emp}$, in percentage points;
@@ -4505,7 +4956,7 @@ print(f"\nSection 17.4 (extended grid, wallets as periods in the out-of-sample c
 
 # %%
 # --- 17.5 Build the candidate matrices and check them --------------------------------------------------------------------
-K_CANDIDATE = 3000.0  # production k of 17.3 on the full run; one of the two candidates of the out-of-time backtest (decisions.md, 2026-11-01)
+K_CANDIDATE = 3000.0  # result of the rule of 17.3 on the full run; one of the two estimators that are reported side by side
 assert K_CANDIDATE in K_GRID
 CANDIDATE_ESTIMATORS = {"k3000": f"k = {K_CANDIDATE:g} (every row)", "wallets": "Bühlmann-Straub, wallets as periods"}
 
@@ -4674,7 +5125,7 @@ for estimator, estimator_label in CANDIDATE_ESTIMATORS.items():
     )
 
 # --- 17.5 changes no production object ---------------------------------------------------------------------------------
-assert SELECTED_K_SOURCE == PRODUCTION_SNAPSHOT[0] and K_SELECTED == PRODUCTION_SNAPSHOT[1], "17.5 changed the decision of 17.3."
+assert SELECTED_K_SOURCE == PRODUCTION_SNAPSHOT[0] and K_SELECTED == PRODUCTION_SNAPSHOT[1], "17.5 changed the result of 17.3."
 pd.testing.assert_frame_equal(credibility_table, PRODUCTION_SNAPSHOT[2], check_dtype=False, rtol=0, atol=0)
 print(f"Section 17.5: daily, difference and {HORIZON_DAYS}-day credibility matrices of the two candidate estimators. Production objects unchanged: SELECTED_K_SOURCE = '{SELECTED_K_SOURCE}'.")
 
@@ -4690,7 +5141,7 @@ print(f"Section 17.5: daily, difference and {HORIZON_DAYS}-day credibility matri
 #
 # ## 18. Export of segment parameters, wallet cohorts and credibility results (not for production)
 #
-# One export step writes three files to `data/02_interim/` (to `data/sample/02_interim/` in a sample run). The previous `notebook_export_*` files are left untouched.
+# One export step writes six files to `data/02_interim/` (to `data/sample/02_interim/` in a sample run). The previous `notebook_export_*` files are left untouched.
 #
 # **1. `markov_segment_params_not_for_prod.csv`.** One row per `(scenario, profile, current_state)`: the transition counts `n_S1..n_S7` (Section 10.2), the full row of $\mathbf{P}^{30}$ (`p30_S1..p30_S7`, from the Section 10 matrices), the 30-day PD `pd30_point` with its wallet-bootstrap interval `pd30_ci_low` / `pd30_ci_high` (Section 11.2), `min_debt_usd`, `row_depth` (the number of transitions behind the row) and `row_empty`. Rows of `S1` and `S7` are identity by definition. A transient state without observed transitions has no estimate: `row_empty` is `True` and its `p30_*` and `pd30_*` are left empty (the cell prints a warning that lists them).
 #
@@ -4717,7 +5168,9 @@ COHORT_COLUMNS = [
     "total_collateral_usd", "eth_core_usd", "wbtc_usd", "uni_usd", "link_usd", "stable_usd", "lt_w", "lb_w",
     "is_late_entrant", "final_state", "event_date", "exit_reason", "s7_trigger", "hf_at_s7_entry",
     "hf_at_s7_entry_prev_day", "days_s7_to_liquidation", "oot_outcome", "oot_event_date",
+    "lb_eth_core", "lb_wbtc", "lb_uni", "lb_link", "lb_stable",
 ]  # fmt: skip
+LB_GROUP_COLUMNS = ["eth_core", "wbtc", "uni", "link", "stable"]  # the collateral groups of the cohort export (the A and B wallets hold no other group)
 
 
 def build_segment_params_table() -> pd.DataFrame:
@@ -4853,6 +5306,17 @@ def build_wallet_cohorts_table(chain_result: dict) -> pd.DataFrame:
     cohorts["s7_trigger"] = np.where(has_s7, cohorts["s7_entry_trigger"], "")
     cohorts["s7_trigger"] = cohorts["s7_trigger"].replace({"S7_hf": "hf", "S7_liquidation_call": "liquidation_call", "": np.nan})
 
+    # Liquidation bonus of each collateral group (collateral-weighted, from the valuation of Section 3); empty where the wallet holds none of the group.
+    group_usd = cohorts[[f"{group}_usd" for group in LB_GROUP_COLUMNS]].to_numpy(dtype=float)
+    cohort_keys = cohorts["wid"].astype("int64").to_numpy() * DAY_STRIDE + cohorts["day"].astype("int64").to_numpy()
+    group_lb_usd = user_day.set_index("key").loc[cohort_keys, [f"{group}_lbusd" for group in LB_GROUP_COLUMNS]].to_numpy(dtype=float)
+    holds = group_usd > 0
+    lb_by_group = np.where(holds, group_lb_usd / np.where(holds, group_usd, 1.0), np.nan)
+    rebuilt_lb = np.nansum(group_usd * lb_by_group, axis=1) / cohorts["total_collateral_usd"].to_numpy(dtype=float)
+    assert np.abs(rebuilt_lb - cohorts["lb_w"].to_numpy(dtype=float)).max() <= 1e-9, "The group bonuses do not re-average to lb_w."
+    for position, group in enumerate(LB_GROUP_COLUMNS):
+        cohorts[f"lb_{group}"] = lb_by_group[:, position]
+
     cohorts["date"] = to_date_string(cohorts["scenario"], cohorts["day"])
     cohorts["event_date"] = to_date_string(cohorts["scenario"], cohorts["event_day"])
     cohorts["oot_event_date"] = to_date_string(cohorts["scenario"], cohorts["oot_day"])
@@ -4870,6 +5334,9 @@ def validate_cohorts_table(cohorts: pd.DataFrame) -> None:
     groups = cohorts[["eth_core_usd", "wbtc_usd", "uni_usd", "link_usd", "stable_usd"]].sum(axis=1)
     assert np.allclose(groups, cohorts["total_collateral_usd"], rtol=1e-9, atol=1e-6), "Collateral groups do not add up."
     assert np.isfinite(cohorts[["health_factor", "total_debt_usd", "lt_w", "lb_w"]]).all().all()
+    for group in LB_GROUP_COLUMNS:
+        holds = cohorts[f"{group}_usd"] > 0
+        assert cohorts.loc[holds, f"lb_{group}"].between(0.0, 1.0).all() and cohorts.loc[~holds, f"lb_{group}"].isna().all(), f"lb_{group}: a bonus outside [0, 1] or defined without collateral."
     day1 = cohorts.loc[cohorts["cohort"] == "day1"]
     assert day1["exit_reason"].isin(EXIT_REASONS).all() and day1["final_state"].isin(STATE_ORDER).all()
     valuation = cohorts.loc[cohorts["cohort"] == "valuation"]
@@ -5060,17 +5527,30 @@ print("Sensitivity export (first rows):")
 display(credibility_wallets_export_df.head(10).round(6))
 
 # %% [markdown]
+# **5. `markov_liquidation_observations_not_for_prod.csv` and 6. `markov_liquidation_daily_risk_not_for_prod.csv` (Section 9.4).** The `liquidationCall` events dated in $[t-60, t-1]$ of each scenario, valued with the oracle price of the event date. File 5 has one row per wallet, day and collateral group (`scenario`, `date`, `user_id`, `group`, `n_calls`, `collateral_symbols`, `seized_usd`, `covered_usd`, `has_before`, `has_after`, `debt_before`, `collateral_before`, `hf_before`, `debt_after`, `collateral_after`, `uncovered_flag`, `uncovered_usd`, `loss_rate`, `profile_ab_before`): the amounts seized and covered, and the wallet's position in the snapshots of $d$ and $d+1$. File 6 has one row per scenario, calendar day of $[t-60, t-1]$ and collateral group (`scenario`, `date`, `group`, `wallets_at_risk`, `wallets_liquidated`). Both are observations, not estimates: they feed the severity modules of notebooks 03 and 04. Nothing dated $t$ or later is in them (asserted in Section 9.4).
+
+# %%
+# --- 5 and 6. liquidation observations and daily risk (Section 9.4); written after the four files above, which they do not touch ---------------
+for table, path in ((liquidation_observations_df, LIQUIDATION_OBS_EXPORT_PATH), (liquidation_daily_risk_df, LIQUIDATION_RISK_EXPORT_PATH)):
+    reloaded = write_csv_exact(table, path)
+    pd.testing.assert_frame_equal(reloaded, table, check_dtype=False, rtol=0, atol=0)
+assert list(liquidation_observations_df.columns) == LIQUIDATION_OBS_COLUMNS
+assert list(liquidation_daily_risk_df.columns) == ["scenario", "date", "group", "wallets_at_risk", "wallets_liquidated"]
+print(f"  liquidation observations: {LIQUIDATION_OBS_EXPORT_PATH.resolve()}  ({len(liquidation_observations_df):,} rows; exact round trip OK)")
+print(f"  liquidation daily risk: {LIQUIDATION_RISK_EXPORT_PATH.resolve()}  ({len(liquidation_daily_risk_df):,} rows; exact round trip OK)")
+
+# %% [markdown]
 # ## 19. Results summary
 #
 # What the notebook delivers, section by section (no new numbers: the figures are in the tables above and in the exports).
 #
-# - **Panel and trajectories (Parts B-C).** The pure A and B wallets of each scenario, their daily states and the exit reason of every spell (`S1_repay`, `S7_hf`, `S7_liquidation_call`, `censored_filter_exit`, `censored_window_end`). Sections 9 and 9.1 report the sample sizes, the informative-censoring check and the `S7` outcomes that $\mathbf{N}$ does not see.
+# - **Panel and trajectories (Parts B-C).** The pure A and B wallets of each scenario, their daily states and the exit reason of every spell (`S1_repay`, `S7_hf`, `S7_liquidation_call`, `censored_filter_exit`, `censored_window_end`). Sections 9 and 9.1 report the sample sizes, the informative-censoring check and the `S7` outcomes that $\mathbf{N}$ does not see; Section 9.3 splits the arrivals at `S7` (liquidation or eligibility for liquidation) into only $HF \le 1$, only `liquidationCall` and both, and reconciles the counts; Section 9.4 describes the liquidation calls dated before $t$ (collateral seized, debt covered, snapshots around the event). Sections 2.6 and 6.1 fix the timeline of the valuation and check that no day after $t$ enters the labels.
 # - **Matrices (Section 10).** Four daily matrices $\mathbf{P}$ (baseline and stress, profiles A and B) with their count matrices $\mathbf{N}$. The `S1` and `S7` rows are the identity by definition; an origin state with fewer than `MIN_ROW_DEPTH` transitions is flagged as thin, and one without transitions has no estimate.
 # - **PD (Section 11).** $\text{PD}_i = [\mathbf{P}^{30}]_{i,S7}$ by origin state with the 95% wallet-bootstrap interval. Read the thin rows together with their interval. Section 11.3 audits the data behind every row (events, rule of three, share of bootstrap replicates with PD = 0, concentration in the top wallets, transitions needed for a $\pm 50\%$ interval).
 # - **Auxiliary credibility classes (Sections 6.1, 9.2 and the end of 11.2).** The WBTC, AAVE and GOV classes (panel, chains, class sizes against the pre-registered minimum of 50 wallets on $t$, and the AAVE-into-GOV rule) and the objects `CLASS_TRANSITIONS` and `CLASS_WALLET_COUNTS` for the five classes. They enter only the credibility part (Sections 15-17) and its export; the A and B exports of Section 18 are unchanged.
 # - **Calibration window (Section 12).** The sub-window comparison (days 1-15 versus 16-30, and rolling 10-day windows) shows whether the PD by state moves inside the 30-day window. The out-of-sample selection compares the window lengths of `WINDOW_GRID` by the one-day-ahead log score over the origins $t-30, \dots, t-1$ and applies the 1-SE rule to pick one $W^*$; Section 12.3 shows its impact on the PD. `CALIBRATION_DAYS` stays 30 until the author and the tutor decide, and the 30 extra days of history are used only for this selection.
 # - **Robustness (Part E).** Section 13 shows how the PD moves when the intermediate cut points are shifted by $\pm 0.05$ and Section 14 when the minimum debt rises to USD 1,000: they tell whether those choices matter for the thesis.
-# - **Credibility across collateral classes (Part F, Sections 15-17).** The daily worsening series of every class, origin state and day, the Bühlmann-Straub variance components of each row and scenario (EPV, VHM, $k$, $Z$), the credibility matrices of the five classes with the collective of the scenario, the 30-day PD of the credibility matrix against the empirical one with a wallet bootstrap that re-estimates $k$, the out-of-sample validation and the rule for $k$, and the sensitivities reported in 17.4 (extended grid of $k$, Bühlmann-Straub with wallets as periods), which do not change the decision of 17.3. Section 17.5 shows the daily and 30-day credibility matrices of $k = 3000$ and of wallets as periods for the four segments, and their difference with the empirical matrices. Profiles A and B are the segments of the thesis; the auxiliary classes only inform the variance components and the collective and appear in an annex.
-# - **Exports (Section 18).** `markov_segment_params_not_for_prod.csv`, `markov_wallet_cohorts_not_for_prod.csv` and `markov_credibility_not_for_prod.csv`, checked by an exact round trip. A fourth file, `markov_credibility_wallets_not_for_prod.csv`, holds the sensitivity of the credibility estimator with wallets as periods (Section 17.4) with the same schema and `k_source = "bs_wallets"`; it is not the production estimate. A sample run writes under `data/sample/02_interim/` and its figures are not estimates (the sample is stratified, not representative).
+# - **Credibility across collateral classes (Part F, Sections 15-17).** The daily worsening series of every class, origin state and day, the Bühlmann-Straub variance components of each row and scenario (EPV, VHM, $k$, $Z$), the credibility matrices of the five classes with the collective of the scenario, the 30-day PD of the credibility matrix against the empirical one with a wallet bootstrap that re-estimates $k$, the rule when the variance of the hypothetical means is not positive, the out-of-sample evaluation and the pre-registered rule for the common $k$, and the extensions reported in 17.4 (extended grid of $k$, Bühlmann-Straub with wallets as periods, the case of every row), which do not change the result of 17.3. Section 17.5 shows the daily and 30-day credibility matrices of $k = 3000$ and of wallets as periods for the four segments, and their difference with the empirical matrices; the two estimators are reported side by side and neither is selected here. Profiles A and B are the segments of the thesis; the auxiliary classes only inform the variance components and the collective and appear in an annex.
+# - **Exports (Section 18).** `markov_segment_params_not_for_prod.csv`, `markov_wallet_cohorts_not_for_prod.csv` (with the liquidation bonus of each collateral group) and `markov_credibility_not_for_prod.csv`, checked by an exact round trip. `markov_credibility_wallets_not_for_prod.csv` holds the second credibility estimator, wallets as periods (Section 17.4), with the same schema and `k_source = "bs_wallets"`; the two are reported at the same level. `markov_liquidation_observations_not_for_prod.csv` and `markov_liquidation_daily_risk_not_for_prod.csv` hold the liquidation calls dated in $[t-60, t-1]$ (Section 9.4). A sample run writes under `data/sample/02_interim/` and its figures are not estimates (the sample is stratified, not representative).
 #
-# Open points: the out-of-time backtest uses the `oot_*` columns of the cohort export; the `S7` outcomes without an entry transition (Section 9.1) should be reported apart in the in-sample backtest.
+# Open points: the out-of-time backtest (the final test) uses the `oot_*` columns of the cohort export; the choice between the two credibility estimators is left to temporal evaluations at valuation dates before $t$; the `S7` outcomes without an entry transition (Sections 9.1 and 9.3) should be reported apart in the in-sample backtest.
