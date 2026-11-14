@@ -1,4 +1,4 @@
-"""Plain-assert checks of the pure pieces of notebook 04 added by task T6b: the GJR node swap (Appendix A.11) and the HF rescaling and state reassignment (Appendix A.12).
+"""Plain-assert checks of the pure pieces of notebook 04 added by tasks T6b and T3/T2: the GJR node swap (Appendix A.11), the HF rescaling and state reassignment (Appendix A.12), the followed comparison (Section 5) and the partial liquidation summary (introduction of Part 2).
 
 Run directly, no pytest needed.
 
@@ -21,13 +21,20 @@ import pandas as pd  # noqa: E402
 from _nb import exec_defs  # noqa: E402
 
 NOTEBOOK_04 = ROOT / "notebooks" / "py" / "04_ecl_urp_results.py"
-DEFS = ["HF_STATE_BINS", "HF_STATE_LABELS", "hf_to_state", "rescale_health_factor", "ead_weighted_mean", "swap_asset_nodes"]
+DEFS = [
+    "HF_STATE_BINS", "HF_STATE_LABELS", "hf_to_state", "rescale_health_factor", "ead_weighted_mean", "swap_asset_nodes",
+    "STATE_ORDER", "FOLLOWED_SPECIAL_LABELS", "FOLLOWED_CATEGORIES", "_FOLLOWED_SPECIAL_CATEGORY", "classify_followed", "followed_distribution_comparison",
+    "POSITION_AFTER_LABELS", "PARTIAL_LIQ_REQUIRED_COLUMNS", "summarise_partial_liquidations",
+]
 NS: dict = {"np": np, "pd": pd}
 exec_defs(NS, NOTEBOOK_04, DEFS)
 hf_to_state = NS["hf_to_state"]
 rescale_health_factor = NS["rescale_health_factor"]
 ead_weighted_mean = NS["ead_weighted_mean"]
 swap_asset_nodes = NS["swap_asset_nodes"]
+classify_followed = NS["classify_followed"]
+followed_distribution_comparison = NS["followed_distribution_comparison"]
+summarise_partial_liquidations = NS["summarise_partial_liquidations"]
 
 STATE_RANK = {"S7": 0, "S6": 1, "S5": 2, "S4": 3, "S3": 4, "S2": 5}  # higher = safer
 
@@ -98,6 +105,48 @@ def test_swap_changes_the_retention_of_the_wallets_that_hold_the_asset_only() ->
     assert np.array_equal(before[[0, 2]], after[[0, 2]])  # no UNI: exactly unchanged
     assert np.allclose(before[1] - after[1], 0.5 * 0.08) and (after[1] < before[1]).all()
 
+
+def test_classify_followed() -> None:
+    labels = pd.Series(["S7", "S1", "S2", "S6", "hf_le_1_dust", "open_debt_below_1", "unobserved"])
+    assert list(classify_followed(labels)) == ["S7", "S1", "open on t, in S2-S6", "open on t, in S2-S6", "open on t, HF <= 1 with debt < USD 100", "open on t, debt < USD 1", "unobserved"]
+    assert _raises(classify_followed, pd.Series(["S2", "S9"])) and _raises(classify_followed, pd.Series(["S2", np.nan]))
+
+
+def test_followed_distribution_comparison() -> None:
+    states = NS["STATE_ORDER"]
+    p30 = pd.DataFrame(np.eye(7), index=states, columns=states)
+    p30.loc["S3"] = [0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.5]  # a wallet in S3 is absorbed in S7 with probability 0.5
+    frame = pd.DataFrame({"state": ["S2", "S3", "S3", "S4"], "followed_final_state": ["S2", "S7", "hf_le_1_dust", "S1"]})
+    out = followed_distribution_comparison(frame, p30)
+    assert list(out.index) == states + ["hf_le_1_dust (not a state)", "open_debt_below_1 (not a state)", "unobserved (not a state)"]
+    assert np.isclose(out["expected"].sum(), 4.0) and out["observed (followed)"].sum() == 4
+    assert np.isclose(out.loc["S7", "expected"], 1.0) and out.loc["S7", "observed (followed)"] == 1 and out.loc["S1", "observed (followed)"] == 1
+    assert (out.loc[[i for i in out.index if "not a state" in i], "expected"] == 0).all() and out.loc["hf_le_1_dust (not a state)", "observed (followed)"] == 1
+    assert np.allclose(out["difference"], out["observed (followed)"] - out["expected"])
+    broken = p30.copy()
+    broken.loc["S3"] = [0.0, 0.0, 0.4, 0.0, 0.0, 0.0, 0.5]  # a row that does not sum to 1 breaks the totals
+    assert _raises(followed_distribution_comparison, frame, broken)
+
+def test_summarise_partial_liquidations() -> None:
+    rows = [  # scenario, user, calls, has_before, covered_usd, covered_share, position_after, uncovered_flag, uncovered_before, uncovered_usd, profile_ab_before
+        ("s", "a", 1, True, 100.0, 0.5, "open_cd_ge_1_plus_lb", False, False, 0.0, True),
+        ("s", "b", 1, True, 200.0, 0.5, "closed", False, False, 0.0, False),
+        ("s", "c", 2, True, 300.0, 0.3, "open_cd_lt_1", True, True, 50.0, True),
+        ("s", "d", 1, True, 400.0, 0.5, "open_cd_lt_1", True, False, 10.0, False),
+        ("s", "e", 1, False, 500.0, np.nan, "no_snapshot_before", False, False, 0.0, False),
+    ]
+    columns = ["scenario", "user_id", "n_calls", "has_before", "covered_usd", "covered_share", "position_after", "uncovered_flag", "uncovered_before", "uncovered_usd", "profile_ab_before"]
+    table = pd.DataFrame(rows, columns=columns).assign(date="2024-03-01")
+    out = summarise_partial_liquidations(table)
+    all_wallets, profiles_ab = out.loc[("s", "all wallets")], out.loc[("s", "profiles A-B")]
+    assert all_wallets["wallet-days"] == 5 and all_wallets["with the snapshot of d"] == 4 and profiles_ab["wallet-days"] == 2
+    assert np.isclose(all_wallets["median covered share (%)"], 50.0) and np.isclose(all_wallets["single call (%)"], 80.0)
+    shares = [all_wallets[f"d+1: {label} (%)"] for label in NS["POSITION_AFTER_LABELS"].values()]
+    assert np.isclose(sum(shares), 100.0) and np.isclose(all_wallets["d+1: closed (%)"], 25.0) and np.isclose(all_wallets["d+1: open, C/D < 1 (%)"], 50.0)
+    assert all_wallets["uncovered on d+1 (wallet-days)"] == 2 and np.isclose(all_wallets["uncovered on d+1 (USD)"], 60.0) and all_wallets["of them already uncovered on d (wallet-days)"] == 1
+    assert np.isclose(all_wallets["share of it in the 3 largest wallet-days (%)"], 100.0) and np.isclose(all_wallets["uncovered / debt covered by the calls (%)"], 100 * 60.0 / 1000.0)
+    assert profiles_ab["uncovered on d+1 (wallet-days)"] == 1 and np.isclose(profiles_ab["uncovered on d+1 (USD)"], 50.0)
+    assert _raises(summarise_partial_liquidations, table.drop(columns=["covered_usd"]))
 
 def test_ead_weighted_mean() -> None:
     assert np.isclose(ead_weighted_mean(np.array([0.8, 0.6]), np.array([3.0, 1.0])), 0.75, rtol=0.0, atol=1e-15)
