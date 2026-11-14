@@ -34,9 +34,9 @@
 # 7. One consolidated parameter table per scenario ($u^*$, $\xi$, $\sigma$, $ES_{0.99}$).
 # 8. The **break-even price shocks** implied by the real Aave parameters (Section 16) and their comparison with the $ES_{0.99}$ price shock at the one-day horizon (Section 17).
 # 9. The **tail-averaged LGD** (Section 18): the LGD of a liquidated position averaged over the tail instead of evaluated at the mean tail shock ($p = 0.99$, $h = 1$).
-# 10. **GARCH-EVT** (Section 19, McNeil and Frey, 2000): the conditional tail of the one-day loss for the day after $t$. Volatility clustering (ACF and Ljung-Box), GARCH(1,1) by quasi-maximum likelihood, diagnostics of the standardised residuals, POT/GPD on their upper tail, the conditional $VaR_{0.99}$, $ES_{0.99}$ and price shock compared with the unconditional ones and with the break-evens, and the single-asset LGD at $HF = 1$ on the conditional tail nodes (LGD3); the estimation uncertainty of the conditional ES, price shock and LGD3 (residual-excess bootstrap and parametric bootstrap of the two stages); and a backtest of the one-day $VaR$ of the unconditional EVT, GARCH-normal and GARCH-EVT models (Kupiec, Christoffersen and the exceedance-residual test of the ES, whose definition, procedure and results by asset are in Section 19.8.1); the sensitivity of LGD2 and LGD3 to the GPD shape $\xi$ (Section 19.9); and the liquidation days of the 60 days before $t$ placed in the conditional distribution of the daily loss, with an empirical (G) and a logistic (L) severity conditional on liquidation, an exploratory comparison with the tail severity that is judged against the realised uncovered debt (Section 19.10).
+# 10. **GARCH-EVT** (Section 19, McNeil and Frey, 2000): the conditional tail of the one-day loss for the day after $t$. Volatility clustering (ACF and Ljung-Box), GARCH(1,1) by quasi-maximum likelihood, diagnostics of the standardised residuals, POT/GPD on their upper tail, the conditional $VaR_{0.99}$, $ES_{0.99}$ and price shock compared with the unconditional ones and with the break-evens, and the single-asset LGD at $HF = 1$ on the conditional tail nodes (LGD3); the estimation uncertainty of the conditional ES, price shock and LGD3 (residual-excess bootstrap and parametric bootstrap of the two stages); and a backtest of the one-day $VaR$ of the unconditional EVT, GARCH-normal and GARCH-EVT models (Kupiec, Christoffersen and the exceedance-residual test of the ES, whose definition, procedure and results by asset are in Section 19.8.1); the sensitivity of LGD2 and LGD3 to the GPD shape $\xi$ (Section 19.9); and the liquidation days of the 60 days before $t$ placed in the conditional distribution of the daily loss, with an empirical (G) and a logistic (L) severity conditional on liquidation, an exploratory comparison with the tail severity that is judged against the realised uncovered debt (Section 19.10); and a sensitivity of UNI to an asymmetric (GJR) variance (Section 19.11).
 # 11. **Appendix: discarded alternatives** (Sections 20-23), kept as sensitivities and not as LGD candidates: $ES_p$ at $p \in \{0.995, 0.999\}$, the ES of the $h$-day loss by Monte Carlo ($h$ = 2, 3, 5), and the break-even comparison and the tail-averaged LGD at those levels and horizons.
-# 12. **Exports** (Section 24): the manual test dumps, among them the tail shock nodes (unconditional and GARCH-EVT) that notebook 04 needs to compute the tail-averaged LGD for whole portfolios, the GARCH-EVT parameters with their bootstrap intervals, the VaR backtest, the exceedance residuals of its ES test (Section 19.8.1), and the nodes and summary of the liquidation-conditional severity of Section 19.10.
+# 12. **Exports** (Section 24): the manual test dumps, among them the tail shock nodes (unconditional and GARCH-EVT) that notebook 04 needs to compute the tail-averaged LGD for whole portfolios, the GARCH-EVT parameters with their bootstrap intervals, the VaR backtest, the exceedance residuals of its ES test (Section 19.8.1), the GJR tail nodes of UNI (Section 19.11), and the nodes and summary of the liquidation-conditional severity of Section 19.10.
 #
 # **What the severity is.** The LGD of this notebook is a loss measure under a conservative **tail severity** with explicit assumptions: a stylised liquidation that starts from $HF = 1$, a full one-day price move, and comonotonic assets. It is not the expected loss conditional on the liquidation event. LGD3 (the loss averaged over the GARCH-EVT conditional tail, Section 19) is the main specification, LGD2 (the same average over the unconditional tail, Section 18) the unconditional comparison, and LGD1 (the loss at the mean tail shock, Section 17) the reference that shows the effect of the non-linearity. The choice rests on the economic and statistical arguments of Sections 18-19 (a convex payoff, a volatility forecast that sets the level of the risk), not on the fact that an alternative gives positive losses. Section 19.10 asks, with the liquidations observed before $t$, whether a severity conditional on liquidation can be supported by the data. A known limitation of all the variants: they apply the full daily fall from $HF = 1$, while part of that fall may have caused the crossing of $HF = 1$ and is then applied a second time.
 #
@@ -1854,7 +1854,7 @@ plot_lgd_bootstrap(FIGURE_SYMBOL)
 # %% [markdown]
 # **How to read the three severities (Sections 17-19).** The LGD of a liquidated position is a stop-loss on the price shock, and the three measures differ in the shock that goes into it: LGD1 evaluates it at the mean tail shock (Section 17), LGD2 averages it over the unconditional tail (Section 18) and LGD3 over the GARCH-EVT conditional tail (Section 19). LGD1 is the reference that shows what the non-linearity does; LGD2 is the unconditional comparison; LGD3 is the main specification, because it sets the level of the shock with the volatility forecast for the day after $t$. All three are a **conservative tail severity** under explicit assumptions (a stylised liquidation that starts from $HF = 1$, a full one-day price move, comonotonic assets), not the expected loss conditional on the liquidation event; Section 19.10 explores that alternative with the observed liquidations. The reason to prefer LGD3 is economic and statistical (the convexity of the payoff and a risk level that follows the volatility), not that another specification happens to give a positive loss. Known limitation: part of the daily fall may have caused the crossing of $HF = 1$ and is applied again from $HF = 1$.
 #
-# **UNI.** In the UNI residuals no threshold of the band gives a positive shape in the baseline and stress fits (the flattest point of the band is retained and $\hat\xi < 0$, a boundary parameter with a bounded tail), and its losses show no volatility clustering (Section 19.1), so its $\sigma_{t+1}$ is the least reliable of the four assets. Both the boundary parameter and a possible asymmetry (a larger response of the volatility to falls than to rises, which a symmetric GARCH(1,1) does not capture) are limitations of the UNI results; no explanation of the baseline LGD of UNI by a particular price episode is offered.
+# **UNI.** In the UNI residuals no threshold of the band gives a positive shape in the baseline and stress fits (the flattest point of the band is retained and $\hat\xi < 0$, a boundary parameter with a bounded tail), and its losses show no volatility clustering (Section 19.1), so its $\sigma_{t+1}$ is the least reliable of the four assets. Both the boundary parameter and the specification of the variance are limitations of the UNI results. Section 19.11 refits UNI with an asymmetric (GJR) variance as a sensitivity: in the baseline the asymmetry parameter cannot be told apart from zero (95% interval $[-0.47; 0.01]$), and in the stress scenario its interval only just excludes zero ($[-0.56; -0.002]$), with the estimate on the constraint $\alpha + \gamma \ge 0$; the baseline LGD3 of UNI is small (0.43%) and depends on the variance specification (0.00% under the GJR), and no explanation of it by a particular price episode, such as the rise of 2024-02-23, is supported by that comparison.
 
 # %% [markdown]
 # ## 19. GARCH-EVT: conditional tail of the one-day loss (McNeil and Frey, 2000)
@@ -3961,6 +3961,270 @@ plot_liquidation_quantiles()
 # - **Result.** G passes step 1 and fails step 2; L passes steps 1 and 2 and fails step 3. No variant is adopted and **LGD3 remains the tail severity**. Within $[t - 60, t - 1]$ liquidations happen on days that do not reach the loss threshold and leave almost no uncovered debt; the window supports neither a zero conditional severity nor the extrapolated positive one, which is the reason to keep a conservative tail severity with its assumptions stated.
 
 # %% [markdown]
+# ### 19.11 Sensitivity: an asymmetric (GJR) variance for UNI
+#
+# The symmetric GARCH(1,1) of Section 19.2 lets a rise and a fall of the same size move the next-day variance by the same amount. For UNI, whose losses show no volatility clustering (Section 19.1) and whose residual tail has a shape at the boundary (Section 19.4), this section asks whether an **asymmetric** variance changes the UNI result. It is a **sensitivity**, specified before it was computed (`docs/decisions.md`, 2026-11-14): LGD3 and every number of Sections 1-19.10 stay as they are, only UNI is refitted, and nothing here is a correction of them.
+#
+# **Model.** The GJR-GARCH(1,1) (Glosten, Jagannathan and Runkle, 1993) with a constant mean, on the same 730 losses of UNI of each scenario (dates $t - 730, \dots, t - 1$), by normal quasi-maximum likelihood with robust standard errors, as in Section 19.2:
+#
+# $$
+# \sigma_t^2 = \omega + \big(\alpha + \gamma\,\mathbb{1}\{\varepsilon_{t-1} < 0\}\big)\,\varepsilon_{t-1}^2 + \beta\,\sigma_{t-1}^2, \qquad \varepsilon_t = X_t - \mu .
+# $$
+#
+# It is `arch_model(100 * x, mean="Constant", vol="GARCH", p=1, o=1, q=1, dist="normal")`; the persistence is $\alpha + \gamma/2 + \beta$ (the indicator has probability 1/2 for a symmetric $Z$) and is asserted $< 1$.
+#
+# **Sign convention (read it before the table).** The model is fitted on the **losses** $X_t = -r_t$, not on the returns, and the asymmetric term of `arch` acts on the **negative** innovations of $X$: $\varepsilon_{t-1} < 0$ means that the loss was below its mean, i.e. the **price rose** more than its average. Therefore:
+#
+# - $\gamma = 0$: symmetric (the model of Section 19.2).
+# - $\gamma > 0$: a price **rise** raises the next-day variance by $\alpha + \gamma$ per unit of squared innovation and a price **fall** only by $\alpha$, so rises matter more than falls.
+# - $\gamma < 0$ (allowed while $\alpha + \gamma \ge 0$): falls matter more than rises, the usual leverage effect of equity returns, which in this convention shows up with a negative sign.
+#
+# **What is reported.** By scenario, symmetric versus GJR: $\omega$, $\alpha$, $\gamma$, $\beta$ with robust standard errors (the estimation scale of Section 19.2: $100\,X$), the 95% interval of $\gamma$ ($\hat\gamma \pm z_{0.975}\,\mathrm{se}(\hat\gamma)$), the persistence, the log-likelihood, AIC and BIC (informative only: they decide nothing) and the residual diagnostics of Section 19.3 for the GJR residuals. Then exactly the LGD3 chain of Sections 19.4-19.6 on the GJR residuals: POT/GPD with the threshold rule in force (`fit_residual_tail`), $\sigma_{t+1}$ (the one-step forecast of `arch`, checked against the manual recursion $\sigma_{t+1}^2 = \omega + (\alpha + \gamma\,\mathbb{1}\{\varepsilon_t < 0\})\,\varepsilon_t^2 + \beta\,\sigma_t^2$), the conditional $VaR_{0.99}$ and $ES_{0.99}$, the conditional ES price shock, and the single-asset LGD at $HF_{entry} = 1$ with the $LT$ and $LB$ of the UNI reserve (LGD1-cond at the ES price shock, LGD3 averaged over the 1,000 conditional tail nodes). The symmetric rows are recomputed with the same functions and must reproduce Sections 19.5-19.6 exactly (the cell checks it). The GJR tail nodes are exported in Section 24.9 for notebook 04.
+#
+# **Reading rule (fixed beforehand, applied scenario by scenario).** If the 95% interval of $\gamma$ includes 0, the asymmetry cannot be told apart from zero with these data. If it excludes 0, the change of the UNI LGD under the GJR is reported as a sensitivity and not as a correction.
+#
+# **Limitations kept.** 730 observations, so one extreme observation can dominate the estimate of $\gamma$; the boundary value of $\beta$ in the stress scenario (Section 19.2); and no bootstrap interval for the GJR chain (the intervals of Section 19.7 refer to the symmetric model).
+
+# %%
+GJR_ASSET: str = "UNI"
+GJR_METHOD: str = "gjr_evt"  # the `method` label of the exported nodes (the symmetric conditional nodes are "garch_evt")
+
+
+def information_criteria(log_likelihood: float, n_params: int, n_obs: int) -> tuple[float, float]:
+    """Akaike and Bayesian information criteria, AIC = 2k - 2 logL and BIC = k ln(n) - 2 logL."""
+    return 2.0 * n_params - 2.0 * log_likelihood, n_params * float(np.log(n_obs)) - 2.0 * log_likelihood
+
+
+def wald_interval(estimate: float, std_err: float, z_crit: float = Z_CRIT) -> tuple[float, float]:
+    """Wald interval estimate +- z_crit * std_err."""
+    return estimate - z_crit * std_err, estimate + z_crit * std_err
+
+
+def gjr_next_variance(omega: float, alpha: float, gamma: float, beta: float, eps_last: float, sigma2_last: float) -> float:
+    """One-step GJR variance omega + (alpha + gamma 1{eps < 0}) eps^2 + beta sigma^2 from the last innovation and the last variance."""
+    return omega + (alpha + gamma * float(eps_last < 0.0)) * eps_last**2 + beta * sigma2_last
+
+
+@dataclass(frozen=True)
+class GjrFit(GarchFit):
+    """GJR-GARCH(1,1) QML fit of the daily loss (estimation scale: 100 * x); ``persistence`` is alpha + gamma / 2 + beta."""
+
+    aic: float
+    bic: float
+
+    @property
+    def gamma(self) -> float:
+        """Asymmetric term; it acts on the negative innovations of the loss, i.e. on price rises (see the sign convention above)."""
+        return float(self.params["gamma[1]"])
+
+    @property
+    def persistence(self) -> float:
+        """alpha + gamma / 2 + beta (a symmetric innovation is negative with probability 1/2)."""
+        return self.alpha + 0.5 * self.gamma + self.beta
+
+
+def fit_gjr(x: pd.Series, scenario_key: str, asset: str) -> GjrFit:
+    """Fit a GJR-GARCH(1,1) (constant mean, normal QML, robust errors) and the one-step-ahead forecast on the loss series x.
+
+    Args:
+        x: Daily log-losses (decimals), indexed by candle date; the model is fitted on the losses, not on the returns.
+        scenario_key: Scenario label.
+        asset: Asset label (names the residual series).
+
+    Raises:
+        RuntimeError: If the optimizer does not converge.
+        ValueError: If arch rescaled the data, the forecast does not originate at the last observation, the manual one-step variance
+            differs from the forecast of arch or the information criteria differ from those of arch.
+    """
+    model = arch_model((GARCH_SCALE * x).rename("y"), mean="Constant", vol="GARCH", p=1, o=1, q=1, dist="normal")
+    result = model.fit(disp="off")
+    key = f"[{scenario_key}] {asset} GJR"
+    if result.convergence_flag != 0:
+        raise RuntimeError(f"{key}: optimizer did not converge (flag {result.convergence_flag})")
+    if result.scale != 1.0:
+        raise ValueError(f"{key}: arch rescaled the data by {result.scale}; the unit conversions assume none")
+    forecast = result.forecast(horizon=1)
+    if forecast.variance.index[-1] != x.index[-1]:
+        raise ValueError(f"{key}: the forecast originates at {forecast.variance.index[-1]}, not at the last loss {x.index[-1]}")
+    params = result.params
+    manual = gjr_next_variance(
+        float(params["omega"]), float(params["alpha[1]"]), float(params["gamma[1]"]), float(params["beta[1]"]),
+        GARCH_SCALE * float(x.iloc[-1]) - float(params["mu"]), float(result.conditional_volatility.iloc[-1]) ** 2,
+    )
+    if not np.isclose(manual, float(forecast.variance.iloc[-1, 0]), rtol=1e-8, atol=0.0):
+        raise ValueError(f"{key}: the manual one-step variance ({manual:.6e}) differs from the forecast of arch ({float(forecast.variance.iloc[-1, 0]):.6e})")
+    aic, bic = information_criteria(float(result.loglikelihood), len(params), x.size)
+    if not (np.isclose(aic, result.aic, rtol=1e-10, atol=0.0) and np.isclose(bic, result.bic, rtol=1e-10, atol=0.0)):
+        raise ValueError(f"{key}: the information criteria differ from those of arch")
+    return GjrFit(
+        scenario=scenario_key, asset=asset, mean_model="Constant", params=params, std_err=result.std_err, p_values=result.pvalues,
+        z=result.std_resid.dropna().rename(asset), cond_vol=result.conditional_volatility,
+        mu_next=float(forecast.mean.iloc[-1, 0]) / GARCH_SCALE, sigma_next=float(np.sqrt(forecast.variance.iloc[-1, 0])) / GARCH_SCALE,
+        log_likelihood=float(result.loglikelihood), aic=aic, bic=bic,
+    )
+
+
+def parameter_row(fit: GarchFit) -> dict[str, float]:
+    """omega, alpha, gamma, beta with robust standard errors, the interval of gamma, persistence, log-likelihood, AIC and BIC of a symmetric or GJR fit."""
+    is_gjr = isinstance(fit, GjrFit)
+    gamma = fit.gamma if is_gjr else np.nan
+    gamma_se = float(fit.std_err["gamma[1]"]) if is_gjr else np.nan
+    gamma_low, gamma_high = wald_interval(gamma, gamma_se) if is_gjr else (np.nan, np.nan)
+    aic, bic = (fit.aic, fit.bic) if is_gjr else information_criteria(fit.log_likelihood, len(fit.params), fit.z.size)
+    return {
+        "omega": fit.omega, "omega_se": float(fit.std_err["omega"]), "alpha": fit.alpha, "alpha_se": float(fit.std_err["alpha[1]"]),
+        "gamma": gamma, "gamma_se": gamma_se, "gamma_low": gamma_low, "gamma_high": gamma_high, "alpha_plus_gamma": fit.alpha + gamma,
+        "beta": fit.beta, "beta_se": float(fit.std_err["beta[1]"]), "persistence": fit.persistence,
+        "log_likelihood": fit.log_likelihood, "aic": aic, "bic": bic,
+    }
+
+
+def gjr_chain_row(scenario_key: str, fit: GarchFit, tail: TailModel) -> dict[str, float]:
+    """The LGD3 chain of Sections 19.5-19.6 for UNI: sigma_{t+1}, conditional VaR, ES and price shock, and the single-asset LGD at HF = 1.
+
+    Raises:
+        ValueError: If a conditional risk check fails or LGD3 is negative or below LGD1-cond (Jensen).
+    """
+    risk = conditional_risk(fit, tail, CONFIDENCE_LEVEL)
+    nodes = conditional_tail_shocks(fit.mu_next, fit.sigma_next, tail, CONFIDENCE_LEVEL)
+    lt, lb = (float(value) for value in breakeven_df.loc[(scenario_key, GJR_ASSET, GJR_ASSET), ["lt", "lb"]])
+    lgd1_cond, lgd3 = float(lgd_single_asset_hf1(risk["es99_price_shock_cond"], lt, lb)), float(lgd_single_asset_hf1(nodes, lt, lb).mean())
+    if lgd3 < 0.0 or lgd3 < lgd1_cond - 1e-12:
+        raise ValueError(f"[{scenario_key}] {GJR_ASSET}: LGD3 = {lgd3:.6f} is negative or below LGD1-cond = {lgd1_cond:.6f} (Jensen)")
+    return {
+        "sigma_next": fit.sigma_next, "sigma_ratio": fit.sigma_ratio, "mu_next": fit.mu_next, "u_z": tail.selection.threshold,
+        "threshold_quantile": tail.selection.quantile, "n_exc_z": float(tail.fit.n_exceedances), "xi_z": tail.fit.xi, "b_z": tail.fit.sigma,
+        "var99_cond": risk["var99_cond"], "es99_cond": risk["es99_cond"], "es99_price_shock_cond": risk["es99_price_shock_cond"],
+        "lgd1_cond": lgd1_cond, "lgd3": lgd3,
+    }
+
+
+gjr_fits: dict[str, GjrFit] = {scenario_key: fit_gjr(losses[scenario_key][GJR_ASSET], scenario_key, GJR_ASSET) for scenario_key in SCENARIOS}
+for scenario_key, gjr_fit in gjr_fits.items():
+    if not gjr_fit.persistence < 1.0:
+        raise ValueError(f"[{scenario_key}] {GJR_ASSET}: GJR persistence alpha + gamma/2 + beta = {gjr_fit.persistence:.4f} >= 1")
+    if gjr_fit.z.size != losses[scenario_key][GJR_ASSET].size:
+        raise ValueError(f"[{scenario_key}] {GJR_ASSET}: the GJR residual series lost observations")
+    if min(gjr_fit.alpha, gjr_fit.beta) < 1e-4:
+        logger.warning("[%s] %s GJR: alpha = %.4f, beta = %.4f at the boundary", scenario_key, GJR_ASSET, gjr_fit.alpha, gjr_fit.beta)
+    if abs(gjr_fit.alpha + gjr_fit.gamma) < 1e-4:
+        logger.warning(
+            "[%s] %s GJR: alpha + gamma = %.2e, the arch constraint alpha + gamma >= 0 binds (price rises do not move the next-day variance); the Wald interval of gamma is not reliable at that point",
+            scenario_key, GJR_ASSET, gjr_fit.alpha + gjr_fit.gamma,
+        )
+gjr_tails: dict[str, TailModel] = {scenario_key: fit_residual_tail(gjr_fits[scenario_key].z, scenario_key, GJR_ASSET) for scenario_key in SCENARIOS}
+for scenario_key, gjr_tail in gjr_tails.items():
+    if gjr_tail.selection.method == "stability_fallback_xi_nonpositive":
+        logger.warning("[%s] %s GJR: no residual threshold yields xi > 0; flattest band point retained", scenario_key, GJR_ASSET)
+
+SPEC_LABELS: dict[str, str] = {"symmetric": "GARCH(1,1)", "gjr": "GJR-GARCH(1,1)"}
+gjr_models: dict[str, dict[str, tuple[GarchFit, TailModel]]] = {
+    scenario_key: {"symmetric": (garch_fits[scenario_key][GJR_ASSET], garch_tail_models[scenario_key][GJR_ASSET]), "gjr": (gjr_fits[scenario_key], gjr_tails[scenario_key])}
+    for scenario_key in SCENARIOS
+}
+gjr_params_df = pd.DataFrame(
+    [{"scenario": scenario_key, "spec": spec, **parameter_row(fit)} for scenario_key, by_spec in gjr_models.items() for spec, (fit, _) in by_spec.items()]
+).set_index(["scenario", "spec"])
+gjr_chain_df = pd.DataFrame(
+    [{"scenario": scenario_key, "spec": spec, **gjr_chain_row(scenario_key, fit, tail)} for scenario_key, by_spec in gjr_models.items() for spec, (fit, tail) in by_spec.items()]
+).set_index(["scenario", "spec"])
+
+for scenario_key in SCENARIOS:  # the symmetric rows must reproduce Sections 19.5-19.6
+    symmetric = gjr_chain_df.loc[(scenario_key, "symmetric")]
+    reference = garch_results_df.loc[(scenario_key, GJR_ASSET)]
+    if not (
+        np.isclose(symmetric["es99_price_shock_cond"], reference["es99_price_shock_cond"], rtol=0.0, atol=1e-12)
+        and np.isclose(symmetric["es99_cond"], reference["es99_cond"], rtol=0.0, atol=1e-12)
+        and np.isclose(symmetric["lgd3"], garch_lgd_df.loc[(scenario_key, GJR_ASSET), "lgd3"], rtol=0.0, atol=1e-12)
+    ):
+        raise ValueError(f"[{scenario_key}] {GJR_ASSET}: the symmetric rows of Section 19.11 differ from Sections 19.5-19.6")
+print(f"Symmetric UNI rows reproduce Sections 19.5-19.6 exactly; GJR one-step variance equals the manual recursion in {len(gjr_fits)}/{len(SCENARIOS)} fits")
+
+display(
+    gjr_params_df.style.format(precision=4, na_rep="-").format({"log_likelihood": "{:.2f}", "aic": "{:.2f}", "bic": "{:.2f}"})
+    .set_caption(
+        "UNI: symmetric GARCH(1,1) versus GJR-GARCH(1,1), robust standard errors (omega in the 100 * x scale squared; gamma acts on price rises, see the sign convention; "
+        "persistence = alpha + gamma / 2 + beta; AIC and BIC informative only)"
+    )
+)
+
+# %%
+gjr_diagnostics_df = pd.DataFrame(
+    [{"scenario": scenario_key, "spec": spec, **residual_diagnostics(fit.z)} for scenario_key, by_spec in gjr_models.items() for spec, (fit, _) in by_spec.items()]
+).set_index(["scenario", "spec"])
+display(
+    gjr_diagnostics_df.style.format(precision=4).map(highlight_rejections, subset=diagnostic_p_columns)
+    .set_caption("UNI standardised residuals, symmetric versus GJR: moments, Ljung-Box on z and z^2 (10, 20 lags) and ARCH-LM (10 lags); bold red: rejects at 5%")
+)
+
+# %%
+display(
+    gjr_chain_df.style.format(precision=4)
+    .format({"threshold_quantile": "{:.3f}", "n_exc_z": "{:.0f}", "sigma_ratio": "{:.2f}", "mu_next": "{:.5f}", "es99_price_shock_cond": "{:.2%}", "lgd1_cond": "{:.2%}", "lgd3": "{:.2%}"})
+    .set_caption(
+        f"UNI, symmetric versus GJR: residual GPD (u_Z, xi, b), sigma_(t+1), conditional VaR and ES at p = {CONFIDENCE_LEVEL} (daily log-loss), conditional ES price shock "
+        "and single-asset LGD at HF = 1 with the LT and LB of the UNI reserve"
+    )
+)
+gjr_change_df = pd.DataFrame(
+    {
+        scenario_key: {
+            "gamma": gjr_params_df.loc[(scenario_key, "gjr"), "gamma"], "gamma_low": gjr_params_df.loc[(scenario_key, "gjr"), "gamma_low"],
+            "gamma_high": gjr_params_df.loc[(scenario_key, "gjr"), "gamma_high"],
+            "sigma_next_ratio_gjr_to_symmetric": gjr_chain_df.loc[(scenario_key, "gjr"), "sigma_next"] / gjr_chain_df.loc[(scenario_key, "symmetric"), "sigma_next"],
+            "price_shock_change": gjr_chain_df.loc[(scenario_key, "gjr"), "es99_price_shock_cond"] - gjr_chain_df.loc[(scenario_key, "symmetric"), "es99_price_shock_cond"],
+            "lgd3_symmetric": gjr_chain_df.loc[(scenario_key, "symmetric"), "lgd3"], "lgd3_gjr": gjr_chain_df.loc[(scenario_key, "gjr"), "lgd3"],
+            "lgd3_change": gjr_chain_df.loc[(scenario_key, "gjr"), "lgd3"] - gjr_chain_df.loc[(scenario_key, "symmetric"), "lgd3"],
+        }
+        for scenario_key in SCENARIOS
+    }
+).T
+gjr_change_df["gamma_interval_excludes_zero"] = (gjr_change_df["gamma_low"] > 0.0) | (gjr_change_df["gamma_high"] < 0.0)
+display(
+    gjr_change_df.style.format(precision=4, subset=["gamma", "gamma_low", "gamma_high", "sigma_next_ratio_gjr_to_symmetric"])
+    .format("{:+.2%}", subset=["price_shock_change", "lgd3_change"]).format("{:.2%}", subset=["lgd3_symmetric", "lgd3_gjr"])
+    .set_caption("UNI: gamma with its 95% interval (the reading rule) and the change of the conditional price shock and of LGD3 under the GJR (sensitivity, not a correction)")
+)
+for scenario_key, row in gjr_change_df.iterrows():
+    if row["gamma_interval_excludes_zero"]:
+        print(f"[{scenario_key}] the 95% interval of gamma [{row['gamma_low']:.3f}; {row['gamma_high']:.3f}] excludes 0: the change of the UNI LGD3 under the GJR is reported ({row['lgd3_change']:+.4%}), as a sensitivity")
+    else:
+        print(f"[{scenario_key}] the 95% interval of gamma [{row['gamma_low']:.3f}; {row['gamma_high']:.3f}] includes 0: the asymmetry cannot be told apart from zero with these data")
+
+
+# %%
+def plot_gjr_volatility() -> None:
+    """Annualised conditional volatility of UNI under the symmetric and the GJR variance in both scenarios, with sigma_{t+1} at t."""
+    annualise = np.sqrt(DAYS_PER_YEAR) / GARCH_SCALE
+    fig, axes = plt.subplots(1, len(SCENARIOS), figsize=(15, 4.6), sharey=True)
+    for ax, scenario_key in zip(axes, SCENARIOS):
+        for spec, color in (("symmetric", "grey"), ("gjr", SCENARIO_COLORS[scenario_key])):
+            fit, _ = gjr_models[scenario_key][spec]
+            ax.plot(fit.cond_vol.index, fit.cond_vol * annualise, color=color, lw=1.0, alpha=0.9, label=f"{SPEC_LABELS[spec]}: $\\sigma_t$")
+            ax.scatter([pd.Timestamp(VALUATION_DATES[scenario_key])], [fit.sigma_next * np.sqrt(DAYS_PER_YEAR)], color=color, marker="*", s=150, edgecolor="black", zorder=5)
+        ax.yaxis.set_major_formatter(PercentFormatter(1.0, decimals=0))
+        ax.set(title=f"UNI, {scenario_key} (stars: $\\sigma_{{t+1}}$)", ylabel="Annualised volatility")
+        ax.legend(fontsize=8, loc="upper right")
+    fig.suptitle("UNI: conditional volatility of the symmetric GARCH(1,1) and of the GJR-GARCH(1,1)", fontsize=13, y=1.02)
+    fig.tight_layout()
+    plt.show()
+
+
+plot_gjr_volatility()
+
+# %% [markdown]
+# **Reading (full-data run; UNI only, sensitivity).**
+#
+# - **Asymmetry (the reading rule).** *Baseline:* $\hat\gamma$ = $-$0.230 (robust s.e. 0.122), 95% interval $[-0.469; 0.009]$: it **includes 0, so the asymmetry cannot be told apart from zero with these data**. *Stress:* $\hat\gamma$ = $-$0.283 (s.e. 0.143), interval $[-0.564; -0.002]$: it excludes 0, by a small margin. In both scenarios the point estimate is negative, i.e. in this convention a price **fall** raises the next-day variance more than a rise, the opposite sign of the one that would make rises matter more. Both fits sit on the constraint $\alpha + \gamma \ge 0$ of `arch` ($\hat\alpha + \hat\gamma$ = 0 up to $10^{-6}$): the model says that a price rise does not move the next-day variance at all, and at that point the Wald interval is not a reliable measure of the uncertainty of $\gamma$, so the exclusion of 0 in the stress scenario is weak evidence.
+# - **Parameters.** Baseline, symmetric against GJR: $\alpha$ 0.068 (s.e. 0.040) against 0.230 (0.114), $\beta$ 0.835 (0.111) against 0.648 (0.139), persistence 0.903 against 0.763. Stress: $\alpha$ 0.139 (0.081) against 0.283 (0.141), $\beta$ 0.000 (0.120) against 0.233 (0.210), persistence 0.139 against 0.374; the symmetric fit has $\beta$ on its boundary and the GJR fit does not. AIC (4,351.96 and 4,288.84 against 4,340.96 and 4,270.95) and BIC (4,370.33 and 4,307.22 against 4,363.92 and 4,293.92) are lower for the GJR, with one more parameter; they are informative and decide nothing.
+# - **Residual diagnostics.** The GJR residuals look like the symmetric ones: no rejection of Ljung-Box on $\hat z$ or $\hat z^2$ nor of ARCH-LM (all p-values above 0.43), skewness $-$1.62 and $-$1.72 and excess kurtosis 16.4 and 17.1 (baseline and stress), so the heavy tail is still in the residuals and the GPD of the next step is still needed.
+# - **The LGD3 chain.** The residual GPD keeps a negative shape in both scenarios, with the threshold rule at its fallback (the flattest point of the band): $\hat\xi$ = $-$0.308 at the 0.935 quantile (48 exceedances) in the baseline, against $-$0.074 at 0.880 (88) for the symmetric model, and $-$0.119 at 0.890 (81) in the stress scenario, against $-$0.201 at 0.855 (106). Baseline, symmetric against GJR: $\sigma_{t+1}$ 0.0496 against 0.0433 (ratio 0.87), conditional ES price shock 13.81% against 11.49%, LGD1-cond 0 in both, **LGD3 0.43% against 0.00%**. Stress: $\sigma_{t+1}$ 0.0513 against 0.0586 (ratio 1.14), price shock 13.72% against 15.39%, **LGD3 0.003% against 0.138%**. All the LGD3 values are close to 0 for a position liquidated at $HF = 1$ with the UNI reserve parameters; the change in percentage points is small and the relative change is large only because the base is near 0.
+# - **Which branch applies.** Baseline: the interval includes 0, so the text says that the asymmetry cannot be told apart from zero with these data; the table shows that the baseline LGD3 of UNI goes from 0.43% to 0.00% under the GJR, but with an interval that includes 0 this is not read as the effect of an asymmetry. Stress: the interval excludes 0 (with the caveat above), so the change is reported as a **sensitivity, not as a correction**: LGD3 of UNI +0.13 percentage points (0.003% to 0.138%) and a conditional ES price shock 1.7 points higher. LGD3 and every number of the previous sections stay as they are.
+# - **What the comparison supports.** The baseline LGD3 of UNI is small and it depends on how the variance specification treats the rise in the window: the symmetric $\sigma_{t+1}$ is 15% higher than the GJR one. That is all. The direction of the point estimates is the one that such a story would need ($\hat\gamma < 0$: a rise would not raise the next-day variance, and the baseline $\sigma_{t+1}$ is lower under the GJR), but the comparison does not support attributing the baseline LGD of UNI to a particular price episode, such as the rise of 2024-02-23: the asymmetry is not distinguishable from zero in the baseline, the estimate sits on a constraint, and no comparison specific to that episode was made.
+# - **Limitations kept.** 730 observations, so a single extreme observation can dominate $\hat\gamma$; the boundary value of $\beta$ of the symmetric fit in the stress scenario and the binding constraint $\alpha + \gamma \ge 0$ of the GJR fits; the residual shape $\hat\xi < 0$ at the fallback threshold in all four fits; and no bootstrap interval for the GJR chain, so the differences above are point estimates without a sampling interval (the intervals of Section 19.7 refer to the symmetric model).
+
+
+# %% [markdown]
 # ## Appendix: discarded alternatives (higher confidence levels and multi-day horizons)
 #
 # These sections keep the sensitivities that are not carried forward: the ES at $p = 0.995$ and $0.999$ (Section 20), the Monte Carlo ES of the $h$-day loss (Section 21) and the break-even and tail-averaged LGD comparisons at those levels and horizons (Sections 22-23). They are not LGD candidates. The main LGD alternatives are LGD1 (the price shock $\mathbb{E}[1 - e^{-X} \mid X > VaR_{0.99}]$ evaluated in the LGD formula; Sections 16-17) and LGD2 (the tail-averaged LGD; Section 18); LGD3 (the tail-averaged LGD over the GARCH-EVT conditional quantiles) is in Section 19. The appendix also builds the full shock grid and tail node table that Section 24 exports.
@@ -4404,7 +4668,7 @@ display(
 # %% [markdown]
 # ## 24. Exports (manual test dumps, not for production)
 #
-# This is the only section of the notebook that writes to disk, and it comes last because two of the files need the appendix tables (the full shock grid and the full tail node table) and five need the GARCH-EVT results of Section 19. The ten files follow the same pattern and carry the same disclaimer: validate, write, reload and compare exactly with the in-memory table; they are manual test dumps of this notebook, not the official artefact of the automated pipeline, and must not be consumed in production; each one is overwritten on every run. The objects built in the previous sections are only read, never modified. Scenarios are labelled by their raw-data folder (`baseline_mar2024`, `stress_aug2024`).
+# This is the only section of the notebook that writes to disk, and it comes last because two of the files need the appendix tables (the full shock grid and the full tail node table) and five need the GARCH-EVT results of Section 19. The eleven files follow the same pattern and carry the same disclaimer: validate, write, reload and compare exactly with the in-memory table; they are manual test dumps of this notebook, not the official artefact of the automated pipeline, and must not be consumed in production; each one is overwritten on every run. The objects built in the previous sections are only read, never modified. Scenarios are labelled by their raw-data folder (`baseline_mar2024`, `stress_aug2024`).
 #
 # - Section 24.1: `notebook_export_evt_shocks_not_for_prod.csv`, the $ES_{0.99}$ collateral shocks.
 # - Section 24.2: `evt_shock_grid_not_for_prod.csv` and `evt_breakeven_not_for_prod.csv`, the ES shock grid and the break-even shocks.
@@ -4414,6 +4678,7 @@ display(
 # - Section 24.6: `evt_xi_sensitivity_nodes_not_for_prod.csv`, the tail nodes of the shape sensitivity of Section 19.9.
 # - Section 24.7: `evt_conditional_severity_nodes_not_for_prod.csv` and `evt_conditional_severity_summary_not_for_prod.csv`, the nodes of the distribution $G$ of the liquidation-conditional severity and the outcome of its selection steps (Section 19.10).
 # - Section 24.8: `evt_es_test_residuals_not_for_prod.csv`, the exceedance residuals of the ES test of the VaR backtest, one row per asset, model and violation day (Section 19.8.1).
+# - Section 24.9: `evt_gjr_uni_nodes_not_for_prod.csv`, the conditional tail nodes of UNI under the GJR variance, in the layout of the `garch_evt` nodes of Section 24.3 (Section 19.11).
 
 # %% [markdown]
 # ### 24.1 Manual export of $ES_{0.99}$ collateral shocks (test dump, not for production)
@@ -5360,4 +5625,91 @@ logger.info(
 display(
     evt_es_test_residuals_reloaded_df.groupby(["asset", "model"]).agg(n_violations=("date", "size"), first_date=("date", "min"), last_date=("date", "max"), mean_residual=("residual", "mean"))
     .style.format({"mean_residual": "{:.4f}"}).set_caption(f"ES-test residuals reloaded from {EVT_ES_TEST_RESIDUALS_EXPORT_PATH.name}: violations per asset and model")
+)
+
+
+# %% [markdown]
+# ### 24.9 Manual export of the GJR tail nodes of UNI (test dump, not for production)
+#
+# `data/02_interim/evt_gjr_uni_nodes_not_for_prod.csv`: the conditional tail nodes of UNI under the GJR variance of Section 19.11, 2,000 rows (2 scenarios $\times$ 1,000 nodes); same pattern and disclaimer as Sections 24.1-24.8. It has **the layout of the `garch_evt` rows of `evt_tail_shock_nodes_not_for_prod.csv`** (Section 24.3, the LGD3 nodes that notebook 04 reads): the same columns in the same order, `scenario` (raw-data folder), `asset` (always `UNI`), `confidence_level` (0.99), `horizon_days` (1), `method`, `node`, `u` (the nodes of Section 18) and `price_shock` $= 1 - \exp\{-[\mu_{t+1} + \sigma_{t+1} z(u)]\}$ with the GJR $\mu_{t+1}$, $\sigma_{t+1}$ and the residual GPD of the GJR fit. The only difference is the label `method = "gjr_evt"` (instead of `garch_evt`), so that the two sets of UNI nodes cannot be mixed by mistake: notebook 04 swaps them by taking the `garch_evt` rows of the other three assets from Section 24.3 and the `gjr_evt` rows of UNI from this file (relabelled `garch_evt`). The file carries no uncertainty and is a sensitivity, not a replacement of LGD3. The file of Section 24.3 is not changed.
+#
+# Before writing, the table is checked for the same columns as the node file of Section 24.3, the expected rows and unique keys, a single asset (UNI), a single method, finite values, $u$ equal to the nodes of Section 18 and to the UNI `garch_evt` rows of Section 24.3, a price shock in $(0, 1)$ that does not decrease along the nodes, a node mean equal to the conditional ES price shock of Section 19.11 within `TAIL_NODE_TOLERANCE`, and a mean LGD over the nodes (with the LT and LB of the UNI reserve) equal to the LGD3 of Section 19.11.
+
+# %%
+GJR_NODES_EXPORT_PATH: Path = INTERIM_DATA_DIR / "evt_gjr_uni_nodes_not_for_prod.csv"
+
+
+def build_gjr_node_table() -> pd.DataFrame:
+    """Long table of the GJR conditional tail nodes of UNI, with the layout of the ``garch_evt`` rows of Section 24.3."""
+    nodes = pd.concat(
+        [
+            pd.DataFrame(
+                {
+                    "scenario": scenario_key, "asset": GJR_ASSET, "confidence_level": CONFIDENCE_LEVEL, "horizon_days": 1, "method": GJR_METHOD,
+                    "node": np.arange(1, N_TAIL_NODES + 1), "u": tail_nodes(CONFIDENCE_LEVEL),
+                    "price_shock": conditional_tail_shocks(gjr_fits[scenario_key].mu_next, gjr_fits[scenario_key].sigma_next, gjr_tails[scenario_key], CONFIDENCE_LEVEL),
+                }
+            )
+            for scenario_key in SCENARIOS
+        ],
+        ignore_index=True,
+    )
+    return build_tail_node_export_table(nodes)
+
+
+def validate_gjr_node_table(nodes: pd.DataFrame, reference: pd.DataFrame, reference_nodes: pd.DataFrame, tolerance: float = TAIL_NODE_TOLERANCE) -> None:
+    """Check the GJR nodes of UNI against their definition, the node file of Section 24.3 and the results of Section 19.11.
+
+    Args:
+        nodes: The GJR node table, scenarios labelled by their raw-data folder.
+        reference: ``gjr_chain_df`` rows of the GJR specification, indexed by the scenario folder (``es99_price_shock_cond`` and ``lgd3``).
+        reference_nodes: The reloaded node file of Section 24.3 (layout and the UNI ``garch_evt`` grid ``u``).
+        tolerance: Maximum absolute difference between the node mean and the conditional ES price shock.
+
+    Raises:
+        ValueError: If the layout, the rows, the keys, the values or a consistency rule fail.
+    """
+    if list(nodes.columns) != list(reference_nodes.columns):
+        raise ValueError(f"GJR node table must have the columns of the node file {list(reference_nodes.columns)}, found {list(nodes.columns)}")
+    expected_rows = len(SCENARIO_DIRS) * N_TAIL_NODES
+    if len(nodes) != expected_rows:
+        raise ValueError(f"Expected {expected_rows} GJR node rows, found {len(nodes)}")
+    if nodes.duplicated(TAIL_NODE_KEY_COLUMNS).any():
+        raise ValueError(f"GJR node table contains duplicated keys {TAIL_NODE_KEY_COLUMNS}")
+    if set(nodes["scenario"]) != set(SCENARIO_DIRS) or set(nodes["asset"]) != {GJR_ASSET} or set(nodes["method"]) != {GJR_METHOD}:
+        raise ValueError(f"GJR node table must cover the scenarios {SCENARIO_DIRS} for the asset {GJR_ASSET} and the method {GJR_METHOD!r}")
+    if not (np.isclose(nodes["confidence_level"], CONFIDENCE_LEVEL).all() and (nodes["horizon_days"] == 1).all()):
+        raise ValueError(f"GJR nodes must have confidence_level {CONFIDENCE_LEVEL} and horizon_days 1")
+    if not np.isfinite(nodes[["u", "price_shock"]].to_numpy(dtype=float)).all() or not nodes["price_shock"].between(0.0, 1.0, inclusive="neither").all():
+        raise ValueError("GJR nodes have non-finite values or a price shock outside (0, 1)")
+    grid_in_file = reference_nodes.loc[(reference_nodes["method"] == GARCH_METHOD) & (reference_nodes["asset"] == GJR_ASSET)]
+    for scenario_label, series in nodes.sort_values(TAIL_NODE_KEY_COLUMNS).groupby("scenario"):
+        u, shocks = series["u"].to_numpy(), series["price_shock"].to_numpy()
+        key = f"[{scenario_label}] {GJR_ASSET}"
+        if not np.allclose(u, tail_nodes(CONFIDENCE_LEVEL), rtol=0.0, atol=1e-15):
+            raise ValueError(f"{key}: nodes u differ from the nodes of Section 18")
+        if not np.allclose(u, grid_in_file.loc[grid_in_file["scenario"] == scenario_label].sort_values("node")["u"].to_numpy(), rtol=0.0, atol=1e-15):
+            raise ValueError(f"{key}: nodes u differ from the UNI garch_evt rows of the node file")
+        if np.any(np.diff(shocks) < -1e-12):
+            raise ValueError(f"{key}: the price shock decreases along the tail")
+        if abs(shocks.mean() - float(reference.loc[scenario_label, "es99_price_shock_cond"])) > tolerance:
+            raise ValueError(f"{key}: node mean {shocks.mean():.6f} differs from es99_price_shock_cond {float(reference.loc[scenario_label, 'es99_price_shock_cond']):.6f}")
+        lt, lb = (float(value) for value in breakeven_df.loc[(SCENARIO_KEY[scenario_label], GJR_ASSET, GJR_ASSET), ["lt", "lb"]])
+        if abs(float(lgd_single_asset_hf1(shocks, lt, lb).mean()) - float(reference.loc[scenario_label, "lgd3"])) > 1e-12:
+            raise ValueError(f"{key}: the mean LGD over the nodes differs from lgd3 of Section 19.11")
+
+
+gjr_reference = gjr_chain_df.xs("gjr", level="spec").rename(index=SCENARIO_FOLDER)
+evt_gjr_nodes_export_df = build_gjr_node_table()
+validate_gjr_node_table(evt_gjr_nodes_export_df, gjr_reference, evt_tail_nodes_reloaded_df)
+evt_gjr_nodes_reloaded_df = export_shock_table(evt_gjr_nodes_export_df, GJR_NODES_EXPORT_PATH)
+validate_gjr_node_table(evt_gjr_nodes_reloaded_df, gjr_reference, evt_tail_nodes_reloaded_df)
+logger.info(
+    "GJR tail nodes of UNI written to %s (%d rows; manual notebook dump, NOT for production)",
+    GJR_NODES_EXPORT_PATH.resolve(), len(evt_gjr_nodes_reloaded_df),
+)
+display(
+    evt_gjr_nodes_reloaded_df.groupby(["scenario", "asset", "method"])["price_shock"].agg(nodes="size", node_mean="mean", node_max="max")
+    .style.format({"node_mean": "{:.4%}", "node_max": "{:.4%}"})
+    .set_caption(f"GJR tail nodes of UNI reloaded from {GJR_NODES_EXPORT_PATH.name} (node mean = conditional ES price shock of Section 19.11)")
 )

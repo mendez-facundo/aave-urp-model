@@ -1,4 +1,6 @@
-"""Plain-assert checks of the pure functions of the ES test of notebook 03, Section 19.8.1 (run directly, no pytest needed).
+"""Plain-assert checks of the pure functions of notebook 03: the ES test (Section 19.8.1) and the GJR sensitivity of UNI (Section 19.11).
+
+Run directly, no pytest needed.
 
 Run from the repository root with: venv/Scripts/python.exe tests/test_fase3_evt.py
 
@@ -29,6 +31,18 @@ studentised_mean = NS["studentised_mean"]
 es_exceedance_residuals = NS["es_exceedance_residuals"]
 es_test_violation_table = NS["es_test_violation_table"]
 es_exceedance_test = NS["es_exceedance_test"]
+
+from dataclasses import dataclass  # noqa: E402
+
+from arch import arch_model  # noqa: E402
+from scipy import stats  # noqa: E402
+
+NS.update({"dataclass": dataclass, "arch_model": arch_model, "stats": stats})
+exec_defs(NS, NOTEBOOK_03, ["CI_LEVEL", "Z_CRIT", "GARCH_SCALE", "GarchFit", "information_criteria", "wald_interval", "gjr_next_variance", "GjrFit", "fit_gjr"])
+information_criteria = NS["information_criteria"]
+wald_interval = NS["wald_interval"]
+gjr_next_variance = NS["gjr_next_variance"]
+fit_gjr = NS["fit_gjr"]
 
 
 def test_studentised_mean_known_value() -> None:
@@ -97,6 +111,45 @@ def test_violation_table_on_a_synthetic_frame() -> None:
     assert np.isclose(normal.loc[0, "residual"], (0.12 - 0.10) / 0.03, rtol=0.0, atol=1e-12)  # scaled by sigma
     assert np.isnan(normal.loc[1, "es_99"]) and np.isnan(normal.loc[1, "residual"])  # violation without an ES: no residual
     assert (table["loss"] > table["var_99"]).all()
+
+
+def test_information_criteria_and_wald_interval() -> None:
+    aic, bic = information_criteria(-100.0, 5, 730)
+    assert np.isclose(aic, 210.0, rtol=0.0, atol=1e-12) and np.isclose(bic, 5 * np.log(730) + 200.0, rtol=0.0, atol=1e-12)
+    low, high = wald_interval(1.0, 0.5)
+    assert np.isclose(low, 1.0 - 1.959963984540054 * 0.5, rtol=0.0, atol=1e-9) and np.isclose(high, 1.0 + 1.959963984540054 * 0.5, rtol=0.0, atol=1e-9)
+    assert wald_interval(-0.2, 0.1, z_crit=2.0) == (-0.4, 0.0)
+
+
+def test_gjr_next_variance_branches() -> None:
+    omega, alpha, gamma, beta = 0.1, 0.05, 0.2, 0.8
+    # a negative innovation of the loss (a price rise) gets alpha + gamma, a positive one (a price fall) only alpha
+    assert np.isclose(gjr_next_variance(omega, alpha, gamma, beta, -2.0, 1.5), 0.1 + 0.25 * 4.0 + 0.8 * 1.5, rtol=0.0, atol=1e-12)
+    assert np.isclose(gjr_next_variance(omega, alpha, gamma, beta, 2.0, 1.5), 0.1 + 0.05 * 4.0 + 0.8 * 1.5, rtol=0.0, atol=1e-12)
+    assert np.isclose(gjr_next_variance(omega, alpha, gamma, beta, 0.0, 1.5), 0.1 + 0.8 * 1.5, rtol=0.0, atol=1e-12)
+    assert gjr_next_variance(omega, alpha, 0.0, beta, -2.0, 1.5) == gjr_next_variance(omega, alpha, 0.0, beta, 2.0, 1.5)  # gamma = 0: symmetric
+
+
+def _simulate_gjr_losses(gamma: float, mirror: bool, n: int = 3000, seed: int = 11) -> pd.Series:
+    """Losses (decimals) from a GJR with the asymmetric term on the negative innovations; the series is fitted in the 100 * x scale."""
+    omega, alpha, beta = 0.1, 0.05, 0.75
+    rng = np.random.default_rng(seed)
+    z = rng.standard_normal(n)
+    eps, sigma2 = np.empty(n), omega / (1.0 - alpha - 0.5 * gamma - beta)
+    for i in range(n):
+        eps[i] = np.sqrt(sigma2) * z[i]
+        sigma2 = gjr_next_variance(omega, alpha, gamma, beta, eps[i], sigma2)
+    values = (-eps if mirror else eps) / 100.0
+    return pd.Series(values, index=pd.date_range("2022-01-01", periods=n, freq="D"), name="X")
+
+
+def test_fit_gjr_sign_convention_on_losses() -> None:
+    # Rises (negative innovations of the loss) matter more: gamma > 0 on the losses. The mirrored series (falls matter more) has the opposite sign.
+    rises = fit_gjr(_simulate_gjr_losses(0.2, mirror=False), "s", "X")
+    falls = fit_gjr(_simulate_gjr_losses(0.2, mirror=True), "s", "X")
+    assert rises.gamma > 0.05 and falls.gamma < -0.05
+    assert np.isclose(rises.persistence, rises.alpha + 0.5 * rises.gamma + rises.beta, rtol=0.0, atol=1e-12)
+    assert rises.aic > 0.0 and np.isclose(rises.aic, 2 * 5 - 2 * rises.log_likelihood, rtol=0.0, atol=1e-9)  # mu, omega, alpha, gamma, beta
 
 
 if __name__ == "__main__":
