@@ -18,36 +18,38 @@
 #
 # ## 0. Purpose and assumptions
 #
-# **Purpose.** The tutor asked for one table per scenario $\times$ profile that follows the whole actuarial chain, step by step, *before* the User Risk Premium (URP) is calibrated, so that the economic sense of the numbers can be judged:
+# **Purpose.** One table per scenario $\times$ profile that follows the whole actuarial chain, step by step, so that the economic sense of the numbers can be judged before any premium is built on them:
 #
 # $$\text{number of wallets} \;\to\; \text{initial distribution by state} \;\to\; \mathbf{P} \;\to\; \mathbf{P}^{30} \;\to\; \text{PD by state} \;\to\; \text{LGD} \;\to\; \text{ECL}.$$
 #
+# The exercise follows the actuarial logic of **frequency and severity**: the frequency is the probability that a wallet reaches a liquidation event within 30 days (the PD of a Markov chain over Health Factor states) and the severity is the loss rate if it does (the LGD). It is **not** an IFRS 9 implementation and not an accounting validation: nothing here is a provision, a staging of exposures or a statement about bad debt. Two readings are fixed once and used throughout. (i) `S7` is a **composite event**, "liquidation or eligibility for liquidation" (a snapshot with $HF \le 1$ or a `liquidationCall` on the wallet in the snapshot interval), so the PD is the 30-day probability of **first arrival** at `S7`, not the probability that the protocol ends with bad debt. (ii) The LGD is a **loss measure under a conservative tail severity with explicit assumptions** (a 99% tail of the one-day collateral loss, comonotonic across assets, with the liquidation threshold and bonus of the wallet); it is not the expected loss conditional on liquidation. The output $\mathrm{ECL}/\mathrm{EAD}$ is a **30-day** loss rate. The User Risk Premium (URP) is a later application of it: this notebook does not annualise the 30-day rate into a premium.
+#
 # The notebook has two parts.
 #
-# - **Part 1 (Sections 1-5): the PD side.** It loads the exports of notebooks 02 and 03, validates them, describes the valuation cohort (the wallets observed at $t$), shows the daily $\mathbf{P}$ with the depth of every cell, the 30-day $\mathbf{P}^{30}$ and the PD by state with its bootstrap interval (Section 4.1), and the **credibility PD** (Section 4.2): the Buhlmann-Straub estimator across collateral classes of notebook 02 (its Sections 15-17), which is validated here (rows sum to 1, $\mathbf{P}_{cred}^{30}$ reproduces the exported PD) and compared with the empirical one. Section 5 runs the **in-sample backtest** on the day-1 cohort with both estimators.
-# - **Part 2 (Sections 6-9, the Appendix and Section 10): LGD and ECL for the three retained LGD alternatives.** **LGD1** (the ES 99% price shock plugged into the LGD formula), **LGD6** (the LGD averaged over the tail, i.e. the ES of the loss) and **LGD7** (LGD6 evaluated on the conditional quantiles of a GARCH-EVT model, notebook 03 Section 19). A fourth column, **LGD1-cond** (the conditional ES price shock plugged into the LGD formula), exists only to decompose the step from LGD1 to LGD7. The main results (Sections 7-8) cross the two PD estimators (empirical, credibility) with the three LGDs; the headline is PD$_{cred}$ $	imes$ {LGD1, LGD6, LGD7}. The discarded variants and sensitivities are in the **Appendix**. Section 10 exports **all 19 variants of the previous flow** (the retained LGD1 and LGD6 and the discarded ones) to `data/02_interim/ecl_variants_not_for_prod.csv` (unchanged by the credibility and the GARCH-EVT additions) and the main results to `data/02_interim/ecl_main_not_for_prod.csv`. **One optional sensitivity** (credibility PD with the wallets as the periods of the Buhlmann-Straub decomposition, notebook 02 Section 17.4) is shown in Sections 4.2.1 and 8.5 and appended to the main export (Section 10.2) under `pd_estimator = "credibility_wallets"`; it does not change any table of the main flow and is skipped if its file is absent. A second optional sensitivity, LGD6 and LGD7 with the GPD shape $\xi$ fixed at zero and at the bounds of its Wald interval (notebook 03 Section 19.9), is in Section 8.6; it is not exported and is skipped if its file is absent.
+# - **Part 1 (Sections 1-5): the PD side.** It loads the exports of notebooks 02 and 03, validates them, describes the valuation cohort (the wallets observed at $t$), shows the daily $\mathbf{P}$ with the depth of every cell, the 30-day $\mathbf{P}^{30}$ and the PD by state with its bootstrap interval (Section 4.1), and the **credibility PD** (Section 4.2): the Buhlmann-Straub estimator across collateral classes of notebook 02 (its Sections 15-17) in its **two estimators, which are reported at the same level**: the common constant $k$ (Section 4.2) and the wallets as the periods of the decomposition (Section 4.2.1). Both are validated here (rows sum to 1, $\mathbf{P}_{cred}^{30}$ reproduces the exported PD) and compared with the empirical one. Section 5 runs the **in-sample backtest** on the day-1 cohort with the three matrices.
+# - **Part 2 (Sections 6-9, the Appendix and Section 10): LGD and ECL for the three retained LGD alternatives.** **LGD3** is the main specification: the LGD averaged over the tail of the conditional one-day loss of a GARCH-EVT model (notebook 03, Section 19), i.e. the ES of the loss given the volatility state of the valuation date. **LGD2** is the same tail average under the unconditional loss distribution (the comparison without conditioning) and **LGD1** the reference: the ES 99% price shock plugged into the LGD formula. A fourth column, **LGD1-cond** (the conditional ES price shock plugged into the LGD formula), exists only to decompose the step from LGD1 to LGD3. The main results (Sections 7-8) cross the **three PD estimators** (empirical, credibility with common $k$, credibility with the wallets as periods) with the three LGDs; neither credibility estimator is presented as the selected one, and every table of the main flow is shown for both. Section 7 also shows the LGD weighted by EAD $\times$ PD next to the EAD-weighted one and, apart from the prospective totals, the wallets that are already in `S7` at $t$ (Section 7.2). The discarded variants and the sensitivities are in the **Appendix** (A.9: per-asset liquidation bonus; A.10: exploratory severity conditional on liquidation). Section 10 exports **all 19 variants of the previous flow** (the retained LGD1 and LGD2 and the discarded ones) to `data/02_interim/ecl_variants_not_for_prod.csv` (unchanged), the main results to `data/02_interim/ecl_main_not_for_prod.csv` (the rows of the empirical and of the common-$k$ estimator come first, then those of `credibility_wallets`) and the LGD3-$\tau$ results to `data/02_interim/ecl_lgd3_tau_not_for_prod.csv`. A sensitivity of LGD2 and LGD3 to the GPD shape $\xi$ (notebook 03 Section 19.9) is in Section 8.6; it is not exported and is skipped if its file is absent.
 #
 # **Assumptions (all inherited from `docs/decisions.md`; none is re-litigated here).**
 #
-# 1. **Horizon $K = 30$ days.** $\mathrm{PD}_i = [\mathbf{P}^{30}]_{i,S7}$ is the probability that a wallet that starts in state $i$ at $t$ reaches a liquidation event within the next 30 days.
-# 2. **`S1` (observed repayment) and `S7` (liquidation event) are absorbing.** `S7` is a *technical* default, not an economic one: the matrix estimates the probability of the event, and the LGD says whether the event costs the protocol anything. That keeps $\text{EAD} \times \text{PD} \times \text{LGD}$ coherent.
-# 3. **Calibration window $[t-30, t]$.** $\mathbf{N}$, $\mathbf{P}$ and $\mathbf{P}^{30}$ come from notebook 02 (the `n_S*` columns of `markov_segment_params_not_for_prod.csv`), the credibility rows from `markov_credibility_not_for_prod.csv`; the EVT shocks and the GARCH-EVT conditional quantiles come from notebook 03. **No datum of the out-of-time window $(t, t+30]$ is used in this notebook**: the `oot_*` columns of the cohort file are ignored on purpose (they belong to the out-of-time backtest).
+# 1. **Horizon $K = 30$ days.** $\mathrm{PD}_i = [\mathbf{P}^{30}]_{i,S7}$ is the probability that a wallet that starts in state $i$ at $t$ **arrives at `S7` for the first time** within the next 30 days (first passage: `S7` is absorbing).
+# 2. **`S1` (observed repayment) and `S7` (liquidation event) are absorbing.** `S7` is a **composite, technical event** ("liquidation or eligibility for liquidation": $HF \le 1$ on a snapshot, or a `liquidationCall` in the interval that ends on the snapshot), not an economic default: the matrix estimates the probability of the event, and the LGD says what the event costs the protocol under the stated severity assumptions. That keeps $\text{EAD} \times \text{PD} \times \text{LGD}$ coherent as frequency times severity; it is not the probability of bad debt.
+# 3. **Calibration window $[t-30, t]$.** $\mathbf{N}$, $\mathbf{P}$ and $\mathbf{P}^{30}$ come from notebook 02 (the `n_S*` columns of `markov_segment_params_not_for_prod.csv`), the credibility rows from `markov_credibility_not_for_prod.csv` and `markov_credibility_wallets_not_for_prod.csv`; the EVT shocks and the GARCH-EVT conditional quantiles come from notebook 03. **No datum of the out-of-time window $(t, t+30]$ is used in this notebook**: the `oot_*` columns of the cohort file are ignored on purpose (they belong to the out-of-time backtest). A `liquidationCall` dated $d$ is attached to the transition $d \to d+1$, so on the snapshot of $t$ the wallets in `S7` because of a call are those liquidated on $t-1$; the calls dated $t$ itself (in stress, 5 August, the crash day) belong to the out-of-time window.
 # 4. **Base panel:** users-days with total debt $\ge$ USD 100 (`min_debt_usd = 100`).
 # 5. **Profiles:** A ($\ge 85\%$ ETH/LST collateral) and B ($\ge 85\%$ UNI + LINK), stablecoin debt only.
 # 6. **Valuation cohort** = wallets observed at $t$ (EAD = their total debt at $t$). **In-sample backtest cohort** = wallets observed on day $t-30$, without late entrants.
-# 7. **LGD side (Part 2):** shocks are per asset, weighted by each wallet's collateral composition, with **comonotonic** dependence (all assets fall at once by their own expected shortfall); stablecoin collateral is not shocked (parity), LSTs take the ETH shock; the LGD is conditional on the liquidation event and is a 1-day quantity (the 30-day path to the trigger is already inside the PD). The loss is measured in units of the **debt stablecoin**, whose parity is kept in the base variants; Appendix A.2 (the variants `S_depeg_debt_*`) adds a sensitivity to a move of that stablecoin between the trigger and the liquidation.
-# 8. **Two PD estimators.** *Empirical*: the row-normalised counts of the segment (Section 4.1). *Credibility*: each transient row is a Z-weighted mix of the empirical row and the collective of the five collateral classes (A, B, WBTC, AAVE, GOV), with $Z = n/(n+k)$ and $k$ from the Buhlmann-Straub variance components (Section 4.2); it keeps the same chain (S1 and S7 absorbing, K = 30), so only the transient rows change. Pre-registered in `docs/decisions.md`; not re-litigated here.
+# 7. **LGD side (Part 2):** shocks are per asset, weighted by each wallet's collateral composition, with **comonotonic** dependence (all assets fall at once by their own expected shortfall); stablecoin collateral is not shocked (parity), LSTs take the ETH shock; the LGD is a 1-day severity measure evaluated at the liquidation trigger (the 30-day path to the trigger is already inside the PD) and is a **conservative tail severity, not the expected loss conditional on liquidation**: it assumes that the liquidation takes place at $HF_{entry}$ and that the collateral then loses its 99% tail shock. The loss is measured in units of the **debt stablecoin**, whose parity is kept in the base variants; Appendix A.2 (the variants `S_depeg_debt_*`) adds a sensitivity to a move of that stablecoin between the trigger and the liquidation.
+# 8. **Three PD estimators.** *Empirical*: the row-normalised counts of the segment (Section 4.1). *Credibility*: each transient row is a Z-weighted mix of the empirical row and the collective of the five collateral classes (A, B, WBTC, AAVE, GOV), with $Z = n/(n+k)$ (Section 4.2); it keeps the same chain (S1 and S7 absorbing, K = 30), so only the transient rows change. There are **two credibility estimators and both are main estimators**: with a **common $k$** for the five rows (`pd_estimator = "credibility"`, file `markov_credibility_not_for_prod.csv`) and with the **wallets as the periods** of the Buhlmann-Straub decomposition, a row-specific $k$ (`pd_estimator = "credibility_wallets"`, file `markov_credibility_wallets_not_for_prod.csv`). Pre-registered in `docs/decisions.md`; not re-litigated here.
 # 9. **Dev-sample caveat.** Runs on `data/sample/` (a stratified sample, not representative) only check the code and the assertions; **no figure printed by a sample run is an estimate**. The full run is launched by the user, and the interpretation texts below are written to be read against that run.
 
 # %% [markdown]
 # ## 1. Load and validate the inputs
 #
-# Six files from `data/02_interim/` are read in this section (the older `notebook_export_*` Markov files are not used); two more are read where they are used and validated there: `markov_credibility_not_for_prod.csv` (notebook 02, Sections 15-17, exported in Section 18) in Section 4.2, and `evt_garch_params_not_for_prod.csv` (notebook 03, Section 24.4) in Section 6.4. A ninth file is **optional**: `markov_credibility_wallets_not_for_prod.csv` (notebook 02, Section 17.4, the credibility sensitivity with wallets as periods) is read in Section 4.2.1 only if it exists.
+# Six files from `data/02_interim/` are read in this section (the older `notebook_export_*` Markov files are not used); more are read where they are used and validated there: `markov_credibility_not_for_prod.csv` and `markov_credibility_wallets_not_for_prod.csv` (notebook 02, Sections 15-17, exported in Section 18; the two credibility estimators) in Section 4.2, and `evt_garch_params_not_for_prod.csv` (notebook 03, Section 24.4) in Section 6.4. **Optional inputs of the Appendix** (a clear message is printed and the subsection is skipped if they are absent): the columns `lb_eth_core, lb_wbtc, lb_uni, lb_link, lb_stable` of the cohort file (the collateral-weighted liquidation bonus of each collateral group; Appendix A.9) and `evt_conditional_severity_nodes_not_for_prod.csv` with `evt_conditional_severity_summary_not_for_prod.csv` (notebook 03; Appendix A.10).
 #
 # - `markov_segment_params_not_for_prod.csv` (notebook 02, Section 18): per scenario $\times$ profile $\times$ origin state, the counts $n_{S1..S7}$, the full row of $\mathbf{P}^{30}$, the 30-day PD with its wallet-bootstrap interval, and the row depth. Only the base rows (`min_debt_usd = 100`) are used for the main tables.
 # - `markov_wallet_cohorts_not_for_prod.csv` (notebook 02, Section 18): one row per wallet and cohort.
 # - `evt_shock_grid_not_for_prod.csv`, `evt_breakeven_not_for_prod.csv` and `notebook_export_evt_shocks_not_for_prod.csv` (notebook 03): ES price shocks by asset, level and horizon; break-even shocks with the Aave LT/LB; the ES 99% base shocks.
-# - `evt_tail_shock_nodes_not_for_prod.csv` (notebook 03, Section 24.3): the price shock of every asset at the tail nodes $u_j$ of each level, horizon and `method`: the unconditional nodes (`closed_form`, `monte_carlo`) are the input of the tail-averaged LGD (LGD6, and the `*t` variants of the Appendix), and the `garch_evt` nodes (GARCH-EVT conditional shocks, $p = 0.99$, $h = 1$) the input of LGD7. The file must be filtered by `method`.
+# - `evt_tail_shock_nodes_not_for_prod.csv` (notebook 03, Section 24.3): the price shock of every asset at the tail nodes $u_j$ of each level, horizon and `method`: the unconditional nodes (`closed_form`, `monte_carlo`) are the input of the tail-averaged LGD (LGD2, and the `*t` variants of the Appendix), and the `garch_evt` nodes (GARCH-EVT conditional shocks, $p = 0.99$, $h = 1$) the input of LGD3. The file must be filtered by `method`.
 #
 # **Validation.** From the counts the daily matrix is rebuilt: each transient row is normalised by its sum, the rows of `S1` and `S7` are the identity (absorbing by definition), and a transient row without observed transitions is also the identity (it cannot be estimated). Then $\mathbf{P}^{30}$ is recomputed and compared with the exported `p30_*` columns (absolute tolerance $10^{-10}$), and the PD (column `S7`) with `pd30_point`. For an empty row the export leaves `p30_*` and `pd30_*` empty; the rebuilt identity row gives PD $= 0$, which is **not an estimate**: the cell is flagged and the point PD is used as 0 with a degenerate interval.
 
@@ -84,12 +86,15 @@ SHOCK_GRID_PATH = INTERIM_DATA_DIR / "evt_shock_grid_not_for_prod.csv"
 BREAKEVEN_PATH = INTERIM_DATA_DIR / "evt_breakeven_not_for_prod.csv"
 BASE_SHOCKS_PATH = INTERIM_DATA_DIR / "notebook_export_evt_shocks_not_for_prod.csv"
 TAIL_NODES_PATH = INTERIM_DATA_DIR / "evt_tail_shock_nodes_not_for_prod.csv"
-CREDIBILITY_PATH = INTERIM_DATA_DIR / "markov_credibility_not_for_prod.csv"  # read and validated in Section 4.2
-CREDIBILITY_WALLETS_PATH = INTERIM_DATA_DIR / "markov_credibility_wallets_not_for_prod.csv"  # optional sensitivity, read in Section 4.2.1 if it exists
+CREDIBILITY_PATH = INTERIM_DATA_DIR / "markov_credibility_not_for_prod.csv"  # credibility estimator with a common k, read and validated in Section 4.2
+CREDIBILITY_WALLETS_PATH = INTERIM_DATA_DIR / "markov_credibility_wallets_not_for_prod.csv"  # second credibility estimator (wallets as periods), read in Section 4.2.1
 GARCH_PARAMS_PATH = INTERIM_DATA_DIR / "evt_garch_params_not_for_prod.csv"  # read and validated in Section 6.4
-XI_NODES_PATH = INTERIM_DATA_DIR / "evt_xi_sensitivity_nodes_not_for_prod.csv"  # optional sensitivity, read in Section 8.6 if it exists
+XI_NODES_PATH = INTERIM_DATA_DIR / "evt_xi_sensitivity_nodes_not_for_prod.csv"  # optional, read in Section 8.6 if it exists
 ECL_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_variants_not_for_prod.csv"
 ECL_MAIN_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_main_not_for_prod.csv"
+ECL_LGD3_TAU_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_lgd3_tau_not_for_prod.csv"
+COND_SEVERITY_NODES_PATH = INTERIM_DATA_DIR / "evt_conditional_severity_nodes_not_for_prod.csv"  # optional, read in Appendix A.10 if it exists
+COND_SEVERITY_SUMMARY_PATH = INTERIM_DATA_DIR / "evt_conditional_severity_summary_not_for_prod.csv"  # optional, read in Appendix A.10 if it exists
 
 SCENARIOS = ["baseline_mar2024", "stress_aug2024"]
 PROFILES = ["A", "B"]
@@ -252,9 +257,9 @@ for segment, entry in markov.items():
 # %% [markdown]
 # ## 2. Valuation cohort: wallets observed at $t$
 #
-# The valuation cohort is the portfolio the premium has to price: every wallet with debt in the panel on the valuation date ($t$ = 2024-03-15 for the baseline and 2024-08-05 for the stress scenario). The **state** is the one observed that day (HF bands: `S2` $HF \ge 2$, `S3` $1.5 \le HF < 2$, `S4` $1.25 \le HF < 1.5$, `S5` $1.10 \le HF < 1.25$, `S6` $1 < HF < 1.10$), and **EAD is the total debt in USD at $t$**.
+# The valuation cohort is the portfolio whose expected loss is measured: every wallet with debt in the panel on the valuation date ($t$ = 2024-03-15 for the baseline and 2024-08-05 for the stress scenario). The **state** is the one observed that day (HF bands: `S2` $HF \ge 2$, `S3` $1.5 \le HF < 2$, `S4` $1.25 \le HF < 1.5$, `S5` $1.10 \le HF < 1.25$, `S6` $1 < HF < 1.10$), and **EAD is the total debt in USD at $t$**.
 #
-# Wallets already in `S7` at $t$ (HF $\le 1$ or a liquidation call in the last interval) are **already inside a liquidation event at valuation**: they are not part of the forward-looking risk of the chain (their PD is 1 by definition) and are reported on a separate line. `late` counts the wallets that were not in the panel on day $t-30$ (late entrants and re-entries); they belong to the valuation cohort but not to the in-sample backtest.
+# Wallets already in `S7` at $t$ (HF $\le 1$ on the snapshot of $t$, or a liquidation call dated $t-1$, i.e. in the interval that ends on that snapshot) are **already inside a liquidation event at valuation**: they are not part of the forward-looking risk of the chain (their PD is 1 by definition) and are reported on a separate line here and in their own table in Section 7.2. `late` counts the wallets that were not in the panel on day $t-30$ (late entrants and re-entries); they belong to the valuation cohort but not to the in-sample backtest.
 
 # %%
 valuation = cohorts_all.loc[cohorts_all["cohort"] == "valuation"].copy().reset_index(drop=True)
@@ -395,7 +400,7 @@ plt.show()
 #
 # ### 4.1 Empirical PD with bootstrap intervals
 #
-# $\mathbf{P}^{30}$ is the matrix power of the daily matrix of Section 3 (time-homogeneous chain over the 30 days). $\mathrm{PD}_i = [\mathbf{P}^{30}]_{i,S7}$ is the probability of a liquidation event within 30 days for a wallet that starts in state $i$. The interval is the 2.5%-97.5% percentile interval of the wallet-level (cluster) bootstrap of notebook 02 (B = 500). This empirical `PD_i` is one of the two estimators attached to the wallets of the valuation cohort in Part 2; the other one is the credibility PD of Section 4.2.
+# $\mathbf{P}^{30}$ is the matrix power of the daily matrix of Section 3 (time-homogeneous chain over the 30 days). $\mathrm{PD}_i = [\mathbf{P}^{30}]_{i,S7}$ is the probability of arriving at `S7` (liquidation or eligibility for liquidation) for the first time within 30 days, for a wallet that starts in state $i$. The interval is the 2.5%-97.5% percentile interval of the wallet-level (cluster) bootstrap of notebook 02 (B = 500). This empirical `PD_i` is one of the three estimators attached to the wallets of the valuation cohort in Part 2; the other two are the credibility PDs of Sections 4.2 and 4.2.1.
 
 # %%
 for segment, entry in markov.items():
@@ -447,9 +452,9 @@ plt.show()
 #
 # $$\hat{\mathbf p}^{cred}_i \;=\; Z_i\,\hat{\mathbf p}_i + (1 - Z_i)\,\mathbf p^{col}_i, \qquad Z_i = \frac{n_i}{n_i + k_i} \;\;\Longleftrightarrow\;\; \hat{\mathbf p}^{cred}_i = \frac{\mathbf N_{i\cdot} + k_i\,\mathbf p^{col}_i}{n_i + k_i},$$
 #
-# where $n_i$ is the number of observed transitions out of state $i$ (the exposure), $\mathbf p^{col}_i$ is the **collective** row: the $Z$-weighted average of the empirical rows of the five collateral classes (A, B, WBTC, AAVE, GOV), and $k_i = \mathrm{EPV}_i/\mathrm{VHM}_i$ comes from the Buhlmann-Straub variance components of the daily series of each row (EPV: expected process variance; VHM: variance of the hypothetical means). A row whose VHM is not positive gets $Z_i = 0$ (it is the collective); a row without observed transitions has $n_i = 0$, hence $Z_i = 0$ as well. The second form shows that the estimator is the empirical one with $k_i$ **pseudo-transitions** distributed as the collective. $\mathbf{P}_{cred}$ keeps `S1` and `S7` absorbing, so $\mathbf{P}_{cred}^{30}$ and $\mathrm{PD}^{cred}_i = [\mathbf{P}_{cred}^{30}]_{i,S7}$ are computed exactly as in Section 4.1. The interval of the credibility PD is the wallet-cluster bootstrap of notebook 02, which **re-estimates $k$ in every replicate** (so it includes the uncertainty of the shrinkage).
+# where $n_i$ is the number of observed transitions out of state $i$ (the exposure), $\mathbf p^{col}_i$ is the **collective** row: the $Z$-weighted average of the empirical rows of the five collateral classes (A, B, WBTC, AAVE, GOV), and $k_i$ is the credibility constant of the row. Notebook 02 reports **two estimators of $k$ and both are main estimators**: a **common $k$** for the five transient rows (the out-of-sample value of its Section 17.5, `k_source = "oos"`), and the Buhlmann-Straub ratio $k_i = \mathrm{EPV}_i/\mathrm{VHM}_i$ with **the wallet as the period** of the variance decomposition (its Section 17.4, `k_source = "bs_wallets"`; EPV: expected process variance; VHM: variance of the hypothetical means). When the VHM is not positive the wallets estimator gives $k_i = \infty$ and $Z_i = 0$ (the row is the collective); a row without observed transitions has $n_i = 0$, hence $Z_i = 0$ with either estimator. The second form shows that the estimator is the empirical one with $k_i$ **pseudo-transitions** distributed as the collective. $\mathbf{P}_{cred}$ keeps `S1` and `S7` absorbing, so $\mathbf{P}_{cred}^{30}$ and $\mathrm{PD}^{cred}_i = [\mathbf{P}_{cred}^{30}]_{i,S7}$ are computed exactly as in Section 4.1. The interval of the credibility PD is the wallet-cluster bootstrap of notebook 02, which **re-estimates $k$ in every replicate** under the rule of each estimator (so it includes the uncertainty of the shrinkage).
 #
-# **What this section does.** Nothing is re-estimated. It loads `markov_credibility_not_for_prod.csv`, validates it (columns, A and B present in both scenarios, probabilities in $[0,1]$, rows summing to 1, $Z = n/(n+k)$, the mixing identity above, the exposure equal to the row depth of Section 3), **rebuilds $\mathbf{P}_{cred}$ for A and B** from the `p_cred_*` columns, recomputes $[\mathbf{P}_{cred}^{30}]_{i,S7}$ and asserts that it equals the exported `pd30_cred` (tolerance $10^{-10}$), and cross-checks the empirical columns against Section 3-4.1. Then it tabulates $k$ and $Z$ by row, and compares the empirical and the credibility estimators (daily $P_{i \to S7}$, and $\mathrm{PD}_{30}$ with its interval). The $k$ is a property of the (scenario, state) row and is common to the classes of a scenario; $Z$ depends on the class through $n$.
+# **What this section does.** Nothing is re-estimated. It loads `markov_credibility_not_for_prod.csv` (the **common-$k$** estimator; Section 4.2.1 does the same for the wallets estimator), validates it (columns, A and B present in both scenarios, probabilities in $[0,1]$, rows summing to 1, $Z = n/(n+k)$, the mixing identity above, the exposure equal to the row depth of Section 3), **rebuilds $\mathbf{P}_{cred}$ for A and B** from the `p_cred_*` columns, recomputes $[\mathbf{P}_{cred}^{30}]_{i,S7}$ and asserts that it equals the exported `pd30_cred` (tolerance $10^{-10}$), and cross-checks the empirical columns against Section 3-4.1. Then it tabulates $k$ and $Z$ by row, and compares the empirical and the credibility estimators (daily $P_{i \to S7}$, and $\mathrm{PD}_{30}$ with its interval). The $k$ is a property of the (scenario, state) row and is common to the classes of a scenario; $Z$ depends on the class through $n$.
 
 # %%
 CREDIBILITY_TOLERANCE = 1e-9
@@ -471,7 +476,7 @@ def load_credibility_segments(
 ) -> dict[tuple[str, str], dict]:
     """Validate the credibility export and rebuild P_cred, P_cred^30 and the PD table of every segment (A and B).
 
-    ``k_sources`` are the accepted values of the ``k_source`` column (the production file; the wallets sensitivity passes ``bs_wallets``).
+    ``k_sources`` are the accepted values of the ``k_source`` column (the common-k file; the wallets file passes ``bs_wallets``).
     """
     assert set(table["scenario"]) == set(SCENARIOS), "Credibility export: unexpected scenarios."
     assert not table.duplicated(["scenario", "class", "state"]).any(), "Credibility export: duplicated (scenario, class, state)."
@@ -653,121 +658,114 @@ plt.tight_layout()
 plt.show()
 
 # %% [markdown]
-# #### 4.2.1 Sensitivity: credibility with the wallets as the periods (optional)
+# #### 4.2.1 Credibility with the wallets as the periods
 #
-# Notebook 02 (Section 17.4) re-estimates the credibility PD with **the wallet as the period** of the Buhlmann-Straub decomposition and exports it apart as `markov_credibility_wallets_not_for_prod.csv`: the schema of the production file, the same rows, `k_source = "bs_wallets"`, a row-specific $k$ (a non-positive VHM gives $k = \infty$ and $Z = 0$) and a wallet bootstrap that re-estimates $k$ in every replicate. It is a **sensitivity, not the production estimate**: the decision of notebook 02 (Section 17.3) stands, and nothing that is shown above or below it changes (the production credibility PD stays the one of Section 4.2).
+# Notebook 02 (Section 17.4) re-estimates the credibility PD with **the wallet as the period** of the Buhlmann-Straub decomposition and exports it apart as `markov_credibility_wallets_not_for_prod.csv`: the schema of the common-$k$ file, the same rows, `k_source = "bs_wallets"`, a row-specific $k$ (a non-positive VHM gives $k = \infty$ and $Z = 0$) and a wallet bootstrap that re-estimates $k$ in every replicate. It is the **second main credibility estimator**, at the same level as the common-$k$ estimator of Section 4.2: both are used in every table of Sections 7, 8 and 10, and neither is presented as the selected one (`pd_estimator = "credibility"` is the common-$k$ one, `"credibility_wallets"` the wallets one).
 #
-# **What this subsection does.** It loads the file **if it exists** and validates it like the production file (columns, A and B in both scenarios, probabilities in $[0,1]$, rows summing to 1, $Z = n/(n+k)$, the mixing identity, the exposure equal to the row depth of Section 3, the empirical columns equal to Sections 3-4.1, and $[\mathbf{P}_{cred,w}^{30}]_{i,S7}$ reproducing the exported `pd30_cred` within $10^{-10}$); it checks that it has the same rows as the production file and, for A and B, the same exposures, and tabulates the **PD30 by state under the three estimators** (empirical, production credibility, credibility with wallets as periods), with the 95% intervals, the $k$ and the $Z$ of each credibility estimator. If the file is absent, the cells of this subsection and of the sensitivities of Sections 8.5 and 10.2 print a message and are skipped, and the rest of the notebook runs unchanged.
+# **What this subsection does.** It loads the file and validates it like the common-$k$ file (columns, A and B in both scenarios, probabilities in $[0,1]$, rows summing to 1, $Z = n/(n+k)$, the mixing identity, the exposure equal to the row depth of Section 3, the empirical columns equal to Sections 3-4.1, and $[\mathbf{P}_{cred,w}^{30}]_{i,S7}$ reproducing the exported `pd30_cred` within $10^{-10}$); it checks that it has the same rows as the common-$k$ file and, for A and B, the same exposures, and tabulates the **PD30 by state under the three estimators** (empirical, credibility with common $k$, credibility with wallets as periods), with the 95% intervals, the $k$ and the $Z$ of each credibility estimator.
 
 # %%
 CREDIBILITY_WALLETS_K_SOURCES = frozenset({"bs_wallets"})
-credibility_wallets: dict[tuple[str, str], dict] | None = None  # None = file absent: Sections 4.2.1, 8.5 and the extra rows of 10.2 are skipped
-
-if not CREDIBILITY_WALLETS_PATH.exists():
-    print(f"Sensitivity file not found ({CREDIBILITY_WALLETS_PATH.name}): the credibility-with-wallets sensitivity is skipped.")
-else:
-    credibility_wallets_all = pd.read_csv(CREDIBILITY_WALLETS_PATH)
-    assert set(REQUIRED_CREDIBILITY_COLUMNS) <= set(credibility_wallets_all.columns), "Wallets credibility export lacks required columns."
-    assert set(credibility_wallets_all["k_source"]) == CREDIBILITY_WALLETS_K_SOURCES, "Wallets credibility export: k_source must be 'bs_wallets'."
-    assert (credibility_wallets_all["k"].isin([np.inf]) | ~credibility_wallets_all["vhm_nonpositive"].astype(bool)).all(), "A non-positive VHM must give k = inf."
-    # same rows and same exposures as the production file
-    pairing_key = ["scenario", "class", "state"]
-    paired = credibility_all[pairing_key + ["n"]].merge(
-        credibility_wallets_all[pairing_key + ["n"]], on=pairing_key, how="outer", suffixes=("", "_wallets"), validate="one_to_one", indicator=True
-    )
-    assert (paired["_merge"] == "both").all(), "The wallets credibility export does not have the rows of the production export."
-    on_profiles = paired["class"].isin(PROFILES)  # the classes used by this notebook (the loader also ties their exposure to Section 3)
-    assert np.array_equal(paired.loc[on_profiles, "n"].to_numpy(dtype=float), paired.loc[on_profiles, "n_wallets"].to_numpy(dtype=float)), "The exposures n of A and B differ from the production export."
-    credibility_wallets = load_credibility_segments(credibility_wallets_all, markov, k_sources=CREDIBILITY_WALLETS_K_SOURCES)
-    print(
-        f"Wallets credibility export: {len(credibility_wallets_all)} rows, classes {sorted(credibility_wallets_all['class'].unique())}, "
-        f"k_source = {sorted(credibility_wallets_all['k_source'].unique())}; same rows as the production export and the same exposures for A and B; A and B present in both scenarios."
-    )
-    wallets_validation = pd.DataFrame(
-        {
-            segment_name(segment): {
-                "max |row sum - 1| (P_cred,w)": entry["gaps"]["rows"],
-                "max |Z - n / (n + k)|": entry["gaps"]["z"],
-                "max |p_cred - (Z p_emp + (1 - Z) p_col)|": entry["gaps"]["mix"],
-                "max |P_cred,w^30[i, S7] - pd30_cred|": entry["gaps"]["pd"],
-                "max |p_emp - P of Section 3|": entry["gaps"]["emp_rows"],
-                "max |pd30_emp - PD of Section 4.1|": entry["gaps"]["pd_emp"],
-            }
-            for segment, entry in credibility_wallets.items()
+assert CREDIBILITY_WALLETS_PATH.exists(), f"{CREDIBILITY_WALLETS_PATH.name} (notebook 02, Section 17.4) is required: it is the second credibility estimator."
+credibility_wallets_all = pd.read_csv(CREDIBILITY_WALLETS_PATH)
+assert set(REQUIRED_CREDIBILITY_COLUMNS) <= set(credibility_wallets_all.columns), "Wallets credibility export lacks required columns."
+assert set(credibility_wallets_all["k_source"]) == CREDIBILITY_WALLETS_K_SOURCES, "Wallets credibility export: k_source must be 'bs_wallets'."
+assert (credibility_wallets_all["k"].isin([np.inf]) | ~credibility_wallets_all["vhm_nonpositive"].astype(bool)).all(), "A non-positive VHM must give k = inf."
+# same rows and same exposures as the common-k file
+pairing_key = ["scenario", "class", "state"]
+paired = credibility_all[pairing_key + ["n"]].merge(
+    credibility_wallets_all[pairing_key + ["n"]], on=pairing_key, how="outer", suffixes=("", "_wallets"), validate="one_to_one", indicator=True
+)
+assert (paired["_merge"] == "both").all(), "The wallets credibility export does not have the rows of the common-k export."
+on_profiles = paired["class"].isin(PROFILES)  # the classes used by this notebook (the loader also ties their exposure to Section 3)
+assert np.array_equal(paired.loc[on_profiles, "n"].to_numpy(dtype=float), paired.loc[on_profiles, "n_wallets"].to_numpy(dtype=float)), "The exposures n of A and B differ from the common-k export."
+credibility_wallets = load_credibility_segments(credibility_wallets_all, markov, k_sources=CREDIBILITY_WALLETS_K_SOURCES)
+print(
+    f"Wallets credibility export: {len(credibility_wallets_all)} rows, classes {sorted(credibility_wallets_all['class'].unique())}, "
+    f"k_source = {sorted(credibility_wallets_all['k_source'].unique())}; same rows as the common-k export and the same exposures for A and B; A and B present in both scenarios."
+)
+wallets_validation = pd.DataFrame(
+    {
+        segment_name(segment): {
+            "max |row sum - 1| (P_cred,w)": entry["gaps"]["rows"],
+            "max |Z - n / (n + k)|": entry["gaps"]["z"],
+            "max |p_cred - (Z p_emp + (1 - Z) p_col)|": entry["gaps"]["mix"],
+            "max |P_cred,w^30[i, S7] - pd30_cred|": entry["gaps"]["pd"],
+            "max |p_emp - P of Section 3|": entry["gaps"]["emp_rows"],
+            "max |pd30_emp - PD of Section 4.1|": entry["gaps"]["pd_emp"],
         }
-    ).T
-    display(wallets_validation.style.format("{:.2e}"))
-    print(f"All wallets-credibility assertions passed (rows sum to 1, P_cred,w^30[i, S7] equals pd30_cred within {P30_TOLERANCE:g}, empirical columns equal Sections 3-4.1).")
+        for segment, entry in credibility_wallets.items()
+    }
+).T
+display(wallets_validation.style.format("{:.2e}"))
+print(f"All wallets-credibility assertions passed (rows sum to 1, P_cred,w^30[i, S7] equals pd30_cred within {P30_TOLERANCE:g}, empirical columns equal Sections 3-4.1).")
 
-    def interval_text(point: float, low: float, high: float) -> str:
-        """``point [low, high]`` with four decimals."""
-        return f"{point:.4f} [{low:.4f}, {high:.4f}]"
+def interval_text(point: float, low: float, high: float) -> str:
+    """``point [low, high]`` with four decimals."""
+    return f"{point:.4f} [{low:.4f}, {high:.4f}]"
 
-    def k_text(k: float) -> str:
-        """Credibility constant as text (``inf`` = non-positive VHM, Z = 0)."""
-        return "inf" if not np.isfinite(k) else f"{k:,.0f}"
+def k_text(k: float) -> str:
+    """Credibility constant as text (``inf`` = non-positive VHM, Z = 0)."""
+    return "inf" if not np.isfinite(k) else f"{k:,.0f}"
 
-    three_pd_rows = []
-    for segment in SEGMENTS:
-        for state in TRANSIENT_STATES:
-            emp_pd = markov[segment]["pd"].loc[state]
-            prod_row, walt_row = credibility[segment]["table"].loc[state], credibility_wallets[segment]["table"].loc[state]
-            three_pd_rows.append(
-                {"segment": segment_name(segment), "state": state, "n": int(prod_row["n"]),
-                 "PD30 empirical [95% CI]": interval_text(emp_pd["pd30"], emp_pd["ci_low"], emp_pd["ci_high"]) if bool(emp_pd["estimated"]) else "n/a (empty row)",
-                 "PD30 credibility, production [95% CI]": interval_text(prod_row["pd30_cred"], prod_row["pd30_cred_lo"], prod_row["pd30_cred_hi"]),
-                 "PD30 credibility, wallets [95% CI]": interval_text(walt_row["pd30_cred"], walt_row["pd30_cred_lo"], walt_row["pd30_cred_hi"]),
-                 "k production": k_text(prod_row["k"]), "k wallets": k_text(walt_row["k"]), "Z production": prod_row["z"], "Z wallets": walt_row["z"],
-                 "wallets - production": walt_row["pd30_cred"] - prod_row["pd30_cred"]}
-            )  # fmt: skip
-    three_pd_table = pd.DataFrame(three_pd_rows).set_index(["segment", "state"])
-    print("\nPD30 by starting state under the three estimators (an empty empirical row is a placeholder 0, not an estimate):")
-    display(three_pd_table.style.format({"Z production": "{:.3f}", "Z wallets": "{:.3f}", "wallets - production": "{:+.4f}"}))
+three_pd_rows = []
+for segment in SEGMENTS:
+    for state in TRANSIENT_STATES:
+        emp_pd = markov[segment]["pd"].loc[state]
+        prod_row, walt_row = credibility[segment]["table"].loc[state], credibility_wallets[segment]["table"].loc[state]
+        three_pd_rows.append(
+            {"segment": segment_name(segment), "state": state, "n": int(prod_row["n"]),
+             "PD30 empirical [95% CI]": interval_text(emp_pd["pd30"], emp_pd["ci_low"], emp_pd["ci_high"]) if bool(emp_pd["estimated"]) else "n/a (empty row)",
+             "PD30 credibility, common k [95% CI]": interval_text(prod_row["pd30_cred"], prod_row["pd30_cred_lo"], prod_row["pd30_cred_hi"]),
+             "PD30 credibility, wallets [95% CI]": interval_text(walt_row["pd30_cred"], walt_row["pd30_cred_lo"], walt_row["pd30_cred_hi"]),
+             "k common": k_text(prod_row["k"]), "k wallets": k_text(walt_row["k"]), "Z common": prod_row["z"], "Z wallets": walt_row["z"],
+             "wallets - common k": walt_row["pd30_cred"] - prod_row["pd30_cred"]}
+        )  # fmt: skip
+three_pd_table = pd.DataFrame(three_pd_rows).set_index(["segment", "state"])
+print("\nPD30 by starting state under the three estimators (an empty empirical row is a placeholder 0, not an estimate):")
+display(three_pd_table.style.format({"Z common": "{:.3f}", "Z wallets": "{:.3f}", "wallets - common k": "{:+.4f}"}))
 
 # %%
-if credibility_wallets is None:
-    print("Sensitivity skipped: markov_credibility_wallets_not_for_prod.csv was not found.")
-else:
-    fig, axes = plt.subplots(2, 2, figsize=(13, 7), sharex=True)
-    for ax, segment in zip(axes.ravel(), SEGMENTS):
-        x = np.arange(len(TRANSIENT_STATES))
-        emp_table = markov[segment]["pd"].loc[TRANSIENT_STATES]
-        shown = emp_table["estimated"].to_numpy()
+fig, axes = plt.subplots(2, 2, figsize=(13, 7), sharex=True)
+for ax, segment in zip(axes.ravel(), SEGMENTS):
+    x = np.arange(len(TRANSIENT_STATES))
+    emp_table = markov[segment]["pd"].loc[TRANSIENT_STATES]
+    shown = emp_table["estimated"].to_numpy()
+    ax.errorbar(
+        x[shown] - 0.2, emp_table["pd30"][shown], yerr=[(emp_table["pd30"] - emp_table["ci_low"])[shown], (emp_table["ci_high"] - emp_table["pd30"])[shown]],
+        fmt="o", capsize=3, color="#7f8c8d", label="empirical (wallet bootstrap)",
+    )  # fmt: skip
+    ax.scatter(x[~shown] - 0.2, np.zeros(int((~shown).sum())), marker="x", color="#7f8c8d", label="empirical: empty row (placeholder 0)")
+    for offset, source, fmt, color, label in (
+        (0.0, credibility, "s", "#c0392b", "credibility, common k"),
+        (0.2, credibility_wallets, "D", "#1f77b4", "credibility, wallets as periods"),
+    ):
+        cred_table = source[segment]["table"]
         ax.errorbar(
-            x[shown] - 0.2, emp_table["pd30"][shown], yerr=[(emp_table["pd30"] - emp_table["ci_low"])[shown], (emp_table["ci_high"] - emp_table["pd30"])[shown]],
-            fmt="o", capsize=3, color="#7f8c8d", label="empirical (wallet bootstrap)",
+            x + offset, cred_table["pd30_cred"], yerr=[cred_table["pd30_cred"] - cred_table["pd30_cred_lo"], cred_table["pd30_cred_hi"] - cred_table["pd30_cred"]],
+            fmt=fmt, capsize=3, color=color, label=label,
         )  # fmt: skip
-        ax.scatter(x[~shown] - 0.2, np.zeros(int((~shown).sum())), marker="x", color="#7f8c8d", label="empirical: empty row (placeholder 0)")
-        for offset, source, fmt, color, label in (
-            (0.0, credibility, "s", "#c0392b", "credibility, production"),
-            (0.2, credibility_wallets, "D", "#1f77b4", "credibility, wallets as periods"),
-        ):
-            cred_table = source[segment]["table"]
-            ax.errorbar(
-                x + offset, cred_table["pd30_cred"], yerr=[cred_table["pd30_cred"] - cred_table["pd30_cred_lo"], cred_table["pd30_cred_hi"] - cred_table["pd30_cred"]],
-                fmt=fmt, capsize=3, color=color, label=label,
-            )  # fmt: skip
-        ax.set_xticks(x)
-        ax.set_xticklabels(TRANSIENT_STATES)
-        ax.set_title(segment_name(segment))
-        ax.set_ylabel("PD30")
-        ax.set_ylim(-0.02, 1.02)
-    axes[0, 0].legend(fontsize=8, loc="upper left")
-    for ax in axes[1]:
-        ax.set_xlabel("Starting state")
-    plt.suptitle("30-day PD by state: empirical, production credibility and credibility with wallets as periods (95% intervals)", y=1.0)
-    plt.tight_layout()
-    plt.show()
+    ax.set_xticks(x)
+    ax.set_xticklabels(TRANSIENT_STATES)
+    ax.set_title(segment_name(segment))
+    ax.set_ylabel("PD30")
+    ax.set_ylim(-0.02, 1.02)
+axes[0, 0].legend(fontsize=8, loc="upper left")
+for ax in axes[1]:
+    ax.set_xlabel("Starting state")
+plt.suptitle("30-day PD by state: empirical, credibility with common k and credibility with wallets as periods (95% intervals)", y=1.0)
+plt.tight_layout()
+plt.show()
 
 # %% [markdown]
 # ## 5. In-sample backtest on the day-1 cohort
 #
-# **In-sample, by construction.** $\mathbf{P}$ was estimated on the 30 daily transitions of $[t-30, t]$, and the wallets of the day-1 cohort (observed on $t-30$, no late entrants) are the ones that generate most of those transitions. This is therefore a *consistency* check of the 30-day projection against its own calibration data, not a validation: it can only reveal that the Markov and time-homogeneity assumptions are wrong, never that the model predicts well out of sample. The out-of-time backtest ($t \to t+30$) is a later task and does not use this section.
+# **In-sample, by construction.** $\mathbf{P}$ was estimated on the 30 daily transitions of $[t-30, t]$, and the wallets of the day-1 cohort (observed on $t-30$, no late entrants) are the ones that generate most of those transitions. This is therefore a *consistency* check of the 30-day projection against its own calibration data, not a validation: it can only reveal that the Markov and time-homogeneity assumptions are wrong, never that the model predicts well out of sample. The out-of-time backtest ($t \to t+30$) is a later task and does not use this section. **Timing convention:** a wallet "lands on $t$" when its first `S7` appears on the snapshot of $t$, i.e. a snapshot with $HF \le 1$ or a `liquidationCall` dated $t-1$ (an event dated $d$ is attached to the transition $d \to d+1$); in stress that is the calls of 4 August, not those of the crash day (5 August, dated $t$), which fall in the out-of-time window.
 #
 # **Design.**
 #
 # - Cohort: wallets with `cohort = day1` (all `is_late_entrant = False`). Wallets that are already in `S7` on day 1 are not at risk and are reported on a separate line (they are excluded from every count below).
-# - Expected: $E[s] = \sum_i n_i \, [\mathbf{P}^{30}]_{i,s}$ with the starting counts $n_i$ of the cohort. In particular the expected number of liquidation events is $\sum_i n_i \, \mathrm{PD}_i$. The headline table gives the expected counts with **both** matrices, the empirical $\mathbf{P}$ and the credibility $\mathbf{P}_{cred}$ of Section 4.2 (the per-state distribution tables keep the empirical matrix).
+# - Expected: $E[s] = \sum_i n_i \, [\mathbf{P}^{30}]_{i,s}$ with the starting counts $n_i$ of the cohort. In particular the expected number of liquidation events is $\sum_i n_i \, \mathrm{PD}_i$. The headline table gives the expected counts with **the three** matrices: the empirical $\mathbf{P}$, the credibility $\mathbf{P}_{cred}$ with common $k$ (Section 4.2, `P_cred`) and the credibility $\mathbf{P}_{cred,w}$ with the wallets as periods (Section 4.2.1, `P_cred,w`); the per-state distribution tables keep the empirical matrix.
 # - Observed: `final_state` at $t$ (`S1` if the repay was observed, `S7` if a liquidation event was observed, otherwise the transient state at $t$). Wallets with `exit_reason = censored_window_end` are still in the filter at $t$ and **their state at $t$ is observed**; they are valid observations of the 30-day distribution.
 # - **Censored wallets** are those with `exit_reason = censored_filter_exit`: they left the profile filter with debt still open before $t$, so their state at $t$ is not observed (their `final_state` is the last state seen). They are reported on their own line and the comparison is shown **both** *including* them (kept in their last observed state: no absorption was seen for them) **and** *excluding* them (dropped from the expected and the observed).
 # - Significance: with independent wallets, the number of events is Poisson-binomial with probabilities $\mathrm{PD}_i$; the table gives the exact tail probability $P(X \ge \text{observed})$ and $P(X \le \text{observed})$. Independence is a strong assumption in stress (a common price shock), so these probabilities are indicative.
@@ -822,6 +820,7 @@ informativeness_rows = []
 for segment in SEGMENTS:
     p30 = markov[segment]["P30"]
     p30_cred = credibility[segment]["P30"]
+    p30_credw = credibility_wallets[segment]["P30"]
     pd_state = markov[segment]["pd"]["pd30"]
     rows = day1.loc[(day1["scenario"] == segment[0]) & (day1["profile"] == segment[1])]
     already_s7 = rows.loc[rows["state"] == "S7"]
@@ -853,13 +852,18 @@ for segment in SEGMENTS:
             observed = int((frame["final_state"] == target).sum())
             p_upper, p_lower = tail_probabilities(probabilities, observed)
             p_upper_cred, p_lower_cred = tail_probabilities(probabilities_cred, observed)
+            probabilities_credw = frame["state"].map(p30_credw[target]).to_numpy(dtype=float)
+            p_upper_credw, p_lower_credw = tail_probabilities(probabilities_credw, observed)
             headline_rows.append(
                 {"segment": segment_name(segment), "outcome": label, "cohort": version, "n": len(frame),
                  "expected (P_emp)": probabilities.sum(), "expected (P_cred)": probabilities_cred.sum(), "observed": observed,
                  "obs / exp (P_emp)": observed / probabilities.sum() if probabilities.sum() > 0 else np.nan,
                  "obs / exp (P_cred)": observed / probabilities_cred.sum() if probabilities_cred.sum() > 0 else np.nan,
                  "P(X >= obs) (P_emp)": p_upper, "P(X >= obs) (P_cred)": p_upper_cred,
-                 "P(X <= obs) (P_emp)": p_lower, "P(X <= obs) (P_cred)": p_lower_cred}
+                 "P(X <= obs) (P_emp)": p_lower, "P(X <= obs) (P_cred)": p_lower_cred,
+                 "expected (P_cred,w)": probabilities_credw.sum(),
+                 "obs / exp (P_cred,w)": observed / probabilities_credw.sum() if probabilities_credw.sum() > 0 else np.nan,
+                 "P(X >= obs) (P_cred,w)": p_upper_credw, "P(X <= obs) (P_cred,w)": p_lower_credw}
             )  # fmt: skip
 
     start_share = lambda f: f["state"].value_counts(normalize=True).reindex(TRANSIENT_STATES, fill_value=0)  # noqa: E731
@@ -879,11 +883,12 @@ for segment in SEGMENTS:
     )  # fmt: skip
 
 headline = pd.DataFrame(headline_rows)
-print("\nHeadline: expected versus observed absorptions, in-sample, with the empirical (P_emp) and the credibility (P_cred) matrix (exact Poisson-binomial tail probabilities)")
+print("\nHeadline: expected versus observed absorptions, in-sample, with the empirical (P_emp), the common-k credibility (P_cred) and the wallets credibility (P_cred,w) matrix (exact Poisson-binomial tail probabilities)")
 display(
     headline.set_index(["segment", "outcome", "cohort"]).style.format(
         {"expected (P_emp)": "{:.1f}", "expected (P_cred)": "{:.1f}", "obs / exp (P_emp)": "{:.2f}", "obs / exp (P_cred)": "{:.2f}",
-         "P(X >= obs) (P_emp)": "{:.3g}", "P(X >= obs) (P_cred)": "{:.3g}", "P(X <= obs) (P_emp)": "{:.3g}", "P(X <= obs) (P_cred)": "{:.3g}"}
+         "P(X >= obs) (P_emp)": "{:.3g}", "P(X >= obs) (P_cred)": "{:.3g}", "P(X <= obs) (P_emp)": "{:.3g}", "P(X <= obs) (P_cred)": "{:.3g}",
+         "expected (P_cred,w)": "{:.1f}", "obs / exp (P_cred,w)": "{:.2f}", "P(X >= obs) (P_cred,w)": "{:.3g}", "P(X <= obs) (P_cred,w)": "{:.3g}"}
     )
 )
 
@@ -916,20 +921,26 @@ for segment in SEGMENTS:
     days_before_t = (pd.Timestamp(VALUATION_DATE[segment[0]]) - pd.to_datetime(events["event_date"])).dt.days
     timing_rows.append(
         {"segment": segment_name(segment), "observed S7 events": len(events),
-         "landing on t (%)": 100 * float((days_before_t == 0).mean()) if len(events) else np.nan,
+         "landing on the snapshot of t (event dated t-1) (%)": 100 * float((days_before_t == 0).mean()) if len(events) else np.nan,
          "landing in the last 3 days (%)": 100 * float((days_before_t <= 2).mean()) if len(events) else np.nan,
          "landing in the first 15 days (%)": 100 * float((days_before_t >= 15).mean()) if len(events) else np.nan}
     )  # fmt: skip
 print("\nWhen do the observed S7 events of the day-1 cohort land? (time-homogeneity check, descriptive)")
 display(pd.DataFrame(timing_rows).set_index("segment").round(1))
+print(
+    "A landing 'on t' is a landing on the snapshot of t (HF <= 1 on that snapshot, or a liquidationCall dated t-1: an event dated d is attached to the transition d -> d+1). "
+    "The liquidationCalls dated t itself (in stress, 5 August, the crash day) are out of time and are not in this table. Share of the observed S7 events that land on the snapshot of t: "
+    + "; ".join(f"{row['segment']}: {row['landing on the snapshot of t (event dated t-1) (%)']:.1f}% of {int(row['observed S7 events'])}" for row in timing_rows)
+)
 
 fig, axes = plt.subplots(1, 2, figsize=(13, 4.5))
 for ax, target, label in zip(axes, ["S7", "S1"], ["Liquidation events (S7)", "Observed repayments (S1)"]):
     sub = headline.loc[(headline["outcome"].str.contains(target)) & (headline["cohort"] == "including censored")]
     x = np.arange(len(SEGMENTS))
-    ax.bar(x - 0.27, sub["expected (P_emp)"], 0.27, label="expected, empirical P: sum n_i P^30[i,.]", color="#7f8c8d")
-    ax.bar(x, sub["expected (P_cred)"], 0.27, label="expected, credibility P_cred", color="#e8a838")
-    ax.bar(x + 0.27, sub["observed"], 0.27, label="observed by t (censored kept)", color="#c0392b" if target == "S7" else "#2e86c1")
+    ax.bar(x - 0.3, sub["expected (P_emp)"], 0.2, label="expected, empirical P: sum n_i P^30[i,.]", color="#7f8c8d")
+    ax.bar(x - 0.1, sub["expected (P_cred)"], 0.2, label="expected, credibility P_cred (common k)", color="#e8a838")
+    ax.bar(x + 0.1, sub["expected (P_cred,w)"], 0.2, label="expected, credibility P_cred,w (wallets as periods)", color="#1f77b4")
+    ax.bar(x + 0.3, sub["observed"], 0.2, label="observed by t (censored kept)", color="#c0392b" if target == "S7" else "#2e86c1")
     ax.set_xticks(x)
     ax.set_xticklabels(SEGMENT_LABELS)
     ax.set_title(label + ": in-sample, day-1 cohort")
@@ -942,22 +953,22 @@ plt.show()
 # **Reading of the in-sample backtest.** The tables above give the facts; this is how they read.
 #
 # 1. **Baseline, profile A: consistent for liquidations, optimistic for repayments.** The expected number of liquidation events is close to the observed one (about 15.8 against 15; the exact tail probabilities are far from the extremes), while the expected number of repayments is clearly above the observed one (about 344 against 275).
-# 2. **Stress: the homogeneous chain over-predicts liquidations by a factor of about two** (A: 277 expected against 132 observed; B: 33 against 13), and the observed distribution at $t$ is shifted towards `S5`-`S6` (A: 200 wallets in `S6` observed against 48 expected). The timing table explains why: roughly 80% of the observed `S7` events of the stress day-1 cohort land on $t$ itself, so the calibration sample is dominated by the last days of the window, whereas $\mathbf{P}^{30}$ applies that hazard from day 1. This is exactly the time-inhomogeneity that notebook 02 rejected in stress. Because of the causal convention, the liquidations *of* day $t$ are not part of the window: the wallets that sit in `S5`-`S6` at $t$ are the ones that will be liquidated afterwards. The exact tail probabilities are essentially zero but rest on independence between wallets, so they only say that the discrepancy is not noise.
+# 2. **Stress: the homogeneous chain over-predicts liquidations by a factor of about two** (A: 277 expected against 132 observed; B: 33 against 13), and the observed distribution at $t$ is shifted towards `S5`-`S6` (A: 200 wallets in `S6` observed against 48 expected). The timing table explains why: roughly 80% of the observed `S7` events of the stress day-1 cohort land on the snapshot of $t$ (events dated $t-1$, i.e. 4 August, or a snapshot with $HF \le 1$), so the calibration sample is dominated by the last day of the window, whereas $\mathbf{P}^{30}$ applies that hazard from day 1. This is the time-inhomogeneity that notebook 02 rejected in stress. Because of the causal convention, the liquidations dated $t$ (5 August, the crash day) are not part of the window. The exact tail probabilities are essentially zero but rest on independence between wallets, so they only say that the discrepancy is not noise.
 # 3. **Repayments are over-predicted in all four segments** (by roughly 12% to 33%). A plausible reading, **not tested here**, is duration dependence: the pooled daily repayment probability includes the short spells of late entrants and of re-borrowers, which repay faster than the surviving wallets of day 1.
 # 4. **Censoring is minor and does not drive the gap.** Only 3.5%-4.5% of the cohort leaves the filter with debt open; under the model they would hide about 1 liquidation in baseline A and about 11 in stress A, against a stress gap of about 145. The censored wallets start in slightly riskier states than the others but, once they leave, their last state is safer than their start more often than riskier, so excluding them lowers the expected count a little and leaves the ratio observed / expected almost unchanged (baseline A: 0.95 including, 1.01 excluding; stress A: 0.48 and 0.50). Neither of the two biases described above is large enough to matter here.
 # 5. **Baseline B has an unexplained observed event.** One day-1 wallet of profile B ends in `S7` (a `liquidationCall` on 2024-03-06) while the count matrix of profile B holds no `S7` transition, so its expected count is exactly 0. The reconciliation table flags it: the wallet's origin-day profile in the transition table probably differs from its day-1 profile. It should be looked at in notebook 02; it does not affect any ECL figure with the empirical PD (PD of profile B is 0 in every state). With the credibility matrix of Section 4.2 the row of B is no longer degenerate and the same event has a positive expected count in the headline table above.
-# 6. **Credibility matrix.** The headline table repeats the expected counts with $\mathbf{P}_{cred}$. Two structural facts hold whatever the sample. (i) Credibility shrinks each row towards the collective of the five classes, so it moves the expected counts of A only slightly (A has the data: $Z$ is large in the rows that carry the `S7` hazard) and those of B the most: where the empirical matrix expects exactly 0 liquidations (baseline B) the one observed event has an exact tail probability of 0 under $\mathbf{P}_{emp}$ and a positive one under $\mathbf{P}_{cred}$, so item 5 stops being a statistical inconsistency (it remains a classification question for notebook 02). (ii) It cannot repair the stress over-prediction of item 2: that gap is a time-inhomogeneity (the hazard is concentrated at the end of the window) and credibility shrinks across collateral classes, not across days; the expected stress counts with $\mathbf{P}_{cred}$ stay close to the empirical ones for A. Read the exact figures against the full run.
+# 6. **Credibility matrices.** The headline table repeats the expected counts with $\mathbf{P}_{cred}$ (common $k$) and $\mathbf{P}_{cred,w}$ (wallets as periods), which are reported at the same level. Two structural facts hold whatever the sample. (i) Credibility shrinks each row towards the collective of the five classes, so it moves the expected counts of A only slightly (A has the data: $Z$ is large in the rows that carry the `S7` hazard) and those of B the most: where the empirical matrix expects exactly 0 liquidations (baseline B) the one observed event has an exact tail probability of 0 under $\mathbf{P}_{emp}$ and a positive one under either credibility matrix, so item 5 stops being a statistical inconsistency (it remains a classification question for notebook 02). (ii) Neither can repair the stress over-prediction of item 2: that gap is a time-inhomogeneity (the hazard is concentrated at the end of the window) and credibility shrinks across collateral classes, not across days. Read the exact figures against the full run, for each estimator.
 # 7. **Scope.** This is a consistency check with the calibration sample, in-sample by construction. It supports the baseline PD as an order of magnitude; in stress it shows that the homogeneous 30-day projection does not reproduce the timing of the events. It says nothing about predictive power, which is the question of the out-of-time backtest.
 
 # %% [markdown]
 # ---
-# # Part 2: LGD and ECL for the three retained alternatives, LGD1, LGD6 and LGD7
+# # Part 2: LGD and ECL for the three retained alternatives, LGD1, LGD2 and LGD3
 #
-# The main flow keeps three ways of measuring the loss given a liquidation event: **LGD1** (internal code `V1`), **LGD6** (`V1t`) and **LGD7** (`V7t`). They share the exposure and differ only in how the 1-day price shock enters the LGD formula: LGD1 and LGD6 use the unconditional (static) loss distribution of notebook 03, LGD7 its GARCH-EVT conditional version for the day after $t$. A fourth column, **LGD1-cond** (`V1c`), is not a candidate: it is the LGD1 formula evaluated at the conditional ES price shock and exists only to split the step from LGD1 to LGD7 into its two effects (Section 8.3). The other variants that were studied (V0, V1nb, V2, V3, V3b, V4, their tail-averaged twins and the de-peg sensitivities) are collected in the **Appendix**. Section 10 exports the **19 variants** of the previous flow under their internal codes (`ecl_variants_not_for_prod.csv`, unchanged) and, in a second file, the main results (`ecl_main_not_for_prod.csv`). The tables and plots of the main flow use the display names of `VARIANT_LABELS`.
+# The main flow keeps three ways of measuring the severity at a liquidation event under a conservative tail assumption: **LGD1** (internal code `V1`, the reference), **LGD2** (`V1t`, the unconditional comparison) and **LGD3** (`V7t`, the **main specification**). They share the exposure and differ only in how the 1-day price shock enters the LGD formula: LGD1 and LGD2 use the unconditional (static) loss distribution of notebook 03, LGD3 its GARCH-EVT conditional version for the day after $t$. A fourth column, **LGD1-cond** (`V1c`), is not a candidate: it is the LGD1 formula evaluated at the conditional ES price shock and exists only to split the step from LGD1 to LGD3 into its two effects (Section 8.3). The other variants that were studied (V0, V1nb, V2, V3, V3b, V4, their tail-averaged twins and the de-peg sensitivities) are collected in the **Appendix**. Section 10 exports the **19 variants** of the previous flow under their internal codes (`ecl_variants_not_for_prod.csv`, unchanged) and, in a second file, the main results (`ecl_main_not_for_prod.csv`). The tables and plots of the main flow use the display names of `VARIANT_LABELS`.
 #
 # Every number below still depends on choices that are open (the ES level, the comonotonic aggregation, the LT and LB weighting). The alternatives share:
 #
-# - $\mathrm{EAD}_w$ = `total_debt_usd` at $t$; $\mathrm{PD}_w$ = the 30-day PD of the state of wallet $w$ at $t$, for the wallets in `S2`-`S6`, under **two estimators**: the empirical one (Section 4.1) and the credibility one (Section 4.2); the credibility PD is the main one. Wallets already in `S7` at $t$ have $\mathrm{PD}_w = 1$ and sit on a separate line.
+# - $\mathrm{EAD}_w$ = `total_debt_usd` at $t$; $\mathrm{PD}_w$ = the 30-day PD of the state of wallet $w$ at $t$, for the wallets in `S2`-`S6`, under **three estimators**: the empirical one (Section 4.1) and the two credibility ones (Section 4.2: common $k$; Section 4.2.1: wallets as periods), which are both main estimators. Wallets already in `S7` at $t$ have $\mathrm{PD}_w = 1$ and are reported apart from the prospective totals (Section 7.2).
 # - $\mathrm{ECL}_w = \mathrm{EAD}_w \cdot \mathrm{PD}_w \cdot \mathrm{LGD}_w$.
 # - Collateral shares $s_k$ (value of collateral group $k$ over total collateral): `eth_core_usd` (ETH and ETH LSTs) $\to$ ETH shock; `wbtc_usd` $\to$ BTC shock; `uni_usd` $\to$ UNI shock; `link_usd` $\to$ LINK shock; `stable_usd` $\to$ 0 (parity). **LST shock = ETH shock** (decision). **Comonotonic shocks**: all assets fall simultaneously, each by its own expected shortfall (a conservative, explicit assumption that replaces copulas).
 # - The LT and LB of each wallet are the collateral-weighted `lt_w` and `lb_w` exported by notebook 02 (from `src.utils.protocol_params`, day by day); this weighting is an assumption still to be confirmed.
@@ -965,35 +976,41 @@ plt.show()
 # | Alternative | Definition |
 # |---|---|
 # | **LGD1** (`V1`) | $\mathrm{LGD} = \max\!\big(0,\, 1 - \tfrac{HF_{entry}}{LT_w}\, \tfrac{\sum_k s_k (1-\text{shock}_k)}{1+LB_w}\big)$ with $HF_{entry} = 1$ and the **ES 99% price shock** $\mathbb{E}[1-e^{-X}\mid X>\mathrm{VaR}_{99\%}]$ of a 1-day loss $X$, evaluated in the LGD formula (plug-in) |
-# | **LGD6** (`V1t`) | The same shock, $HF_{entry}$ and parameters as LGD1, but the LGD is **averaged over the comonotonic tail** $u \in (0.99, 1)$ instead of evaluated at the mean tail shock: $\frac{1}{1-p}\int_p^1 \mathrm{LGD}_w\big(s_1(u), \dots, s_K(u)\big)\,du = ES_p(\mathrm{LGD}_w)$, the **ES of the loss** |
-# | **LGD7** (`V7t`) | LGD6 on the **conditional** quantiles of the one-day loss of the day after $t$ (GARCH(1,1) with the tail of the standardised residuals fitted by POT/GPD, McNeil and Frey 2000; notebook 03, Section 19): the price shock at node $u$ is $\tilde s_k(u) = 1 - \exp\{-[\mu_{t+1,k} + \sigma_{t+1,k}\, z_k(u)]\}$, with $z_k(u)$ the residual quantile and $(\mu_{t+1,k}, \sigma_{t+1,k})$ the one-step forecast made with the information at 00:00 UTC of $t$; then $\mathrm{LGD}^{(7)}_w = \frac{1}{1-p}\int_p^1 \mathrm{LGD}_w\big(\tilde s_1(u), \dots, \tilde s_K(u)\big)\,du$. Same $HF_{entry}$, $LT_w$, $LB_w$, comonotonic coupling and LST rule as LGD6 |
-# | *LGD1-cond* (`V1c`, decomposition only) | LGD1 formula at the **conditional ES price shock** $\bar s_k = \frac{1}{1-p}\int_p^1 \tilde s_k(u)\,du$ (the mean of the nodes of LGD7) |
+# | **LGD2** (`V1t`) | The same shock, $HF_{entry}$ and parameters as LGD1, but the LGD is **averaged over the comonotonic tail** $u \in (0.99, 1)$ instead of evaluated at the mean tail shock: $\frac{1}{1-p}\int_p^1 \mathrm{LGD}_w\big(s_1(u), \dots, s_K(u)\big)\,du = ES_p(\mathrm{LGD}_w)$, the **ES of the loss** |
+# | **LGD3** (`V7t`) | LGD2 on the **conditional** quantiles of the one-day loss of the day after $t$ (GARCH(1,1) with the tail of the standardised residuals fitted by POT/GPD, McNeil and Frey 2000; notebook 03, Section 19): the price shock at node $u$ is $\tilde s_k(u) = 1 - \exp\{-[\mu_{t+1,k} + \sigma_{t+1,k}\, z_k(u)]\}$, with $z_k(u)$ the residual quantile and $(\mu_{t+1,k}, \sigma_{t+1,k})$ the one-step forecast made with the information at 00:00 UTC of $t$; then $\mathrm{LGD}^{(3)}_w = \frac{1}{1-p}\int_p^1 \mathrm{LGD}_w\big(\tilde s_1(u), \dots, \tilde s_K(u)\big)\,du$. Same $HF_{entry}$, $LT_w$, $LB_w$, comonotonic coupling and LST rule as LGD2 |
+# | *LGD1-cond* (`V1c`, decomposition only) | LGD1 formula at the **conditional ES price shock** $\bar s_k = \frac{1}{1-p}\int_p^1 \tilde s_k(u)\,du$ (the mean of the nodes of LGD3) |
 #
-# **Why LGD1 and LGD6 condition on the liquidation event.** If the position is liquidated when $HF = 1$, then $C/D = HF_{entry}/LT_w$. A liquidation repays debt $x$ and seizes $x(1+LB)$ of collateral, which improves $C/D$ if $C/D > 1+LB$ and worsens it if $C/D < 1+LB$; the threshold does not depend on whether the liquidation is partial or total. The 1-day ES shock hits the collateral between the trigger and the liquidation. With the 30-day PD this is coherent: the PD already contains the price path up to the trigger, and a 30-day shock in the LGD would count it twice.
+# **Why the LGD is evaluated at the liquidation trigger.** If the position is liquidated when $HF = 1$, then $C/D = HF_{entry}/LT_w$. A liquidation repays debt $x$ and seizes $x(1+LB)$ of collateral, which improves $C/D$ if $C/D > 1+LB$ and worsens it if $C/D < 1+LB$; the threshold does not depend on whether the liquidation is partial or total. The 1-day ES shock hits the collateral between the trigger and the liquidation. With the 30-day PD this is coherent: the PD already contains the price path up to the trigger, and a 30-day shock in the LGD would count it twice.
 #
-# **Plug-in (LGD1) versus tail-averaged (LGD6) LGD.** With $c_w = HF_{entry}/(LT_w(1+LB_w))$ and the portfolio shock $S_w = \sum_k s_k\,\text{shock}_k$, the LGD1 formula is a stop-loss on the shock: $\mathrm{LGD}_w = c_w\,(S_w - s^*_w)^+$ with priority $s^*_w = 1 - 1/c_w$. LGD1 plugs the **mean** tail shock into that convex payoff; by Jensen's inequality $\mathbb{E}[(S_w - s^*_w)^+ \mid \text{tail}] \ge (\mathbb{E}[S_w \mid \text{tail}] - s^*_w)^+$, and the gap is largest exactly where LGD1 is zero: a mean shock just below the break-even although part of the tail lies beyond it. LGD6 averages the LGD over the tail nodes $u_j$ of notebook 03 (Section 24.3), with every asset at the same quantile $u$ (comonotonic). Because the LGD is non-decreasing in $u$, the result is the ES of the loss, $ES_p(\mathrm{LGD}_w)$, and the comonotonic coupling remains the conservative bound. Two caveats: most of the tail-averaged LGD comes from quantiles beyond $u = 0.999$, an extrapolation of the GPD beyond the 730 observations (notebook 03 reports the share), and every wallet gets a positive LGD, because a GPD with $\xi > 0$ has no upper bound.
+# **Plug-in (LGD1) versus tail-averaged (LGD2) LGD.** With $c_w = HF_{entry}/(LT_w(1+LB_w))$ and the portfolio shock $S_w = \sum_k s_k\,\text{shock}_k$, the LGD1 formula is a stop-loss on the shock: $\mathrm{LGD}_w = c_w\,(S_w - s^*_w)^+$ with priority $s^*_w = 1 - 1/c_w$. LGD1 plugs the **mean** tail shock into that convex payoff; by Jensen's inequality $\mathbb{E}[(S_w - s^*_w)^+ \mid \text{tail}] \ge (\mathbb{E}[S_w \mid \text{tail}] - s^*_w)^+$, and the gap is largest exactly where LGD1 is zero: a mean shock just below the break-even although part of the tail lies beyond it. LGD2 averages the LGD over the tail nodes $u_j$ of notebook 03 (Section 24.3), with every asset at the same quantile $u$ (comonotonic). Because the LGD is non-decreasing in $u$, the result is the ES of the loss, $ES_p(\mathrm{LGD}_w)$, and the comonotonic coupling remains the conservative bound. Two caveats: most of the tail-averaged LGD comes from quantiles beyond $u = 0.999$, an extrapolation of the GPD beyond the 730 observations (notebook 03 reports the share), and every wallet gets a positive LGD, because a GPD with $\xi > 0$ has no upper bound.
 #
-# **From LGD1 to LGD7: two effects and two paths.** (a) The *second Jensen* effect: plugging the mean tail shock into a convex payoff understates the average payoff (LGD1 $\to$ LGD6 under the unconditional law, LGD1-cond $\to$ LGD7 under the conditional one). (b) The *point-in-time* effect: the conditional law is scaled by the volatility forecast of the valuation date, $\sigma_{t+1}$, instead of the volatility averaged over the 730-day window (LGD1 $\to$ LGD1-cond at the plug-in level, LGD6 $\to$ LGD7 at the tail-average level, where the step also contains the Jensen effect under the conditional law). Both paths add up to the same total, $\mathrm{LGD7} - \mathrm{LGD1}$; Section 8.3 reports them side by side. **Caveat of LGD7:** $\sigma_{t+1}$ is the volatility of the day after $t$, whereas the PD covers 30 days; Section 8.4 is a sensitivity that weights the GARCH variance term structure by the first-passage distribution of the chain.
+# **From LGD1 to LGD3: two effects and two paths.** (a) The *second Jensen* effect: plugging the mean tail shock into a convex payoff understates the average payoff (LGD1 $\to$ LGD2 under the unconditional law, LGD1-cond $\to$ LGD3 under the conditional one). (b) The *point-in-time* effect: the conditional law is scaled by the volatility forecast of the valuation date, $\sigma_{t+1}$, instead of the volatility averaged over the 730-day window (LGD1 $\to$ LGD1-cond at the plug-in level, LGD2 $\to$ LGD3 at the tail-average level, where the step also contains the Jensen effect under the conditional law). Both paths add up to the same total, $\mathrm{LGD3} - \mathrm{LGD1}$; Section 8.3 reports them side by side. **Caveat of LGD3:** $\sigma_{t+1}$ is the volatility of the day after $t$, whereas the PD covers 30 days; Section 8.4 (LGD3-$\tau$) prices the loss at the volatility of each day $\tau$ of the horizon and weights the days by the first-passage distribution of the chain.
 
 # %%
 # display names of the retained alternatives (V1c is the decomposition column); the exports keep the internal codes
-VARIANT_LABELS = {"V1": "LGD1", "V1t": "LGD6", "V7t": "LGD7", "V1c": "LGD1-cond"}
+VARIANT_LABELS = {"V1": "LGD1", "V1t": "LGD2", "V7t": "LGD3", "V1c": "LGD1-cond"}
 MAIN_VARIANTS = ["V1", "V1t", "V7t"]  # internal codes of the three candidates, in display order
 DECOMPOSITION_VARIANT = "V1c"
 NEW_VARIANTS = ["V7t", "V1c"]  # not part of VARIANT_ORDER: they never enter the 19-variant export of Section 10
 UNCONDITIONAL_VARIANTS = ["V1", "V1t"]  # computed in Section 6.3 from the unconditional nodes of notebook 03
-PD_ESTIMATORS = {"empirical": "pd_point", "credibility": "pd_cred"}  # estimator -> column of the valuation frame
-PD_BOUND_COLUMNS = {"empirical": ("pd_low", "pd_point", "pd_high"), "credibility": ("pd_cred_low", "pd_cred", "pd_cred_high")}
-MAIN_ESTIMATOR = "credibility"
+PD_ESTIMATORS = {"empirical": "pd_point", "credibility": "pd_cred", "credibility_wallets": "pd_cred_wallets"}  # estimator -> column of the valuation frame; credibility = common k, credibility_wallets = wallets as periods
+PD_BOUND_COLUMNS = {
+    "empirical": ("pd_low", "pd_point", "pd_high"),
+    "credibility": ("pd_cred_low", "pd_cred", "pd_cred_high"),
+    "credibility_wallets": ("pd_cred_wallets_low", "pd_cred_wallets", "pd_cred_wallets_high"),
+}
+CREDIBILITY_ESTIMATORS = ["credibility", "credibility_wallets"]  # the two main credibility estimators, shown side by side everywhere
+CREDIBILITY_SEGMENTS = {"credibility": credibility, "credibility_wallets": credibility_wallets}  # estimator -> validated segments of Sections 4.2 and 4.2.1
+ESTIMATOR_LABELS = {"empirical": "empirical", "credibility": "credibility, common k", "credibility_wallets": "credibility, wallets as periods"}  # display names
 
 # %% [markdown]
-# ## 6. LGD1, LGD6 and LGD7 by wallet
+# ## 6. LGD1, LGD2 and LGD3 by wallet
 #
 # ### 6.1 Shocks and break-even table
 #
 # The shocks are the ES **price** shocks ($1 - e^{-L}$ conditioned on the tail, `es_price_shock`) of notebook 03, at ES 99% and one day (closed form, checked against the notebook-03 base export). The break-even table gives, for a wallet entirely in one asset, the shock at which a liquidation at $HF_{entry}=1$ starts to lose money: $1 - LT$ without bonus and $1 - LT(1+LB)$ with bonus. If the ES is below the break-even shock with bonus, the LGD1 of that asset is exactly 0.
 #
-# LGD6 uses, for the same specification, the price shock of every asset at the tail nodes $u_j$ of notebook 03 (`tail_node_matrix`, one column per node, with the stablecoins at 0 and the LSTs at the ETH shock). The mean over the nodes must reproduce the ES price shock within `TAIL_NODE_TOLERANCE`, and the shocks must not decrease along the tail. LGD7 uses the `garch_evt` nodes of the same file (selected with the `method` argument of `tail_node_matrix`; Section 6.4). The other shock specifications, used only by the discarded variants (ES 99.5%, ES 99.9%, horizons of 3 and 5 days), are validated and tabulated in Appendix A.1.
+# LGD2 uses, for the same specification, the price shock of every asset at the tail nodes $u_j$ of notebook 03 (`tail_node_matrix`, one column per node, with the stablecoins at 0 and the LSTs at the ETH shock). The mean over the nodes must reproduce the ES price shock within `TAIL_NODE_TOLERANCE`, and the shocks must not decrease along the tail. LGD3 uses the `garch_evt` nodes of the same file (selected with the `method` argument of `tail_node_matrix`; Section 6.4). The other shock specifications, used only by the discarded variants (ES 99.5%, ES 99.9%, horizons of 3 and 5 days), are validated and tabulated in Appendix A.1.
 
 # %%
 GROUP_ASSET = {"eth_core_usd": "ETH", "wbtc_usd": "BTC", "uni_usd": "UNI", "link_usd": "LINK", "stable_usd": None}
@@ -1009,7 +1026,7 @@ SHOCK_SPECS = {
     "ES99_h5": (0.99, 5, "monte_carlo"),
 }
 
-MAIN_SHOCK_SPECS = ["ES99_h1"]  # LGD1 and LGD6; the other specifications only feed the discarded variants of the Appendix
+MAIN_SHOCK_SPECS = ["ES99_h1"]  # LGD1 and LGD2; the other specifications only feed the discarded variants of the Appendix
 
 
 def asset_shocks(scenario: str, spec: str) -> pd.Series:
@@ -1055,7 +1072,7 @@ def tail_node_matrix(scenario: str, spec: str, method: str | None = None) -> np.
     """Price shock of the five collateral groups at the tail nodes of a specification, shape (5, n_nodes); stablecoins at 0.
 
     The file mixes the unconditional nodes (``closed_form``, ``monte_carlo``) and the GARCH-EVT conditional nodes (``garch_evt``): the rows are always
-    filtered by ``method``, that of the specification unless ``method`` overrides it (LGD7 uses ``method="garch_evt"`` with the confidence level and horizon of ES99_h1).
+    filtered by ``method``, that of the specification unless ``method`` overrides it (LGD3 uses ``method="garch_evt"`` with the confidence level and horizon of ES99_h1).
     """
     confidence, horizon, spec_method = SHOCK_SPECS[spec]
     method = spec_method if method is None else method
@@ -1107,7 +1124,7 @@ def shock_summary(specs: list[str]) -> pd.DataFrame:
     return pd.DataFrame(rows).set_index(["scenario", "spec"])[["method", "ETH", "BTC", "UNI", "LINK", "out-of-sample"]]
 
 
-print("\nES price shocks used by LGD1 and LGD6 (fraction of the price lost):")
+print("\nES price shocks used by LGD1 and LGD2 (fraction of the price lost):")
 display(shock_summary(MAIN_SHOCK_SPECS).style.format({a: "{:.4f}" for a in ["ETH", "BTC", "UNI", "LINK"]}))
 
 breakeven_check = breakeven.copy()
@@ -1122,9 +1139,9 @@ display(breakeven_check.set_index(["scenario", "aave_symbol"]).drop(columns=["as
 # %% [markdown]
 # ### 6.2 LGD functions, with unit checks
 #
-# `lgd_at_entry` is LGD1 (its `bonus` switch and its `debt_move` argument are used only by the variants of the Appendix; their defaults leave LGD1 unchanged). `collateral_retention_nodes` gives the collateral retention at every tail node (with all assets at the same $u$) and `lgd_tail_average` is LGD6: `lgd_at_entry` at every node, averaged over the nodes. All return values in $[0, 1]$.
+# `lgd_at_entry` is LGD1 (its `bonus` switch and its `debt_move` argument are used only by the variants of the Appendix; their defaults leave LGD1 unchanged). `collateral_retention_nodes` gives the collateral retention at every tail node (with all assets at the same $u$) and `lgd_tail_average` is LGD2: `lgd_at_entry` at every node, averaged over the nodes. All return values in $[0, 1]$.
 #
-# The unit checks tie the code to the break-even table, on synthetic wallets entirely in one asset. LGD1 is positive exactly when the ES shock exceeds `breakeven_with_bonus`. LGD6 is positive for every symbol and never below LGD1 (Jensen); when every node is set to the mean shock, LGD6 equals LGD1 exactly; and with $HF_{entry} = 0.5$, where $s^* < 0$ and the LGD is linear over the whole tail, LGD6 equals LGD1 within the node tolerance. The checks of the bonus switch and of the debt move are in Appendix A.3.
+# The unit checks tie the code to the break-even table, on synthetic wallets entirely in one asset. LGD1 is positive exactly when the ES shock exceeds `breakeven_with_bonus`. LGD2 is positive for every symbol and never below LGD1 (Jensen); when every node is set to the mean shock, LGD2 equals LGD1 exactly; and with $HF_{entry} = 0.5$, where $s^* < 0$ and the LGD is linear over the whole tail, LGD2 equals LGD1 within the node tolerance. The checks of the bonus switch and of the debt move are in Appendix A.3.
 
 # %%
 def collateral_retention(frame: pd.DataFrame, shock_vectors: dict[str, np.ndarray]) -> np.ndarray:
@@ -1174,28 +1191,28 @@ for _, row in breakeven.iterrows():
     unit_rows.append({"scenario": row["scenario"], "asset": row["aave_symbol"], "ES99 shock": shock, "LGD1 (V1)": lgd_bonus})
 print("Unit checks passed: LGD1 > 0 iff ES99 > break-even with bonus.")
 
-# LGD6: Jensen (LGD6 >= LGD1), collapse to LGD1 when every node equals the mean shock, and the linear region
+# LGD2: Jensen (LGD2 >= LGD1), collapse to LGD1 when every node equals the mean shock, and the linear region
 ASSET_GROUP = {asset: group for group, asset in GROUP_ASSET.items() if asset}
 for record, (_, row) in zip(unit_rows, breakeven.iterrows()):
     nodes = tail_nodes_by_spec["ES99_h1"][row["scenario"]][COLLATERAL_GROUPS.index(ASSET_GROUP[row["asset"]])]
     one = (np.array([1.0]), np.array([row["lt"]]), np.array([row["lb"]]))
     slack = TAIL_NODE_TOLERANCE / (row["lt"] * (1.0 + row["lb"]))
     lgd_tail = lgd_tail_average(*one, (1.0 - nodes)[None, :])[0]
-    assert lgd_tail > 0.0, f"{row['scenario']}/{row['aave_symbol']}: LGD6 must be positive (unbounded GPD tail)."
-    assert lgd_tail >= record["LGD1 (V1)"] - slack, f"{row['scenario']}/{row['aave_symbol']}: LGD6 below LGD1 (Jensen)."
+    assert lgd_tail > 0.0, f"{row['scenario']}/{row['aave_symbol']}: LGD2 must be positive (unbounded GPD tail)."
+    assert lgd_tail >= record["LGD1 (V1)"] - slack, f"{row['scenario']}/{row['aave_symbol']}: LGD2 below LGD1 (Jensen)."
     collapsed = np.full((1, len(nodes)), 1.0 - nodes.mean())
     assert abs(lgd_tail_average(*one, collapsed)[0] - lgd_at_entry(*one, np.array([1.0 - nodes.mean()]))[0]) < 1e-12, "Collapsed nodes must give LGD1."
     low_hf = (np.array([0.5]), np.array([row["lt"]]), np.array([row["lb"]]))  # s* < 0: the LGD is linear over the whole tail
     gap_linear = abs(lgd_tail_average(*low_hf, (1.0 - nodes)[None, :])[0] - lgd_at_entry(*low_hf, np.array([1.0 - record["ES99 shock"]]))[0])
-    assert gap_linear <= 0.5 * slack + 1e-12, f"{row['scenario']}/{row['aave_symbol']}: LGD6 differs from LGD1 in the linear region ({gap_linear:.2e})."
-    record["LGD6 (V1t)"] = lgd_tail
-print("Unit checks passed: single-asset LGD6 > 0 and LGD6 >= LGD1; collapsed nodes give LGD1; in the linear region (HF_entry = 0.5) LGD6 = LGD1 within the node tolerance.")
+    assert gap_linear <= 0.5 * slack + 1e-12, f"{row['scenario']}/{row['aave_symbol']}: LGD2 differs from LGD1 in the linear region ({gap_linear:.2e})."
+    record["LGD2 (V1t)"] = lgd_tail
+print("Unit checks passed: single-asset LGD2 > 0 and LGD2 >= LGD1; collapsed nodes give LGD1; in the linear region (HF_entry = 0.5) LGD2 = LGD1 within the node tolerance.")
 display(pd.DataFrame(unit_rows).set_index(["scenario", "asset"]).style.format("{:.4f}"))
 
 # %% [markdown]
-# ### 6.3 LGD1 and LGD6 of every wallet
+# ### 6.3 LGD1 and LGD2 of every wallet
 #
-# Every wallet is given its PD under the two estimators (`pd_point`, `pd_low`, `pd_high` for the empirical one of Section 4.1; `pd_cred`, `pd_cred_low`, `pd_cred_high` for the credibility one of Section 4.2; both are 1 for the wallets already in `S7`). Wallets in `S2`-`S6` take $HF_{entry} = 1$. Wallets already in `S7` at $t$ take their own entry, $HF_{entry} = \min(1, HF_{observed})$ (the entry has already happened, so no distribution is needed). LGD6 uses the same $HF_{entry}$, $LT_w$ and $LB_w$ as LGD1, with the LGD averaged over the tail nodes. Assertions: $0 \le \mathrm{LGD}_w \le 1$, no missing value, and LGD6 at least as large as LGD1 (Jensen) up to the node tolerance. The tables give the EAD-weighted mean LGD and the share of wallets with $\mathrm{LGD} > 0$ by scenario $\times$ profile $\times$ state.
+# Every wallet is given its PD under the three estimators (`pd_point`, `pd_low`, `pd_high` for the empirical one of Section 4.1; `pd_cred`, `pd_cred_low`, `pd_cred_high` for the credibility one with common $k$ of Section 4.2; `pd_cred_wallets`, `pd_cred_wallets_low`, `pd_cred_wallets_high` for the credibility one with wallets as periods of Section 4.2.1; all are 1 for the wallets already in `S7`). Wallets in `S2`-`S6` take $HF_{entry} = 1$. Wallets already in `S7` at $t$ take their own entry, $HF_{entry} = \min(1, HF_{observed})$ (the entry has already happened, so no distribution is needed). LGD2 uses the same $HF_{entry}$, $LT_w$ and $LB_w$ as LGD1, with the LGD averaged over the tail nodes. Assertions: $0 \le \mathrm{LGD}_w \le 1$, no missing value, and LGD2 at least as large as LGD1 (Jensen) up to the node tolerance. The tables give the EAD-weighted mean LGD and the share of wallets with $\mathrm{LGD} > 0$ by scenario $\times$ profile $\times$ state.
 
 # %%
 # ---- PD of every wallet --------------------------------------------------------------------------------
@@ -1220,9 +1237,21 @@ cred_columns = ["pd_cred", "pd_cred_low", "pd_cred_high"]
 assert valuation.loc[~is_s7, cred_columns].notna().all().all(), "A wallet in S2-S6 has no credibility PD."
 valuation.loc[is_s7, cred_columns] = 1.0
 assert valuation[cred_columns].notna().all().all() and (valuation[cred_columns] >= 0).all().all() and (valuation[cred_columns] <= 1).all().all()
-print(f"Credibility PD attached to {len(valuation):,} valuation wallets (S7 at valuation: PD = 1); mean PD over S2-S6, empirical {valuation.loc[~is_s7, 'pd_point'].mean():.4f}, credibility {valuation.loc[~is_s7, 'pd_cred'].mean():.4f}.")
+credw_lookup = pd.concat(
+    {segment: entry["table"][["z", "pd30_cred", "pd30_cred_lo", "pd30_cred_hi"]] for segment, entry in credibility_wallets.items()},
+    names=["scenario", "profile"],
+).reset_index().rename(columns={"z": "z_cred_wallets", "pd30_cred": "pd_cred_wallets", "pd30_cred_lo": "pd_cred_wallets_low", "pd30_cred_hi": "pd_cred_wallets_high"})
+valuation = valuation.merge(credw_lookup, on=["scenario", "profile", "state"], how="left", validate="many_to_one")
+credw_columns = ["pd_cred_wallets", "pd_cred_wallets_low", "pd_cred_wallets_high"]
+assert valuation.loc[~is_s7, credw_columns].notna().all().all(), "A wallet in S2-S6 has no PD with the wallets estimator."
+valuation.loc[is_s7, credw_columns] = 1.0
+assert valuation[credw_columns].notna().all().all() and (valuation[credw_columns] >= 0).all().all() and (valuation[credw_columns] <= 1).all().all()
+print(
+    f"Credibility PD attached to {len(valuation):,} valuation wallets (S7 at valuation: PD = 1); mean PD over S2-S6: empirical {valuation.loc[~is_s7, 'pd_point'].mean():.4f}, "
+    f"credibility (common k) {valuation.loc[~is_s7, 'pd_cred'].mean():.4f}, credibility (wallets as periods) {valuation.loc[~is_s7, 'pd_cred_wallets'].mean():.4f}."
+)
 
-# ---- LGD1 (V1) and LGD6 (V1t) of every wallet ------------------------------------------------------------
+# ---- LGD1 (V1) and LGD2 (V1t) of every wallet ------------------------------------------------------------
 shock_by_spec = {spec: {scenario: group_shock_vector(scenario, spec) for scenario in SCENARIOS} for spec in MAIN_SHOCK_SPECS}
 retention = {spec: collateral_retention(valuation, vectors) for spec, vectors in shock_by_spec.items()}
 assert all((r > 0).all() and (r <= 1 + 1e-12).all() for r in retention.values())
@@ -1234,7 +1263,7 @@ lgd: dict[str, np.ndarray] = {}
 lgd["V1"] = lgd_at_entry(hf_entry_v1, lt_w, lb_w, retention["ES99_h1"])  # LGD1: plug-in of the ES99 shock
 retention_nodes = collateral_retention_nodes(valuation, tail_nodes_by_spec["ES99_h1"])
 assert np.allclose(retention_nodes.mean(axis=1), retention["ES99_h1"], rtol=0.0, atol=TAIL_NODE_TOLERANCE), "ES99_h1: node retention != retention."
-lgd["V1t"] = lgd_tail_average(hf_entry_v1, lt_w, lb_w, retention_nodes)  # LGD6: ES of the loss over the tail
+lgd["V1t"] = lgd_tail_average(hf_entry_v1, lt_w, lb_w, retention_nodes)  # LGD2: ES of the loss over the tail
 del retention_nodes
 
 for variant in UNCONDITIONAL_VARIANTS:
@@ -1243,8 +1272,8 @@ for variant in UNCONDITIONAL_VARIANTS:
     assert (values >= 0).all() and (values <= 1 + 1e-12).all(), f"{variant}: LGD outside [0, 1]."
 # tail-averaged LGD against its plug-in twin: Jensen (slack = node tolerance x 1 / (LT (1 + LB)))
 node_slack = TAIL_NODE_TOLERANCE / (lt_w * (1.0 + lb_w))
-assert (lgd["V1t"] >= lgd["V1"] - node_slack).all(), "LGD6 below LGD1: Jensen's inequality fails."
-print("LGD assertions passed for LGD1 and LGD6: finite, 0 <= LGD <= 1, and LGD6 >= LGD1 (Jensen).")
+assert (lgd["V1t"] >= lgd["V1"] - node_slack).all(), "LGD2 below LGD1: Jensen's inequality fails."
+print("LGD assertions passed for LGD1 and LGD2: finite, 0 <= LGD <= 1, and LGD2 >= LGD1 (Jensen).")
 
 # ---- aggregation helper --------------------------------------------------------------------------------
 LINE_ORDER = TRANSIENT_STATES + ["S2-S6", "S7", "ALL"]
@@ -1290,7 +1319,7 @@ def aggregate_variant(frame: pd.DataFrame, lgd_values: np.ndarray, pd_column: st
     return pd.concat(out)
 
 
-variant_tables = {variant: aggregate_variant(valuation, lgd[variant]) for variant in UNCONDITIONAL_VARIANTS}  # empirical PD; LGD7 and LGD1-cond are added in Section 6.4
+variant_tables = {variant: aggregate_variant(valuation, lgd[variant]) for variant in UNCONDITIONAL_VARIANTS}  # empirical PD; LGD3 and LGD1-cond are added in Section 6.4
 wallet_ecl: dict[str, np.ndarray] = {}  # wallet-level ECL per variant, filled by check_variant_ecl (Section 7 and the Appendix)
 
 
@@ -1307,21 +1336,21 @@ def display_lgd_by_state(variants: list[str], labels: dict[str, str]) -> None:
 
 
 # %% [markdown]
-# ### 6.4 LGD7 and LGD1-cond: the GARCH-EVT conditional tail
+# ### 6.4 LGD3 and LGD1-cond: the GARCH-EVT conditional tail
 #
 # `evt_garch_params_not_for_prod.csv` (notebook 03, Section 24.4) has one row per scenario and asset with the GARCH(1,1) parameters, the one-step forecast $(\mu_{t+1}, \sigma_{t+1})$ of the loss of the day after $t$ (daily log-loss units), the long-run volatility, the conditional risk measures and `es99_price_shock_cond`, the **conditional ES price shock**: the mean of the 1,000 `garch_evt` nodes $\tilde s(u_j) = 1 - \exp\{-[\mu_{t+1} + \sigma_{t+1} z(u_j)]\}$ of `evt_tail_shock_nodes_not_for_prod.csv` (Section 24.3 of notebook 03). Notebook 04 does not re-estimate the model; it reads and checks it:
 #
 # - the parameter file has the 8 rows (2 scenarios $\times$ 4 assets), finite positive volatilities, $\alpha + \beta < 1$ and $\sigma_{LR}^2 (1 - \alpha - \beta) = \omega / 100^2$;
-# - the `garch_evt` nodes (selected with `tail_node_matrix(..., method="garch_evt")`) have the same shape as the unconditional ones, a **node mean per asset equal to `es99_price_shock_cond` within `TAIL_NODE_TOLERANCE` ($10^{-4}$)**, non-decreasing shocks along the tail and stablecoins at 0; LSTs take the ETH nodes, as in LGD6.
+# - the `garch_evt` nodes (selected with `tail_node_matrix(..., method="garch_evt")`) have the same shape as the unconditional ones, a **node mean per asset equal to `es99_price_shock_cond` within `TAIL_NODE_TOLERANCE` ($10^{-4}$)**, non-decreasing shocks along the tail and stablecoins at 0; LSTs take the ETH nodes, as in LGD2.
 #
-# **Wallet level.** LGD7 = `lgd_tail_average` on the conditional nodes (same $HF_{entry}$, $LT_w$, $LB_w$ as LGD1 and LGD6); LGD1-cond = `lgd_at_entry` with the retention computed from `es99_price_shock_cond`. Assertions: finite, $0 \le \mathrm{LGD} \le 1$, $\mathrm{LGD7} \ge 0$, and LGD7 at least as large as LGD1-cond (Jensen on the conditional tail, up to the node tolerance). **Unit check against notebook 03:** for a wallet entirely in one asset (the LT and LB of its own reserve: WETH, WBTC, UNI, LINK), LGD1-cond and LGD7 must reproduce `lgd1_cond_hf1` and `lgd7_hf1` of the export ($10^{-9}$).
+# **Wallet level.** LGD3 = `lgd_tail_average` on the conditional nodes (same $HF_{entry}$, $LT_w$, $LB_w$ as LGD1 and LGD2); LGD1-cond = `lgd_at_entry` with the retention computed from `es99_price_shock_cond`. Assertions: finite, $0 \le \mathrm{LGD} \le 1$, $\mathrm{LGD3} \ge 0$, and LGD3 at least as large as LGD1-cond (Jensen on the conditional tail, up to the node tolerance). **Unit check against notebook 03:** for a wallet entirely in one asset (the LT and LB of its own reserve: WETH, WBTC, UNI, LINK), LGD1-cond and LGD3 must reproduce `lgd1_cond_hf1` and `lgd3_hf1` of the export ($10^{-9}$).
 #
 # The first table shows what the conditioning does to the shock: unconditional ES price shock, conditional one, and $\sigma_{t+1}/\sigma_{LR}$ (above 1: the valuation date is more volatile than the average of the window). The second one gives the single-asset LGD at $HF_{entry} = 1$ of the four alternatives; as it depends only on the exports of notebook 03 and on the Aave parameters, it is not a sample result.
 
 # %%
 REQUIRED_GARCH_COLUMNS = [
     "scenario", "asset", "mu_next", "sigma_next", "sigma_lr_daily", "persistence", "omega", "var99_cond", "es99_price_shock_cond",
-    "lgd1_cond_hf1", "lgd7_hf1",
+    "lgd1_cond_hf1", "lgd3_hf1",
 ]  # fmt: skip
 GARCH_SYMBOL_ASSET = {"WETH": "ETH", "WBTC": "BTC", "UNI": "UNI", "LINK": "LINK"}  # reserves used by notebook 03 for its single-asset LGD
 GARCH_UNIT_TOLERANCE = 1e-9
@@ -1358,21 +1387,21 @@ print(
     f"(max gap {max(node_gaps.values()):.2e}); non-decreasing along the tail; stablecoins at 0, LSTs at the ETH nodes."
 )
 
-# ---- wallet-level LGD1-cond and LGD7 ---------------------------------------------------------------------------
+# ---- wallet-level LGD1-cond and LGD3 ---------------------------------------------------------------------------
 retention_cond = collateral_retention(valuation, garch_shock_by_scenario)
 assert (retention_cond > 0).all() and (retention_cond <= 1 + 1e-12).all()
 lgd["V1c"] = lgd_at_entry(hf_entry_v1, lt_w, lb_w, retention_cond)  # LGD1-cond: plug-in of the conditional ES price shock
 retention_nodes_garch = collateral_retention_nodes(valuation, garch_nodes)
 assert np.allclose(retention_nodes_garch.mean(axis=1), retention_cond, rtol=0.0, atol=TAIL_NODE_TOLERANCE), "garch_evt node retention != conditional retention."
-lgd["V7t"] = lgd_tail_average(hf_entry_v1, lt_w, lb_w, retention_nodes_garch)  # LGD7: ES of the loss over the conditional tail
+lgd["V7t"] = lgd_tail_average(hf_entry_v1, lt_w, lb_w, retention_nodes_garch)  # LGD3: ES of the loss over the conditional tail
 del retention_nodes_garch
 for variant in NEW_VARIANTS:
     values = lgd[variant]
     assert values.shape == (len(valuation),) and np.isfinite(values).all(), f"{variant}: invalid LGD."
     assert (values >= 0).all() and (values <= 1 + 1e-12).all(), f"{variant}: LGD outside [0, 1]."
-assert (lgd["V7t"] >= 0).all(), "LGD7 must be non-negative."
-assert (lgd["V7t"] >= lgd["V1c"] - node_slack).all(), "LGD7 below LGD1-cond: Jensen's inequality fails on the conditional tail."
-print("LGD assertions passed for LGD7 and LGD1-cond: finite, 0 <= LGD <= 1, LGD7 >= 0 and LGD7 >= LGD1-cond (Jensen on the conditional tail).")
+assert (lgd["V7t"] >= 0).all(), "LGD3 must be non-negative."
+assert (lgd["V7t"] >= lgd["V1c"] - node_slack).all(), "LGD3 below LGD1-cond: Jensen's inequality fails on the conditional tail."
+print("LGD assertions passed for LGD3 and LGD1-cond: finite, 0 <= LGD <= 1, LGD3 >= 0 and LGD3 >= LGD1-cond (Jensen on the conditional tail).")
 
 # ---- single-asset unit check against the notebook-03 export, and the tables ---------------------------------------
 single_rows, shock_rows = [], []
@@ -1382,19 +1411,19 @@ for record, (_, row) in zip(unit_rows, breakeven.iterrows()):
     nodes = garch_nodes[row["scenario"]][group_idx]
     one = (np.array([1.0]), np.array([row["lt"]]), np.array([row["lb"]]))
     lgd1_cond = float(lgd_at_entry(*one, np.array([1.0 - shock_cond]))[0])
-    lgd7 = float(lgd_tail_average(*one, (1.0 - nodes)[None, :])[0])
+    lgd3 = float(lgd_tail_average(*one, (1.0 - nodes)[None, :])[0])
     slack = TAIL_NODE_TOLERANCE / (row["lt"] * (1.0 + row["lb"]))
-    assert lgd7 >= 0.0 and lgd7 >= lgd1_cond - slack, f"{row['scenario']}/{row['aave_symbol']}: LGD7 below LGD1-cond."
+    assert lgd3 >= 0.0 and lgd3 >= lgd1_cond - slack, f"{row['scenario']}/{row['aave_symbol']}: LGD3 below LGD1-cond."
     gap = np.nan
     if row["aave_symbol"] in GARCH_SYMBOL_ASSET:
         exported = garch_params.loc[(garch_params["scenario"] == row["scenario"]) & (garch_params["asset"] == GARCH_SYMBOL_ASSET[row["aave_symbol"]])].iloc[0]
-        gap = max(abs(lgd1_cond - exported["lgd1_cond_hf1"]), abs(lgd7 - exported["lgd7_hf1"]))
-        assert gap <= GARCH_UNIT_TOLERANCE, f"{row['scenario']}/{row['aave_symbol']}: LGD1-cond / LGD7 differ from the notebook-03 export by {gap:.2e}."
+        gap = max(abs(lgd1_cond - exported["lgd1_cond_hf1"]), abs(lgd3 - exported["lgd3_hf1"]))
+        assert gap <= GARCH_UNIT_TOLERANCE, f"{row['scenario']}/{row['aave_symbol']}: LGD1-cond / LGD3 differ from the notebook-03 export by {gap:.2e}."
     single_rows.append(
         {"scenario": row["scenario"], "asset": row["aave_symbol"], "break-even (bonus)": row["breakeven_with_bonus"], "ES99 shock (uncond.)": record["ES99 shock"],
-         "ES99 shock (cond.)": shock_cond, "LGD1": record["LGD1 (V1)"], "LGD6": record["LGD6 (V1t)"], "LGD1-cond": lgd1_cond, "LGD7": lgd7, "gap vs notebook 03": gap}
+         "ES99 shock (cond.)": shock_cond, "LGD1": record["LGD1 (V1)"], "LGD2": record["LGD2 (V1t)"], "LGD1-cond": lgd1_cond, "LGD3": lgd3, "gap vs notebook 03": gap}
     )  # fmt: skip
-print("Unit check passed: single-asset LGD1-cond and LGD7 reproduce lgd1_cond_hf1 and lgd7_hf1 of notebook 03 (WETH, WBTC, UNI, LINK) within 1e-9.")
+print("Unit check passed: single-asset LGD1-cond and LGD3 reproduce lgd1_cond_hf1 and lgd3_hf1 of notebook 03 (WETH, WBTC, UNI, LINK) within 1e-9.")
 
 for scenario in SCENARIOS:
     shocks_uncond = asset_shocks(scenario, "ES99_h1")
@@ -1408,18 +1437,22 @@ print("\nConditional versus unconditional ES 99% price shock and the volatility 
 display(pd.DataFrame(shock_rows).set_index(["scenario", "asset"]).style.format(
     {"ES99 price shock (uncond.)": "{:.4f}", "ES99 price shock (cond.)": "{:.4f}", "sigma_next": "{:.5f}", "sigma_LR": "{:.5f}", "sigma_next / sigma_LR": "{:.2f}", "alpha + beta": "{:.3f}"}
 ))  # fmt: skip
-print("\nSingle-asset LGD at HF_entry = 1 (LT and LB of the reserve): LGD1, LGD6 (unconditional), LGD1-cond, LGD7 (GARCH-EVT):")
+print("\nSingle-asset LGD at HF_entry = 1 (LT and LB of the reserve): LGD1, LGD2 (unconditional), LGD1-cond, LGD3 (GARCH-EVT):")
 display(pd.DataFrame(single_rows).set_index(["scenario", "asset"]).style.format("{:.4f}", na_rep="-").format({"gap vs notebook 03": "{:.1e}"}, na_rep="-"))
 
 variant_tables.update({variant: aggregate_variant(valuation, lgd[variant]) for variant in NEW_VARIANTS})  # empirical PD
 display_lgd_by_state(MAIN_VARIANTS + [DECOMPOSITION_VARIANT], VARIANT_LABELS)
 
 # %% [markdown]
-# ## 7. Integrated table per scenario $\times$ profile (the tutor's sequence): PD$_{cred}$ $\times$ {LGD1, LGD6, LGD7}
+# ## 7. Integrated table per scenario $\times$ profile: PD (two credibility estimators) $\times$ {LGD1, LGD2, LGD3}
 #
-# One table per segment, following the sequence of the request: number of wallets $\to$ initial distribution by state (n, %) $\to$ EAD $\to$ PD30 $\to$ LGD $\to$ ECL $\to$ ECL/EAD. The PD is the **credibility PD** (Section 4.2) with its bootstrap interval, shown next to the empirical PD of Section 4.1 and to the credibility factor $Z$ of the state; **LGD1, LGD6 and LGD7 are side by side** (the wallets, the EAD and the PD are the same; only the LGD, and hence the ECL, change). The `S2-S6` line is the forward-looking portfolio; **`S7 at valuation` is a separate line** (PD = 1 by definition, $HF_{entry} = \min(1, HF_{observed})$; for those wallets the debt at $t$ is what is left after the event). `ALL` adds both. In state rows $\mathrm{ECL}/\mathrm{EAD} = \mathrm{PD} \times \mathrm{LGD}$ exactly; in the subtotals PD and LGD are EAD-weighted, so the product is only approximately ECL/EAD.
+# ### 7.1 The table of the prospective portfolio
 #
-# **ECL range.** The last lines of each segment recompute the ECL of `S2-S6` with the lower and the upper bound of the credibility PD interval of each state (the LGD does not change): it propagates the sampling uncertainty of the matrix (including that of $k$), not the uncertainty of the severity. The tables of every combination of PD estimator and LGD alternative are in Section 8.
+# One table per segment and per credibility estimator, following the chain: number of wallets $\to$ initial distribution by state (n, %) $\to$ EAD $\to$ PD30 $\to$ LGD $\to$ ECL $\to$ ECL/EAD. The PD is the credibility PD (Section 4.2 for the common-$k$ estimator, Section 4.2.1 for the wallets estimator; both are shown, one after the other, and neither is the selected one) with its bootstrap interval, next to the empirical PD of Section 4.1 and the credibility factor $Z$ of the state; **LGD1, LGD2 and LGD3 are side by side** (the wallets, the EAD and the PD are the same; only the LGD, and hence the ECL, change). The table covers the **prospective portfolio `S2`-`S6` only**: the wallets already in `S7` at $t$ are not added to its counts, its EAD or its ECL; they have their own table in Section 7.2.
+#
+# **Two weightings of the LGD.** For every line the table gives the LGD weighted by EAD, $\sum_w \mathrm{EAD}_w \mathrm{LGD}_w / \sum_w \mathrm{EAD}_w$, and the LGD weighted by EAD $\times$ PD, $\sum_w \mathrm{EAD}_w \mathrm{PD}_w \mathrm{LGD}_w / \sum_w \mathrm{EAD}_w \mathrm{PD}_w$. In a state row the PD is constant, so the two coincide. In the `S2-S6` subtotal they differ, and only the second one reproduces the ECL: $\mathrm{EAD} \times \mathrm{PD}_{\text{EAD-wtd}} \times \mathrm{LGD}_{\text{EAD}\times\text{PD-wtd}} = \mathrm{ECL}$ exactly (asserted for every row, with the maximum relative error printed). The first one answers "what LGD does the average exposed euro have", the second "what LGD does the average expected-loss euro have". In state rows $\mathrm{ECL}/\mathrm{EAD} = \mathrm{PD} \times \mathrm{LGD}$ exactly.
+#
+# **ECL range.** The last lines of each segment recompute the ECL of `S2-S6` with the lower and the upper bound of the PD interval of each state (the LGD does not change): it propagates the sampling uncertainty of the matrix (including that of $k$), not the uncertainty of the severity. The tables of every combination of PD estimator and LGD alternative are in Section 8.
 
 # %%
 MAIN_LGD_VARIANTS = MAIN_VARIANTS + [DECOMPOSITION_VARIANT]
@@ -1448,51 +1481,146 @@ def ecl_from_pd_bounds(frame: pd.DataFrame, lgd_values: np.ndarray, columns: tup
     return pd.DataFrame(rows).set_index(["scenario", "profile"])
 
 
-ranges = {variant: ecl_from_pd_bounds(valuation, lgd[variant], PD_BOUND_COLUMNS[MAIN_ESTIMATOR]) for variant in MAIN_VARIANTS}
+ranges = {
+    (estimator, variant): ecl_from_pd_bounds(valuation, lgd[variant], PD_BOUND_COLUMNS[estimator])
+    for estimator in CREDIBILITY_ESTIMATORS
+    for variant in MAIN_VARIANTS
+}
 
-for segment in SEGMENTS:
-    blocks = {variant: main_tables[(MAIN_ESTIMATOR, variant)].loc[segment[0]].loc[segment[1]].copy() for variant in MAIN_VARIANTS}
-    reference = blocks[MAIN_VARIANTS[0]]  # n, EAD and PD30 do not depend on the LGD alternative
-    assert all(np.allclose(block["pd30"], reference["pd30"], equal_nan=True) and (block["n"] == reference["n"]).all() for block in blocks.values())
-    emp_reference = main_tables[("empirical", MAIN_VARIANTS[0])].loc[segment[0]].loc[segment[1]]
-    ci, cred_table = markov[segment]["pd"], credibility[segment]["table"]
 
-    def pd_text(line: str, estimator: str) -> str:
-        """PD30 cell of a table line: state rows with their interval, S7 = 1, subtotal rows EAD-weighted."""
-        if line in TRANSIENT_STATES and estimator == "empirical":
-            return f"{ci.loc[line, 'pd30']:.4f} [{ci.loc[line, 'ci_low']:.4f}, {ci.loc[line, 'ci_high']:.4f}]" + ("" if bool(ci.loc[line, "estimated"]) else " (not estimated)")
-        if line in TRANSIENT_STATES:
-            return f"{cred_table.loc[line, 'pd30_cred']:.4f} [{cred_table.loc[line, 'pd30_cred_lo']:.4f}, {cred_table.loc[line, 'pd30_cred_hi']:.4f}]"
-        if line == "S7":
-            return "1 (event realised)"
-        source = emp_reference if estimator == "empirical" else reference
-        return f"{source.loc[line, 'pd30']:.4f} (EAD-wtd)" if source.loc[line, "ead"] > 0 else "-"
+def ead_pd_weighted_lgd(frame: pd.DataFrame, lgd_values: np.ndarray, pd_column: str) -> pd.Series:
+    """LGD weighted by EAD x PD, sum(EAD PD LGD) / sum(EAD PD), per scenario x profile x table line (NaN where the denominator is 0)."""
+    work = pd.DataFrame({"scenario": frame["scenario"], "profile": frame["profile"], "state": frame["state"],
+                         "ead_pd": frame["total_debt_usd"] * frame[pd_column], "ead_pd_lgd": frame["total_debt_usd"] * frame[pd_column] * lgd_values})  # fmt: skip
+    sums = work.groupby(["scenario", "profile", "state"])[["ead_pd", "ead_pd_lgd"]].sum()
+    out = {}
+    for segment in SEGMENTS:
+        per_state = pd.DataFrame(0.0, index=TRANSIENT_STATES + ["S7"], columns=sums.columns)
+        for state in per_state.index:
+            if (segment[0], segment[1], state) in sums.index:
+                per_state.loc[state] = sums.loc[(segment[0], segment[1], state)]
+        lines = per_state.copy()
+        lines.loc["S2-S6"] = per_state.loc[TRANSIENT_STATES].sum()
+        lines.loc["ALL"] = per_state.sum()
+        lines = lines.loc[LINE_ORDER]
+        for line in LINE_ORDER:
+            out[(segment[0], segment[1], line)] = lines.loc[line, "ead_pd_lgd"] / lines.loc[line, "ead_pd"] if lines.loc[line, "ead_pd"] > 0 else np.nan
+    return pd.Series(out)
 
-    columns = {
-        "n": reference["n"],
-        "% wallets": 100 * reference["n"] / reference.loc["ALL", "n"],
-        "EAD (USD)": reference["ead"],
-        "PD30 empirical [95% CI]": [pd_text(s, "empirical") for s in LINE_ORDER],
-        "Z": [float(cred_table.loc[s, "z"]) if s in TRANSIENT_STATES else np.nan for s in LINE_ORDER],
-        "PD30 credibility [95% CI]": [pd_text(s, "credibility") for s in LINE_ORDER],
+
+INTEGRATED_LINES = TRANSIENT_STATES + ["S2-S6"]  # the prospective portfolio only: the wallets in S7 at t are in Section 7.2
+integrated_tables: dict[tuple[str, tuple[str, str]], pd.DataFrame] = {}  # (estimator, segment) -> the displayed table
+identity_errors = []
+for estimator in CREDIBILITY_ESTIMATORS:
+    cred_segments, pd_column = CREDIBILITY_SEGMENTS[estimator], PD_ESTIMATORS[estimator]
+    weighted_lgd = {variant: ead_pd_weighted_lgd(valuation, lgd[variant], pd_column) for variant in MAIN_VARIANTS}
+    for segment in SEGMENTS:
+        blocks = {variant: main_tables[(estimator, variant)].loc[segment[0]].loc[segment[1]].loc[INTEGRATED_LINES].copy() for variant in MAIN_VARIANTS}
+        reference = blocks[MAIN_VARIANTS[0]]  # n, EAD and PD30 do not depend on the LGD alternative
+        assert all(np.allclose(block["pd30"], reference["pd30"], equal_nan=True) and (block["n"] == reference["n"]).all() for block in blocks.values())
+        n_at_risk = int(reference.loc["S2-S6", "n"])
+        ci, cred_table = markov[segment]["pd"], cred_segments[segment]["table"]
+
+        def pd_text(line: str, which: str) -> str:
+            """PD30 cell of a table line: state rows with their interval, the subtotal EAD-weighted."""
+            if line in TRANSIENT_STATES and which == "empirical":
+                return f"{ci.loc[line, 'pd30']:.4f} [{ci.loc[line, 'ci_low']:.4f}, {ci.loc[line, 'ci_high']:.4f}]" + ("" if bool(ci.loc[line, "estimated"]) else " (not estimated)")
+            if line in TRANSIENT_STATES:
+                return f"{cred_table.loc[line, 'pd30_cred']:.4f} [{cred_table.loc[line, 'pd30_cred_lo']:.4f}, {cred_table.loc[line, 'pd30_cred_hi']:.4f}]"
+            source = main_tables[("empirical", MAIN_VARIANTS[0])].loc[segment[0]].loc[segment[1]] if which == "empirical" else reference
+            return f"{source.loc[line, 'pd30']:.4f} (EAD-wtd)" if source.loc[line, "ead"] > 0 else "-"
+
+        columns = {
+            "n": reference["n"],
+            "% of S2-S6 wallets": 100 * reference["n"] / n_at_risk,
+            "EAD (USD)": reference["ead"],
+            "PD30 empirical [95% CI]": [pd_text(s, "empirical") for s in INTEGRATED_LINES],
+            "Z": [float(cred_table.loc[s, "z"]) if s in TRANSIENT_STATES else np.nan for s in INTEGRATED_LINES],
+            f"PD30 {ESTIMATOR_LABELS[estimator]} [95% CI]": [pd_text(s, estimator) for s in INTEGRATED_LINES],
+        }
+        formats = {"% of S2-S6 wallets": "{:.1f}", "EAD (USD)": "{:,.0f}", "Z": "{:.3f}"}
+        for variant in MAIN_VARIANTS:
+            name = VARIANT_LABELS[variant]
+            lgd_ep = weighted_lgd[variant].loc[segment[0]].loc[segment[1]].loc[INTEGRATED_LINES]
+            columns[f"{name}: LGD (EAD-wtd)"] = blocks[variant]["lgd_mean"]
+            columns[f"{name}: LGD (EAD x PD-wtd)"] = lgd_ep
+            columns[f"{name}: ECL (USD)"] = blocks[variant]["ecl"]
+            columns[f"{name}: ECL/EAD (bp)"] = 1e4 * blocks[variant]["ecl_over_ead"]
+            formats.update({f"{name}: LGD (EAD-wtd)": "{:.4%}", f"{name}: LGD (EAD x PD-wtd)": "{:.4%}", f"{name}: ECL (USD)": "{:,.2f}", f"{name}: ECL/EAD (bp)": "{:.3f}"})
+            # identity: EAD x PD (EAD-weighted) x LGD (EAD x PD-weighted) = ECL on every line with EAD x PD > 0; ECL = 0 where EAD x PD = 0
+            rebuilt = blocks[variant]["ead"] * blocks[variant]["pd30"] * lgd_ep
+            positive = lgd_ep.notna() & (blocks[variant]["ecl"] > 0)
+            identity_errors.append(float(((rebuilt - blocks[variant]["ecl"]).abs() / blocks[variant]["ecl"].where(positive)).dropna().max()) if positive.any() else 0.0)
+            assert (blocks[variant].loc[lgd_ep.isna(), "ecl"] == 0).all(), f"{estimator}/{variant}/{segment}: ECL > 0 where EAD x PD = 0."
+        display_block = pd.DataFrame(columns).rename(index={"S2-S6": "S2-S6 (at risk)"})
+        integrated_tables[(estimator, segment)] = display_block
+        print(f"\n=== {segment[0]} | profile {segment[1]}  --  PD {ESTIMATOR_LABELS[estimator]} x LGD1, LGD2, LGD3 (prospective portfolio S2-S6) ===")
+        display(display_block.style.format(formats, na_rep="-"))
+        n_s7 = int(((valuation["scenario"] == segment[0]) & (valuation["profile"] == segment[1]) & is_s7).sum())
+        print(f"(Not in the lines above: {n_s7:,} wallets already in S7 at valuation, Section 7.2.)")
+        for variant in MAIN_VARIANTS:
+            rng = ranges[(estimator, variant)].loc[segment]
+            print(
+                f"{VARIANT_LABELS[variant]}: ECL of S2-S6 with the PD interval of the state: low {rng['ecl_s2_s6_low']:,.2f}  point {rng['ecl_s2_s6_point']:,.2f}  high {rng['ecl_s2_s6_high']:,.2f} USD   "
+                f"(ECL/EAD {1e4 * rng['ecl_s2_s6_low'] / rng['ead_s2_s6']:.3f} / {1e4 * rng['ecl_s2_s6_point'] / rng['ead_s2_s6']:.3f} / {1e4 * rng['ecl_s2_s6_high'] / rng['ead_s2_s6']:.3f} bp)"
+            )  # fmt: skip
+assert max(identity_errors) <= 1e-12, f"EAD x PD x LGD(EAD x PD-wtd) differs from the ECL (max relative error {max(identity_errors):.2e})."
+print(f"\nIdentity asserted on every line of every table: EAD x PD30 (EAD-wtd) x LGD (EAD x PD-wtd) = ECL; max relative error {max(identity_errors):.2e}.")
+lgd_weighting_gap = pd.DataFrame(
+    {
+        (segment_name(segment), VARIANT_LABELS[variant]): {
+            "LGD EAD-wtd (%)": 100 * main_tables[("credibility", variant)].loc[(segment[0], segment[1], "S2-S6"), "lgd_mean"],
+            **{f"LGD EAD x PD-wtd, {ESTIMATOR_LABELS[e]} (%)": 100 * ead_pd_weighted_lgd(valuation, lgd[variant], PD_ESTIMATORS[e]).loc[(segment[0], segment[1], "S2-S6")] for e in CREDIBILITY_ESTIMATORS},
+        }
+        for segment in SEGMENTS for variant in MAIN_VARIANTS
     }
-    formats = {"% wallets": "{:.1f}", "EAD (USD)": "{:,.0f}", "Z": "{:.3f}"}
+).T  # fmt: skip
+print("\nLGD of the S2-S6 subtotal under the two weightings (percent of the debt):")
+display(lgd_weighting_gap.style.format("{:.4f}", na_rep="-"))
+
+# %% [markdown]
+# ### 7.2 Wallets already in `S7` at $t$
+#
+# A wallet is in `S7` on the snapshot of $t$ if its Health Factor on that snapshot is $\le 1$ **or** a `liquidationCall` dated $t-1$ hit it (the event is attached to the transition $t-1 \to t$; the calls dated $t$ itself are out of time). The second group has $HF > 1$ on the snapshot: the liquidation already restored it, so **its debt at $t$ is what remains after that liquidation** and its collateral is what remains of the position. These wallets are not part of the prospective risk of the chain (the event has already happened, $\mathrm{PD} = 1$ by definition): they are **not added to the `S2-S6` counts, EAD or ECL** of Sections 7.1 and 8, and are described here apart. The table is derived from the state and the Health Factor at $t$ of the valuation cohort (not from the trigger columns of the cohort file): for each segment the number of wallets, their debt and collateral at $t$, how many have $HF \le 1$ on the snapshot versus how many are there only because of a call dated $t-1$, and how many hold less collateral than debt, with the uncovered amount $\sum_w (D_w - C_w)^+$.
+#
+# **What the notebook assumes for them.** $\mathrm{PD}_w = 1$ and $HF_{entry,w} = \min(1, HF_{observed,w})$: a wallet with $HF \le 1$ enters at its observed $HF$, and a wallet that was already liquidated (HF above 1 on the snapshot) enters at 1. The ECL of the `S7` line of the exports (`state = "S7"`) uses those two assumptions with the debt of the snapshot of $t$ as exposure.
+
+# %%
+s7_wallets = valuation.loc[is_s7]
+s7_rows = []
+for segment in SEGMENTS:
+    seg = s7_wallets.loc[(s7_wallets["scenario"] == segment[0]) & (s7_wallets["profile"] == segment[1])]
+    at_or_below_1 = seg["health_factor"] <= 1.0
+    only_call = ~at_or_below_1  # in S7 only because of a liquidationCall dated t-1: HF > 1 on the snapshot, already liquidated
+    gap = (seg["total_debt_usd"] - seg["total_collateral_usd"]).clip(lower=0.0)
+    under = seg["total_collateral_usd"] < seg["total_debt_usd"]
+    s7_rows.append(
+        {"scenario": segment[0], "profile": segment[1], "n": len(seg), "debt_at_t_usd": seg["total_debt_usd"].sum(), "collateral_at_t_usd": seg["total_collateral_usd"].sum(),
+         "n_hf_le_1_on_snapshot_t": int(at_or_below_1.sum()), "debt_hf_le_1_usd": seg.loc[at_or_below_1, "total_debt_usd"].sum(),
+         "n_only_liquidation_call_tm1": int(only_call.sum()), "debt_remaining_after_liquidation_usd": seg.loc[only_call, "total_debt_usd"].sum(),
+         "n_collateral_lt_debt": int(under.sum()), "uncovered_usd": gap.sum(),
+         "n_collateral_lt_debt_hf_le_1": int((under & at_or_below_1).sum()), "uncovered_hf_le_1_usd": gap[at_or_below_1].sum(),
+         "n_collateral_lt_debt_liq_only": int((under & only_call).sum()), "uncovered_liq_only_usd": gap[only_call].sum()}
+    )  # fmt: skip
+s7_at_valuation = pd.DataFrame(s7_rows)
+assert (s7_at_valuation["n_hf_le_1_on_snapshot_t"] + s7_at_valuation["n_only_liquidation_call_tm1"] == s7_at_valuation["n"]).all()
+assert np.isclose(s7_at_valuation["debt_at_t_usd"].sum(), valuation.loc[is_s7, "total_debt_usd"].sum())
+for estimator in CREDIBILITY_ESTIMATORS:  # the S7 line of the main tables is exactly this set of wallets, apart from the prospective totals
     for variant in MAIN_VARIANTS:
-        name = VARIANT_LABELS[variant]
-        columns[f"{name}: LGD (EAD-wtd)"] = blocks[variant]["lgd_mean"]
-        columns[f"{name}: ECL (USD)"] = blocks[variant]["ecl"]
-        columns[f"{name}: ECL/EAD (bp)"] = 1e4 * blocks[variant]["ecl_over_ead"]
-        formats.update({f"{name}: LGD (EAD-wtd)": "{:.4%}", f"{name}: ECL (USD)": "{:,.2f}", f"{name}: ECL/EAD (bp)": "{:.3f}"})
-    display_block = pd.DataFrame(columns).rename(index={"S7": "S7 at valuation", "S2-S6": "S2-S6 (at risk)"})
-    print(f"\n=== {segment[0]} | profile {segment[1]}  --  PD credibility x LGD1, LGD6, LGD7 ===")
-    display(display_block.style.format(formats, na_rep="-"))
-    for variant in MAIN_VARIANTS:
-        rng = ranges[variant].loc[segment]
-        print(
-            f"{VARIANT_LABELS[variant]}: ECL of S2-S6 with the credibility PD interval: low {rng['ecl_s2_s6_low']:,.2f}  point {rng['ecl_s2_s6_point']:,.2f}  high {rng['ecl_s2_s6_high']:,.2f} USD   "
-            f"(ECL/EAD {1e4 * rng['ecl_s2_s6_low'] / rng['ead_s2_s6']:.3f} / {1e4 * rng['ecl_s2_s6_point'] / rng['ead_s2_s6']:.3f} / {1e4 * rng['ecl_s2_s6_high'] / rng['ead_s2_s6']:.3f} bp)"
-        )  # fmt: skip
-        print(f"{VARIANT_LABELS[variant]}: total with the S7 line: {rng['ecl_all_point']:,.2f} USD  (ECL/EAD {1e4 * rng['ecl_all_point'] / rng['ead_all']:.3f} bp of {rng['ead_all']:,.0f} USD)")
+        table = main_tables[(estimator, variant)]
+        assert int(table.xs("S7", level="state")["n"].sum()) == int(s7_at_valuation["n"].sum())
+        assert np.isclose(table.xs("S7", level="state")["ead"].sum(), s7_at_valuation["debt_at_t_usd"].sum())
+print("Wallets already in S7 on the snapshot of t, apart from the prospective S2-S6 totals (PD = 1, HF_entry = min(1, HF observed)):")
+display(s7_at_valuation.set_index(["scenario", "profile"]).T.style.format("{:,.2f}", subset=pd.IndexSlice[[c for c in s7_at_valuation.columns if c.endswith("_usd")], :]))
+print(
+    "Notebook assumption for these wallets: PD = 1 and HF_entry = min(1, HF observed on the snapshot of t); the exposure is the debt of the snapshot of t "
+    "(for a wallet that was already liquidated on t-1 it is the debt that remains after that liquidation)."
+)
+
+# %% [markdown]
+# **Definitions of the S7 line and of the totals.** In Sections 8 and 10 the table line `S2-S6` is the prospective portfolio; the line `S7` is the set of Section 7.2 and the line `ALL` is kept in the exports only as the sum of both (the exported rows are unchanged). The prospective loss rates of the notebook are always those of `S2-S6`.
+
+# %%
 
 
 def check_variant_ecl(variants: list[str]) -> None:
@@ -1540,7 +1668,7 @@ check_main_tables()
 #
 # ### 8.1 Complete table
 #
-# For each scenario $\times$ profile, the two PD estimators (empirical, credibility) crossed with the three LGD alternatives (LGD1, LGD6, LGD7): EAD, PD30 (EAD-weighted), EAD-weighted LGD, share of wallets with $\mathrm{LGD} > 0$, ECL (USD) and ECL/EAD (basis points of the EAD of the line). Two lines are shown: the **forward-looking `S2-S6`** portfolio (the wallets whose liquidation within 30 days is still uncertain) and **`ALL`**, which adds the wallets already in `S7` at $t$. For `S2-S6` the last column is the reference premium $\mathrm{URP} \approx (\mathrm{ECL}/\mathrm{EAD}) \times 365/30$ in basis points per year. **It is a reference only**: the URP is not calibrated here. An empirical PD of 0 in every state (baseline B) is a placeholder of the sample, not an estimate (Section 4.2).
+# For each scenario $\times$ profile, the three PD estimators (empirical; credibility with common $k$, `credibility`; credibility with the wallets as periods, `credibility_wallets`) crossed with the three LGD alternatives (LGD1, LGD2, LGD3): EAD, PD30 (EAD-weighted), EAD-weighted LGD, share of wallets with $\mathrm{LGD} > 0$, ECL (USD) and ECL/EAD (basis points of the EAD of the line). The line shown is the **prospective `S2-S6` portfolio** (the wallets whose arrival at `S7` within 30 days is still uncertain); the wallets already in `S7` at $t$ are described apart in Section 7.2. The ECL/EAD of the table is a **30-day** loss rate and is not annualised. An empirical PD of 0 in every state (baseline B) is a placeholder of the sample, not an estimate (Section 4.2).
 
 # %%
 def main_results_table(line: str) -> pd.DataFrame:
@@ -1560,20 +1688,16 @@ def main_results_table(line: str) -> pd.DataFrame:
 
 MAIN_FORMATS = {
     "EAD (USD)": "{:,.0f}", "PD30 (EAD-wtd)": "{:.4f}", "LGD (EAD-wtd)": "{:.4%}", "share LGD > 0 (%)": "{:.1f}",
-    "ECL (USD)": "{:,.2f}", "ECL/EAD (bp)": "{:.3f}", "URP ref. (bp/yr)": "{:.2f}",
+    "ECL (USD)": "{:,.2f}", "ECL/EAD (bp)": "{:.3f}",
 }  # fmt: skip
 main_s2s6 = main_results_table("S2-S6")
-main_s2s6["URP ref. (bp/yr)"] = main_s2s6["ECL/EAD (bp)"] * (365.0 / HORIZON_DAYS)
-main_all = main_results_table("ALL")
-print("S2-S6 portfolio (forward-looking), every PD estimator x LGD alternative:")
+print("S2-S6 portfolio (prospective), every PD estimator x LGD alternative (30-day loss rates):")
 display(main_s2s6.style.format(MAIN_FORMATS, na_rep="-"))
-print("\nALL (S2-S6 plus the wallets already in S7 at valuation):")
-display(main_all.style.format(MAIN_FORMATS, na_rep="-"))
 
 # %% [markdown]
-# ### 8.2 Headline: PD$_{cred}$ $\times$ {LGD1, LGD6, LGD7}
+# ### 8.2 Headline: PD$_{cred}$ (two estimators) $\times$ {LGD1, LGD2, LGD3}
 #
-# The credibility PD against the three LGD alternatives, one column per scenario $\times$ profile: total ECL of `S2-S6` (USD), ECL/EAD (bp), the reference premium (bp per year), and the EAD of the portfolio. The figure repeats the ECL/EAD with the empirical PD (grey) behind the credibility PD (red). **Reading rule for a sample run:** the figures are not estimates (Section 0, assumption 9).
+# The credibility PD against the three LGD alternatives, one column per scenario $\times$ profile and **one block per credibility estimator**: total ECL of `S2-S6` (USD), ECL/EAD (bp, a 30-day loss rate) and the EAD of the portfolio. The figure repeats the ECL/EAD of the two credibility estimators (red: common $k$; blue: wallets as periods) with the empirical PD (grey) behind them. **Reading rule for a sample run:** the figures are not estimates (Section 0, assumption 9).
 
 # %%
 def comparison_matrix(
@@ -1591,86 +1715,83 @@ def comparison_matrix(
     return pd.DataFrame(data, index=[labels.get(v, v) for v in variants]).rename_axis("variant")
 
 
-cred_tables = {variant: main_tables[(MAIN_ESTIMATOR, variant)] for variant in MAIN_LGD_VARIANTS}
-headline_ecl = comparison_matrix("ecl", "S2-S6", MAIN_VARIANTS, VARIANT_LABELS, tables=cred_tables)
-headline_bp = comparison_matrix("ecl_over_ead", "S2-S6", MAIN_VARIANTS, VARIANT_LABELS, scale=1e4, tables=cred_tables)
-headline_urp = headline_bp * (365.0 / HORIZON_DAYS)
-print("PD credibility: total ECL of the S2-S6 portfolio (USD):")
-display(headline_ecl.style.format("{:,.0f}"))
-print("\nPD credibility: ECL/EAD of the S2-S6 portfolio (bp):")
-display(headline_bp.style.format("{:.3f}"))
-print("\nReference only: implied annualised premium (ECL/EAD of S2-S6) x 365/30, in bp per year:")
-display(headline_urp.style.format("{:.2f}"))
-print("\nEAD of the S2-S6 portfolio (USD): " + ", ".join(f"{segment_name(s)} = {cred_tables['V1'].loc[(s[0], s[1], 'S2-S6'), 'ead']:,.0f}" for s in SEGMENTS))
-print("\nPD credibility: total ECL including the S7-at-valuation line (USD) and ECL/EAD (bp):")
-display(comparison_matrix("ecl", "ALL", MAIN_VARIANTS, VARIANT_LABELS, tables=cred_tables).style.format("{:,.0f}"))
-display(comparison_matrix("ecl_over_ead", "ALL", MAIN_VARIANTS, VARIANT_LABELS, scale=1e4, tables=cred_tables).style.format("{:.3f}"))
+cred_tables_by_estimator = {estimator: {variant: main_tables[(estimator, variant)] for variant in MAIN_LGD_VARIANTS} for estimator in CREDIBILITY_ESTIMATORS}
+for estimator in CREDIBILITY_ESTIMATORS:
+    cred_tables_est = cred_tables_by_estimator[estimator]
+    print(f"\n##### PD {ESTIMATOR_LABELS[estimator]}: total ECL of the S2-S6 portfolio (USD):")
+    display(comparison_matrix("ecl", "S2-S6", MAIN_VARIANTS, VARIANT_LABELS, tables=cred_tables_est).style.format("{:,.0f}"))
+    print(f"PD {ESTIMATOR_LABELS[estimator]}: ECL/EAD of the S2-S6 portfolio (bp, 30-day loss rate):")
+    display(comparison_matrix("ecl_over_ead", "S2-S6", MAIN_VARIANTS, VARIANT_LABELS, scale=1e4, tables=cred_tables_est).style.format("{:.3f}"))
+print("\nEAD of the S2-S6 portfolio (USD): " + ", ".join(f"{segment_name(s)} = {cred_tables_by_estimator['credibility']['V1'].loc[(s[0], s[1], 'S2-S6'), 'ead']:,.0f}" for s in SEGMENTS))
 
-fig, axes = plt.subplots(2, 2, figsize=(11, 6))
+fig, axes = plt.subplots(2, 2, figsize=(11, 6.5))
 for ax, segment in zip(axes.ravel(), SEGMENTS):
     ypos = np.arange(len(MAIN_VARIANTS))[::-1]
-    cred_values = [1e4 * main_tables[("credibility", v)].loc[(segment[0], segment[1], "S2-S6"), "ecl_over_ead"] for v in MAIN_VARIANTS]
-    emp_values = [1e4 * main_tables[("empirical", v)].loc[(segment[0], segment[1], "S2-S6"), "ecl_over_ead"] for v in MAIN_VARIANTS]
-    ax.barh(ypos + 0.18, cred_values, 0.36, color="#c0392b", label="PD credibility")
-    ax.barh(ypos - 0.18, emp_values, 0.36, color="#9aa5b1", label="PD empirical")
+    bars = [("credibility", "#c0392b", "PD credibility, common k", 0.27), ("credibility_wallets", "#1f77b4", "PD credibility, wallets as periods", 0.0), ("empirical", "#9aa5b1", "PD empirical", -0.27)]
+    series = {}
+    for estimator, color, label, offset in bars:
+        series[estimator] = [1e4 * main_tables[(estimator, v)].loc[(segment[0], segment[1], "S2-S6"), "ecl_over_ead"] for v in MAIN_VARIANTS]
+        ax.barh(ypos + offset, series[estimator], 0.25, color=color, label=label)
     ax.set_yticks(ypos)
     ax.set_yticklabels([VARIANT_LABELS[v] for v in MAIN_VARIANTS])
     ax.set_title(segment_name(segment))
-    ax.set_xlabel("ECL/EAD of S2-S6 (bp)")
-    ax.set_xlim(left=0, right=max(max(cred_values), max(emp_values), 1e-3) * 1.1)
+    ax.set_xlabel("ECL/EAD of S2-S6 (bp, 30 days)")
+    ax.set_xlim(left=0, right=max(max(max(values) for values in series.values()), 1e-3) * 1.1)
 axes[0, 0].legend(fontsize=8, loc="lower right")
-fig.suptitle("ECL/EAD of S2-S6 by LGD alternative: credibility PD (red) and empirical PD (grey)", y=1.0)
+fig.suptitle("ECL/EAD of S2-S6 by LGD alternative: credibility PD (common k red, wallets as periods blue) and empirical PD (grey)", y=1.0)
 plt.tight_layout()
 plt.show()
 
 # %% [markdown]
-# ### 8.3 Decomposition: from LGD1 to LGD7
+# ### 8.3 Decomposition: from LGD1 to LGD3
 #
-# Two paths lead from LGD1 to LGD7 (Part 2 introduction): **(i)** LGD1 $\to$ LGD6 $\to$ LGD7 (second Jensen under the unconditional law, then the conditioning on the volatility of the valuation date), and **(ii)** LGD1 $\to$ LGD1-cond $\to$ LGD7 (the conditioning at the plug-in level, then the second Jensen under the conditional law). The tables give the EAD-weighted LGD of `S2-S6` (percentage points of the debt, independent of the PD) and the ECL/EAD of `S2-S6` with the credibility PD (bp), with the four steps and the total; both paths must add up to $\mathrm{LGD7} - \mathrm{LGD1}$ (asserted).
+# Two paths lead from LGD1 to LGD3 (Part 2 introduction): **(i)** LGD1 $\to$ LGD2 $\to$ LGD3 (second Jensen under the unconditional law, then the conditioning on the volatility of the valuation date), and **(ii)** LGD1 $\to$ LGD1-cond $\to$ LGD3 (the conditioning at the plug-in level, then the second Jensen under the conditional law). The tables give the EAD-weighted LGD of `S2-S6` (percentage points of the debt, independent of the PD) and the ECL/EAD of `S2-S6` (bp) with each credibility estimator, with the four steps and the total; both paths must add up to $\mathrm{LGD3} - \mathrm{LGD1}$ (asserted).
 
 # %%
 DECOMPOSITION_COLUMNS = {
-    "Jensen (LGD6 - LGD1)": ("V1t", "V1"), "conditioning + Jensen-cond (LGD7 - LGD6)": ("V7t", "V1t"),
-    "conditioning at plug-in (LGD1-cond - LGD1)": ("V1c", "V1"), "Jensen-cond (LGD7 - LGD1-cond)": ("V7t", "V1c"), "total (LGD7 - LGD1)": ("V7t", "V1"),
+    "Jensen (LGD2 - LGD1)": ("V1t", "V1"), "conditioning + Jensen-cond (LGD3 - LGD2)": ("V7t", "V1t"),
+    "conditioning at plug-in (LGD1-cond - LGD1)": ("V1c", "V1"), "Jensen-cond (LGD3 - LGD1-cond)": ("V7t", "V1c"), "total (LGD3 - LGD1)": ("V7t", "V1"),
 }  # fmt: skip
 
 
-def decomposition_table(metric: str, scale: float) -> pd.DataFrame:
-    """LGD1, LGD1-cond, LGD6, LGD7 and their steps for every segment (S2-S6 line, credibility PD)."""
+def decomposition_table(metric: str, scale: float, estimator: str = "credibility") -> pd.DataFrame:
+    """LGD1, LGD1-cond, LGD2, LGD3 and their steps for every segment (S2-S6 line, PD of the given credibility estimator)."""
+    tables = cred_tables_by_estimator[estimator]
     rows = []
     for segment in SEGMENTS:
-        level = {v: scale * cred_tables[v].loc[(segment[0], segment[1], "S2-S6"), metric] for v in MAIN_LGD_VARIANTS}
+        level = {v: scale * tables[v].loc[(segment[0], segment[1], "S2-S6"), metric] for v in MAIN_LGD_VARIANTS}
         row = {"segment": segment_name(segment), **{VARIANT_LABELS[v]: level[v] for v in ["V1", "V1c", "V1t", "V7t"]}}
         row.update({name: level[a] - level[b] for name, (a, b) in DECOMPOSITION_COLUMNS.items()})
-        steps_i = row["Jensen (LGD6 - LGD1)"] + row["conditioning + Jensen-cond (LGD7 - LGD6)"]
-        steps_ii = row["conditioning at plug-in (LGD1-cond - LGD1)"] + row["Jensen-cond (LGD7 - LGD1-cond)"]
-        assert abs(steps_i - row["total (LGD7 - LGD1)"]) <= 1e-12 * max(1.0, scale) and abs(steps_ii - row["total (LGD7 - LGD1)"]) <= 1e-12 * max(1.0, scale), "The two paths do not add up."
+        steps_i = row["Jensen (LGD2 - LGD1)"] + row["conditioning + Jensen-cond (LGD3 - LGD2)"]
+        steps_ii = row["conditioning at plug-in (LGD1-cond - LGD1)"] + row["Jensen-cond (LGD3 - LGD1-cond)"]
+        assert abs(steps_i - row["total (LGD3 - LGD1)"]) <= 1e-12 * max(1.0, scale) and abs(steps_ii - row["total (LGD3 - LGD1)"]) <= 1e-12 * max(1.0, scale), "The two paths do not add up."
         rows.append(row)
     return pd.DataFrame(rows).set_index("segment")
 
 
 decomposition_lgd = decomposition_table("lgd_mean", 100.0)
-decomposition_bp = decomposition_table("ecl_over_ead", 1e4)
-print("EAD-weighted LGD of the S2-S6 portfolio (%) and its steps (percentage points):")
-display(decomposition_lgd.style.format("{:+.3f}", subset=list(DECOMPOSITION_COLUMNS)).format("{:.3f}", subset=["LGD1", "LGD1-cond", "LGD6", "LGD7"]))
-print("\nECL/EAD of the S2-S6 portfolio with the credibility PD (bp) and its steps:")
-display(decomposition_bp.style.format("{:+.3f}", subset=list(DECOMPOSITION_COLUMNS)).format("{:.3f}", subset=["LGD1", "LGD1-cond", "LGD6", "LGD7"]))
-print("Both paths add up to LGD7 - LGD1 in every segment (asserted).")
+print("EAD-weighted LGD of the S2-S6 portfolio (%) and its steps (percentage points; independent of the PD estimator):")
+display(decomposition_lgd.style.format("{:+.3f}", subset=list(DECOMPOSITION_COLUMNS)).format("{:.3f}", subset=["LGD1", "LGD1-cond", "LGD2", "LGD3"]))
+for estimator in CREDIBILITY_ESTIMATORS:
+    decomposition_bp = decomposition_table("ecl_over_ead", 1e4, estimator)
+    print(f"\nECL/EAD of the S2-S6 portfolio with the PD {ESTIMATOR_LABELS[estimator]} (bp) and its steps:")
+    display(decomposition_bp.style.format("{:+.3f}", subset=list(DECOMPOSITION_COLUMNS)).format("{:.3f}", subset=["LGD1", "LGD1-cond", "LGD2", "LGD3"]))
+print("Both paths add up to LGD3 - LGD1 in every segment, for both estimators (asserted).")
 
 # %% [markdown]
-# ### 8.4 Sensitivity: LGD7-$\tau$ (the GARCH term structure weighted by the time to the event)
+# ### 8.4 LGD3-$\tau$: the GARCH term structure weighted by the time to the event
 #
-# LGD7 prices the loss at the volatility of the **day after $t$**, $\sigma_{t+1}$, whereas the event it conditions on can happen at any day $\tau = 1, \dots, 30$ of the horizon. This sensitivity replaces $\sigma_{t+1}$ by the volatility of the day of the event:
+# LGD3 prices the loss at the volatility of the **day after $t$**, $\sigma_{t+1}$, whereas the event can happen at any day $\tau = 1, \dots, 30$ of the horizon. LGD3-$\tau$ computes **the LGD of each day $\tau$ with the volatility $\sigma_{t+\tau}$ of that day and only then weights the daily LGDs** by the probability that the event happens on that day; the volatilities are never averaged before the LGD is computed (the LGD is convex in the shock, so the LGD of the average volatility would understate the average of the LGDs).
 #
-# 1. **First-passage distribution.** With `S7` absorbing, the probability that a wallet that starts in state $i$ reaches `S7` for the first time on day $\tau$ is $f_i(\tau) = [\mathbf{P}_{cred}^{\tau}]_{i,S7} - [\mathbf{P}_{cred}^{\tau-1}]_{i,S7}$, with $\sum_{\tau=1}^{30} f_i(\tau) = \mathrm{PD}^{cred}_i$ (asserted). Given the event, the day is distributed as $f_i(\tau)/\mathrm{PD}_i$.
+# 1. **First-passage distribution.** With `S7` absorbing, the probability that a wallet that starts in state $i$ reaches `S7` for the first time on day $\tau$ is $f_i(\tau) = [\mathbf{P}_{cred}^{\tau}]_{i,S7} - [\mathbf{P}_{cred}^{\tau-1}]_{i,S7}$, with $\sum_{\tau=1}^{30} f_i(\tau) = \mathrm{PD}^{cred}_i$ (asserted). The chain is that of each credibility estimator, so there is one set of weights per estimator. Given that the event happens within the 30 days, the day is distributed with the **conditional pmf** $w_i(\tau) = f_i(\tau)/\mathrm{PD}_i$, whose weights **sum to 1 for every state** (asserted, the maximum deviation is printed). If the 30-day PD of a state were 0 there would be no event to place; the code then puts all the weight on $\tau = 1$ (so the wallet keeps LGD3) and the number of such states is printed (none in the current exports).
 # 2. **GARCH variance term structure.** $E[\sigma^2_{t+\tau}] = \sigma^2_{LR} + (\alpha+\beta)^{\tau-1}(\sigma^2_{t+1} - \sigma^2_{LR})$, with $\sigma_{LR}$ and $\alpha+\beta$ from the parameter file; the volatility of day $\tau$ is the square root of that expectation (an approximation: the expectation of the variance, not of the volatility).
 # 3. **Residual quantiles.** The standardised-residual quantiles are backed out from the `garch_evt` nodes: $z_k(u) = (-\ln(1 - \tilde s_k(u)) - \mu_{t+1})/\sigma_{t+1}$ (asserted to reproduce the nodes, to lie above the conditional VaR quantile and to increase along the tail). The conditional price shock of day $\tau$ is $1 - \exp\{-[\mu_{t+1} + \sigma_{t+\tau}\, z_k(u)]\}$ (the mean is kept at $\mu_{t+1}$, constant in the model).
-# 4. **LGD7-$\tau$ of a wallet** in state $i$: $\sum_{\tau} \frac{f_i(\tau)}{\mathrm{PD}_i}\, \mathrm{LGD7}(\sigma_{t+\tau})$, with LGD7 evaluated on the shocks of day $\tau$ (`lgd_tail_average`). For $\tau = 1$ it is LGD7 (asserted). Wallets already in `S7` keep LGD7 (the event has happened). It is a **sensitivity, not a variant**: it is not exported and it uses the same comonotonic coupling and parameters as LGD7.
+# 4. **LGD3-$\tau$ of a wallet** in state $i$: $\sum_{\tau=1}^{30} w_i(\tau)\, \mathrm{LGD3}(\sigma_{t+\tau})$, with $\mathrm{LGD3}(\sigma_{t+\tau})$ the tail-averaged LGD (`lgd_tail_average`) evaluated on the shocks of day $\tau$. For $\tau = 1$ it is LGD3 (asserted). Wallets already in `S7` keep LGD3 (the event has happened).
 #
-# The table compares both with the credibility PD. If $\sigma_{t+1} > \sigma_{LR}$ the term structure decays towards the long-run level and LGD7-$\tau$ is *below* LGD7 (LGD7 over-states a loss that happens later); if $\sigma_{t+1} < \sigma_{LR}$ it is above.
+# **It is still an approximation.** The volatility forecast $\sigma_{t+\tau}$ is the forecast of day $\tau$ given the information at $t$, **not the volatility conditional on the liquidation happening that day**: a day on which a wallet is liquidated is, by construction, a day with a large collateral move, and that conditional volatility is higher than the forecast. LGD3-$\tau$ corrects the *timing* of the loss (the next-day volatility is applied to an event that the chain places inside the horizon) and not the selection of the event day. It uses the same comonotonic coupling and parameters as LGD3, is shown for both credibility estimators and is exported in Section 10.3 (`ecl_lgd3_tau_not_for_prod.csv`). If $\sigma_{t+1} > \sigma_{LR}$ the term structure decays towards the long-run level and LGD3-$\tau$ is *below* LGD3 (LGD3 over-states a loss that happens later); if $\sigma_{t+1} < \sigma_{LR}$ it is above.
 
 # %%
-LGD7_TAUS = np.arange(1, HORIZON_DAYS + 1)
+LGD3_TAUS = np.arange(1, HORIZON_DAYS + 1)
 
 
 def first_passage_pmf(daily: np.ndarray, horizon: int = HORIZON_DAYS) -> np.ndarray:
@@ -1710,7 +1831,7 @@ for scenario in SCENARIOS:
         assert np.abs(price_shock_paths[(scenario, asset)][0] - nodes).max() <= 1e-12, f"{scenario}/{asset}: tau = 1 does not reproduce the nodes."
 n_garch_nodes = next(iter(garch_nodes.values())).shape[1]
 
-# ---- LGD7 evaluated at the volatility of every day tau, wallet by wallet ------------------------------------------
+# ---- LGD3 evaluated at the volatility of every day tau, wallet by wallet ------------------------------------------
 lgd_by_tau = np.empty((len(valuation), HORIZON_DAYS))
 for tau_idx in range(HORIZON_DAYS):
     matrices = {
@@ -1720,49 +1841,82 @@ for tau_idx in range(HORIZON_DAYS):
         for scenario in SCENARIOS
     }
     lgd_by_tau[:, tau_idx] = lgd_tail_average(hf_entry_v1, lt_w, lb_w, collateral_retention_nodes(valuation, matrices))
-assert np.abs(lgd_by_tau[:, 0] - lgd["V7t"]).max() <= 1e-12, "LGD7 at tau = 1 must be LGD7."
+assert np.abs(lgd_by_tau[:, 0] - lgd["V7t"]).max() <= 1e-12, "LGD3 at tau = 1 must be LGD3."
 assert np.isfinite(lgd_by_tau).all() and (lgd_by_tau >= 0).all() and (lgd_by_tau <= 1 + 1e-12).all()
 
-# ---- first-passage weights of the credibility chain and LGD7-tau --------------------------------------------------
-first_passage = {segment: first_passage_pmf(credibility[segment]["P"].to_numpy()) for segment in SEGMENTS}
-lgd7_tau = lgd["V7t"].copy()  # the wallets already in S7 keep LGD7
-hit_day = np.full(len(valuation), np.nan)  # E[tau | event within 30 days] of the state of each wallet
-for segment in SEGMENTS:
-    f = first_passage[segment]
-    assert (f >= -1e-15).all(), f"{segment}: negative first-passage probability."
-    assert np.abs(f[TRANSIENT_IDX].sum(axis=1) - credibility[segment]["P30"].to_numpy()[TRANSIENT_IDX, S7_IDX]).max() <= 1e-12, f"{segment}: sum of f_i(tau) != PD_i."
-    for state in TRANSIENT_STATES:
-        mask = ((valuation["scenario"] == segment[0]) & (valuation["profile"] == segment[1]) & (valuation["state"] == state)).to_numpy()
-        total = f[STATE_INDEX[state]].sum()
-        weights = f[STATE_INDEX[state]] / total if total > 0 else np.eye(1, HORIZON_DAYS, 0)[0]
-        lgd7_tau[mask] = lgd_by_tau[mask] @ weights
-        hit_day[mask] = float((LGD7_TAUS * weights).sum())
-assert np.isfinite(lgd7_tau).all() and (lgd7_tau >= 0).all() and (lgd7_tau <= 1 + 1e-12).all()
-assert np.isnan(hit_day[is_s7]).all() and np.isfinite(hit_day[~is_s7]).all()
-print("LGD7-tau assertions passed: sum_tau f_i(tau) = PD_i, z reproduces the nodes, tau = 1 reproduces LGD7, 0 <= LGD7-tau <= 1.")
+# ---- first-passage weights of each credibility chain and LGD3-tau ---------------------------------------------------
+def conditional_first_passage_weights(first_passage_row: np.ndarray) -> tuple[np.ndarray, bool]:
+    """w(tau) = f(tau) / sum_tau f(tau): the day of the event given arrival within the horizon (sums to 1).
 
-tau_table = aggregate_variant(valuation, lgd7_tau, "pd_cred")
+    If the 30-day PD of the state is 0 there is no event to place: all the weight goes to tau = 1 (the wallet keeps LGD3) and the flag is True.
+    """
+    total = float(first_passage_row.sum())
+    if total > 0:
+        return first_passage_row / total, False
+    return np.eye(1, len(first_passage_row), 0)[0], True
+
+
+first_passage_by_estimator: dict[str, dict[tuple[str, str], np.ndarray]] = {}
+lgd3_tau_by_estimator: dict[str, np.ndarray] = {}
+hit_day_by_estimator: dict[str, np.ndarray] = {}  # E[tau | event within 30 days] of the state of each wallet
+weight_sum_errors: list[float] = []
+zero_pd_cells: list[tuple[str, tuple[str, str], str]] = []
+for estimator in CREDIBILITY_ESTIMATORS:
+    chain = CREDIBILITY_SEGMENTS[estimator]
+    first_passage = {segment: first_passage_pmf(chain[segment]["P"].to_numpy()) for segment in SEGMENTS}
+    lgd3_tau_est = lgd["V7t"].copy()  # the wallets already in S7 keep LGD3
+    hit_day = np.full(len(valuation), np.nan)
+    for segment in SEGMENTS:
+        f = first_passage[segment]
+        assert (f >= -1e-15).all(), f"{estimator}/{segment}: negative first-passage probability."
+        assert np.abs(f[TRANSIENT_IDX].sum(axis=1) - chain[segment]["P30"].to_numpy()[TRANSIENT_IDX, S7_IDX]).max() <= 1e-12, f"{estimator}/{segment}: sum of f_i(tau) != PD_i."
+        for state in TRANSIENT_STATES:
+            mask = ((valuation["scenario"] == segment[0]) & (valuation["profile"] == segment[1]) & (valuation["state"] == state)).to_numpy()
+            weights, degenerate = conditional_first_passage_weights(f[STATE_INDEX[state]])
+            weight_sum_errors.append(abs(float(weights.sum()) - 1.0))
+            if degenerate:
+                zero_pd_cells.append((estimator, segment, state))
+            lgd3_tau_est[mask] = lgd_by_tau[mask] @ weights  # the LGD of each day first, the weighted mean over the days afterwards
+            hit_day[mask] = float((LGD3_TAUS * weights).sum())
+    assert np.isfinite(lgd3_tau_est).all() and (lgd3_tau_est >= 0).all() and (lgd3_tau_est <= 1 + 1e-12).all()
+    assert np.isnan(hit_day[is_s7]).all() and np.isfinite(hit_day[~is_s7]).all()
+    first_passage_by_estimator[estimator], lgd3_tau_by_estimator[estimator], hit_day_by_estimator[estimator] = first_passage, lgd3_tau_est, hit_day
+assert max(weight_sum_errors) <= 1e-12, f"The conditional first-passage weights do not sum to 1 (max deviation {max(weight_sum_errors):.2e})."
+print(
+    "LGD3-tau assertions passed: sum_tau f_i(tau) = PD_i, z reproduces the nodes, tau = 1 reproduces LGD3, 0 <= LGD3-tau <= 1, "
+    f"conditional weights sum to 1 in every state (max |sum - 1| = {max(weight_sum_errors):.1e}); states with a 30-day PD of 0: {len(zero_pd_cells)}."
+)
+
+tau_tables = {estimator: aggregate_variant(valuation, lgd3_tau_by_estimator[estimator], PD_ESTIMATORS[estimator]) for estimator in CREDIBILITY_ESTIMATORS}
 tau_rows = []
-for segment in SEGMENTS:
-    base = cred_tables["V7t"].loc[(segment[0], segment[1], "S2-S6")]
-    sens = tau_table.loc[(segment[0], segment[1], "S2-S6")]
-    mask = ((valuation["scenario"] == segment[0]) & (valuation["profile"] == segment[1])).to_numpy() & ~is_s7
-    weight = valuation["total_debt_usd"].to_numpy() * valuation["pd_cred"].to_numpy()
-    tau_rows.append(
-        {"segment": segment_name(segment), "LGD7 (EAD-wtd, %)": 100 * base["lgd_mean"], "LGD7-tau (EAD-wtd, %)": 100 * sens["lgd_mean"],
-         "ratio LGD": sens["lgd_mean"] / base["lgd_mean"] if base["lgd_mean"] > 0 else np.nan,
-         "ECL/EAD LGD7 (bp)": 1e4 * base["ecl_over_ead"], "ECL/EAD LGD7-tau (bp)": 1e4 * sens["ecl_over_ead"],
-         "ratio ECL": sens["ecl_over_ead"] / base["ecl_over_ead"] if base["ecl_over_ead"] > 0 else np.nan,
-         "mean day of the event (ECL-wtd)": float((weight[mask] * hit_day[mask]).sum() / weight[mask].sum())}
-    )  # fmt: skip
-print("LGD7 versus LGD7-tau, S2-S6 portfolio, credibility PD:")
-display(pd.DataFrame(tau_rows).set_index("segment").style.format("{:.3f}", na_rep="-"))
+for estimator in CREDIBILITY_ESTIMATORS:
+    for segment in SEGMENTS:
+        base = main_tables[(estimator, "V7t")].loc[(segment[0], segment[1], "S2-S6")]
+        sens = tau_tables[estimator].loc[(segment[0], segment[1], "S2-S6")]
+        mask = ((valuation["scenario"] == segment[0]) & (valuation["profile"] == segment[1])).to_numpy() & ~is_s7
+        weight = valuation["total_debt_usd"].to_numpy() * valuation[PD_ESTIMATORS[estimator]].to_numpy()
+        tau_rows.append(
+            {"PD estimator": ESTIMATOR_LABELS[estimator], "segment": segment_name(segment),
+             "LGD3 (EAD-wtd, %)": 100 * base["lgd_mean"], "LGD3-tau (EAD-wtd, %)": 100 * sens["lgd_mean"],
+             "ratio LGD": sens["lgd_mean"] / base["lgd_mean"] if base["lgd_mean"] > 0 else np.nan,
+             "ECL/EAD LGD3 (bp)": 1e4 * base["ecl_over_ead"], "ECL/EAD LGD3-tau (bp)": 1e4 * sens["ecl_over_ead"],
+             "ratio ECL": sens["ecl_over_ead"] / base["ecl_over_ead"] if base["ecl_over_ead"] > 0 else np.nan,
+             "mean day of the event (ECL-wtd)": float((weight[mask] * hit_day_by_estimator[estimator][mask]).sum() / weight[mask].sum())}
+        )  # fmt: skip
+print("LGD3 versus LGD3-tau, S2-S6 portfolio, for each credibility estimator (30-day loss rates):")
+display(pd.DataFrame(tau_rows).set_index(["PD estimator", "segment"]).style.format("{:.3f}", na_rep="-"))
 
-print("\nMean day of the first passage to S7 given an event within 30 days, by starting state (credibility chain):")
+print("\nMean day of the first passage to S7 given an event within 30 days, by starting state:")
 display(
-    pd.DataFrame(
-        {segment_name(s): [float((LGD7_TAUS * first_passage[s][STATE_INDEX[st]]).sum() / first_passage[s][STATE_INDEX[st]].sum()) for st in TRANSIENT_STATES] for s in SEGMENTS},
-        index=TRANSIENT_STATES,
+    pd.concat(
+        {
+            ESTIMATOR_LABELS[estimator]: pd.DataFrame(
+                {segment_name(s): [float((LGD3_TAUS * first_passage_by_estimator[estimator][s][STATE_INDEX[st]]).sum() / first_passage_by_estimator[estimator][s][STATE_INDEX[st]].sum()) for st in TRANSIENT_STATES] for s in SEGMENTS},
+                index=TRANSIENT_STATES,
+            )
+            for estimator in CREDIBILITY_ESTIMATORS
+        },
+        axis=1,
     ).style.format("{:.1f}")
 )
 print("\nGARCH volatility term structure sigma_{t+tau} / sigma_{t+1} (the long-run level is sigma_LR / sigma_{t+1}):")
@@ -1776,178 +1930,60 @@ display(
 )  # fmt: skip
 
 # %% [markdown]
-# ### 8.5 Sensitivity: the PD estimator with the credibility PD of wallets as periods
+# ### 8.5 The two credibility estimators side by side
 #
-# Section 4.2.1 loads, if it exists, the credibility PD with the **wallets as the periods** of the Buhlmann-Straub decomposition (PD$_{cred,w}$, notebook 02 Section 17.4). Here it is attached to the valuation wallets exactly like the production credibility PD (state of the wallet at $t$; PD = 1 for the wallets already in `S7`) and crossed with the same three LGD alternatives. The LGD of a wallet does not depend on the PD, so only the PD column changes. The tables compare the three PD estimators (empirical, production credibility, credibility with wallets) on the ECL/EAD (bp) of `S2-S6` and of `ALL`, and give the verdicts of H1 and H2 of Section 9 under each of them (the same rule: stress $>$ baseline for each profile and B $>$ A for each scenario on the ECL/EAD of `S2-S6`, and the number of states in which the PD30 satisfies it).
-#
-# It is a **sensitivity, not a variant**: `PD_ESTIMATORS`, the tables of Sections 7-8.4 and the checklist of Section 9 are not changed, and the rows of this estimator are appended at the end of `ecl_main_not_for_prod.csv` with `pd_estimator = "credibility_wallets"` (Section 10.2). If the file is absent the cells of this section are skipped. **Reading rule for a sample run:** the figures are not estimates (Section 0, assumption 9); the text below reads the structure, and the numbers have to be read from the full run.
+# Both credibility estimators are main estimators and every table of Sections 7 and 8.1-8.4 is shown for each. This subsection puts them next to each other on the ECL/EAD (bp, 30-day loss rate) of the prospective `S2-S6` portfolio, with the same three LGD alternatives, and reads the ratio of the wallets estimator to the common-$k$ one. The LGD of a wallet does not depend on the PD, so only the PD column changes between the two blocks; the exposure, the LGD and the share of wallets with $\mathrm{LGD} > 0$ are identical (asserted), and the PD of every state row is the PD30 of the table of Section 4.2 or 4.2.1 (asserted).
 
 # %%
-SENSITIVITY_ESTIMATOR = "credibility_wallets"  # pd_estimator label of the sensitivity rows of the export of Section 10.2
-SENSITIVITY_PD_COLUMNS = ["pd_credw", "pd_credw_low", "pd_credw_high"]
-SENSITIVITY_TABLE_ESTIMATORS = list(PD_ESTIMATORS) + [SENSITIVITY_ESTIMATOR]  # empirical, credibility (production), credibility_wallets
-sensitivity_tables: dict[tuple[str, str], pd.DataFrame] = {}  # (SENSITIVITY_ESTIMATOR, LGD code) -> aggregate table; empty if the file is absent
-wallet_ecl_sensitivity: dict[tuple[str, str], np.ndarray] = {}  # wallet-level ECL of those tables (compared with the export in Section 10.2)
-BASELINE_SCENARIO, STRESS_SCENARIO = SCENARIOS  # same definitions as in Section 9 (repeated here because Section 9 comes later)
-
-
-def verdict(condition: bool) -> str:
-    """Text verdict used in the checklist (identical to Section 9)."""
-    return "YES" if condition else "NO"
-
-
-if credibility_wallets is None:
-    print("Sensitivity skipped: markov_credibility_wallets_not_for_prod.csv was not found (Section 4.2.1).")
-else:
-    # ---- PD of every valuation wallet under the wallets estimator; the wallets already in S7 at t have PD = 1 ----------
-    credw_source_columns = ["pd30_cred", "pd30_cred_lo", "pd30_cred_hi"]
-    credw_lookup = pd.concat(
-        {segment: entry["table"][credw_source_columns] for segment, entry in credibility_wallets.items()}, names=["scenario", "profile"]
-    ).reset_index().rename(columns=dict(zip(credw_source_columns, SENSITIVITY_PD_COLUMNS)))  # fmt: skip
-    credw_frame = valuation[["scenario", "profile", "state", "total_debt_usd"]].merge(credw_lookup, on=["scenario", "profile", "state"], how="left", validate="many_to_one")
-    assert len(credw_frame) == len(valuation) and np.array_equal(credw_frame["total_debt_usd"].to_numpy(), valuation["total_debt_usd"].to_numpy()), "The merge changed the wallets."
-    assert credw_frame.loc[~is_s7, SENSITIVITY_PD_COLUMNS].notna().all().all(), "A wallet in S2-S6 has no PD with wallets as periods."
-    credw_frame.loc[is_s7, SENSITIVITY_PD_COLUMNS] = 1.0
-    credw_values = credw_frame[SENSITIVITY_PD_COLUMNS]
-    assert credw_values.notna().all().all() and (credw_values >= 0).all().all() and (credw_values <= 1).all().all()
-    print(
-        f"PD with wallets as periods attached to {len(credw_frame):,} valuation wallets (S7 at valuation: PD = 1); mean PD over S2-S6: empirical {valuation.loc[~is_s7, 'pd_point'].mean():.4f}, "
-        f"production credibility {valuation.loc[~is_s7, 'pd_cred'].mean():.4f}, credibility with wallets {credw_frame.loc[~is_s7, 'pd_credw'].mean():.4f}."
-    )
-
-    # ---- the three LGD alternatives with the wallets PD: the same checks as the main tables of Section 7 ----------------
-    for variant in MAIN_LGD_VARIANTS:
-        table = aggregate_variant(credw_frame, lgd[variant], "pd_credw")
-        states = table.loc[table.index.get_level_values("state").isin(TRANSIENT_STATES + ["S7"])]
-        recomputed = (states["ead"] * states["pd30"] * states["lgd_mean"]).where(states["ead"] > 0, 0.0)
-        assert np.allclose(states["ecl"], recomputed, rtol=1e-9, atol=1e-6), f"{SENSITIVITY_ESTIMATOR}/{variant}: ECL != EAD x PD x LGD on a state row."
-        assert (table["ecl"] >= -1e-9).all() and (table["ecl"] <= table["ead"] + 1e-6).all(), f"{SENSITIVITY_ESTIMATOR}/{variant}: ECL outside [0, EAD]."
-        assert table["pd30"].dropna().between(0, 1).all() and table["lgd_mean"].dropna().between(0, 1).all()
-        wallet = valuation["total_debt_usd"].to_numpy() * credw_frame["pd_credw"].to_numpy() * lgd[variant]
-        assert (wallet >= -1e-9).all() and (wallet <= valuation["total_debt_usd"].to_numpy() + 1e-6).all(), f"{SENSITIVITY_ESTIMATOR}/{variant}: a wallet has ECL outside [0, EAD]."
-        assert abs(wallet.sum() - table.xs("ALL", level="state")["ecl"].sum()) < 1e-6 * max(1.0, wallet.sum())
-        # the exposure, the LGD and the share of wallets with LGD > 0 are those of the production tables: only the PD changes
-        reference = main_tables[(MAIN_ESTIMATOR, variant)]
-        assert np.array_equal(table["n"].to_numpy(), reference["n"].to_numpy()) and np.allclose(table["ead"], reference["ead"], rtol=1e-12, atol=1e-6)
-        assert np.allclose(table["lgd_mean"], reference["lgd_mean"], rtol=1e-12, atol=0.0, equal_nan=True)
-        assert np.allclose(table["share_lgd_positive"], reference["share_lgd_positive"], rtol=0.0, atol=1e-15, equal_nan=True)
-        # the PD of a state row is the PD30 of the wallets table of Section 4.2.1
+for variant in MAIN_LGD_VARIANTS:
+    reference, other = main_tables[("credibility", variant)], main_tables[("credibility_wallets", variant)]
+    assert np.array_equal(reference["n"].to_numpy(), other["n"].to_numpy()) and np.allclose(reference["ead"], other["ead"], rtol=1e-12, atol=1e-6)
+    assert np.allclose(reference["lgd_mean"], other["lgd_mean"], rtol=1e-12, atol=0.0, equal_nan=True)
+    assert np.allclose(reference["share_lgd_positive"], other["share_lgd_positive"], rtol=0.0, atol=1e-15, equal_nan=True)
+    for estimator in CREDIBILITY_ESTIMATORS:
         for segment in SEGMENTS:
-            expected = credibility_wallets[segment]["table"]["pd30_cred"]
+            expected = CREDIBILITY_SEGMENTS[estimator][segment]["table"]["pd30_cred"]
             for state in TRANSIENT_STATES:
-                if table.loc[(segment[0], segment[1], state), "n"] > 0:
-                    assert abs(table.loc[(segment[0], segment[1], state), "pd30"] - expected[state]) <= 1e-12, f"{segment}/{state}: pd30 differs from the wallets PD."
-        sensitivity_tables[(SENSITIVITY_ESTIMATOR, variant)] = table
-        wallet_ecl_sensitivity[(SENSITIVITY_ESTIMATOR, variant)] = wallet
-    print(f"Assertions passed for the {len(sensitivity_tables)} sensitivity tables ({SENSITIVITY_ESTIMATOR} x {', '.join(VARIANT_LABELS[v] for v in MAIN_LGD_VARIANTS)}): ECL = EAD x PD x LGD, bounds, same exposure and LGD as the production tables.")
+                cell = main_tables[(estimator, variant)].loc[(segment[0], segment[1], state)]
+                if cell["n"] > 0:
+                    assert abs(cell["pd30"] - expected[state]) <= 1e-12, f"{estimator}/{segment}/{state}: pd30 differs from the PD of its estimator."
+print("Same exposure, LGD and share of wallets with LGD > 0 under both credibility estimators; the PD of every state row is the PD30 of its own table (asserted).")
 
-    # ---- ECL/EAD (bp) of S2-S6 and ALL: PD estimator x LGD alternative, one column per segment -----------------------
-    sensitivity_all = {
-        (estimator, variant): (main_tables if estimator in PD_ESTIMATORS else sensitivity_tables)[(estimator, variant)]
-        for estimator in SENSITIVITY_TABLE_ESTIMATORS
-        for variant in MAIN_VARIANTS
-    }
-
-    def sensitivity_bp(estimator: str, variant: str, segment: tuple[str, str], line: str = "S2-S6") -> float:
-        """ECL/EAD of one table line in basis points under a PD estimator."""
-        return 1e4 * float(sensitivity_all[(estimator, variant)].loc[(segment[0], segment[1], line), "ecl_over_ead"])
-
-    row_index = pd.MultiIndex.from_product([SENSITIVITY_TABLE_ESTIMATORS, [VARIANT_LABELS[v] for v in MAIN_VARIANTS]], names=["PD estimator", "LGD"])
-    sensitivity_bp_tables = {
-        line: pd.DataFrame(
-            {segment_name(s): [sensitivity_bp(e, v, s, line) for e in SENSITIVITY_TABLE_ESTIMATORS for v in MAIN_VARIANTS] for s in SEGMENTS}, index=row_index
-        )
-        for line in ("S2-S6", "ALL")
-    }  # fmt: skip
-    print("ECL/EAD (bp) of the S2-S6 portfolio by PD estimator x LGD alternative:")
-    display(sensitivity_bp_tables["S2-S6"].style.format("{:.3f}"))
-    print("\nECL/EAD (bp) of ALL (S2-S6 plus the wallets already in S7 at valuation):")
-    display(sensitivity_bp_tables["ALL"].style.format("{:.3f}"))
-    ratio_to_production = pd.concat(
-        {
-            line: pd.DataFrame(
-                {
-                    column: [
-                        (sensitivity_bp_tables[line].loc[(SENSITIVITY_ESTIMATOR, VARIANT_LABELS[v]), column] / sensitivity_bp_tables[line].loc[(MAIN_ESTIMATOR, VARIANT_LABELS[v]), column])
-                        if sensitivity_bp_tables[line].loc[(MAIN_ESTIMATOR, VARIANT_LABELS[v]), column] > 0 else np.nan
-                        for v in MAIN_VARIANTS
-                    ]
-                    for column in SEGMENT_LABELS
-                },
-                index=[VARIANT_LABELS[v] for v in MAIN_VARIANTS],
-            )
-            for line in ("S2-S6", "ALL")
-        },
-        axis=1,
-    )  # fmt: skip
-    print("\nRatio of the ECL with the wallets PD to the ECL with the production credibility PD (same LGD; empty = production ECL of 0):")
-    display(ratio_to_production.style.format("{:.2f}", na_rep="-"))
-
-    # ---- H1 and H2 under each PD estimator (the verdict logic of Section 9) -----------------------------------------
-    def sensitivity_pd_by_state(segment: tuple[str, str], estimator: str) -> pd.Series:
-        """PD30 of the states S2-S6 of a segment under one of the three estimators."""
-        if estimator == "empirical":
-            return markov[segment]["pd"].loc[TRANSIENT_STATES, "pd30"]
-        return (credibility if estimator == MAIN_ESTIMATOR else credibility_wallets)[segment]["table"]["pd30_cred"]
-
-    h1_pd_sens = pd.DataFrame(
-        [
-            {"profile": profile, "PD estimator": estimator,
-             "states with PD30 higher in stress (of 5)": int((sensitivity_pd_by_state((STRESS_SCENARIO, profile), estimator) > sensitivity_pd_by_state((BASELINE_SCENARIO, profile), estimator)).sum())}
-            for profile in PROFILES for estimator in SENSITIVITY_TABLE_ESTIMATORS
+row_index = pd.MultiIndex.from_product([list(PD_ESTIMATORS), [VARIANT_LABELS[v] for v in MAIN_VARIANTS]], names=["PD estimator", "LGD"])
+estimator_bp_table = pd.DataFrame(
+    {
+        segment_name(s): [1e4 * float(main_tables[(e, v)].loc[(s[0], s[1], "S2-S6"), "ecl_over_ead"]) for e in PD_ESTIMATORS for v in MAIN_VARIANTS]
+        for s in SEGMENTS
+    },
+    index=row_index,
+)  # fmt: skip
+print("ECL/EAD (bp) of the S2-S6 portfolio by PD estimator x LGD alternative:")
+display(estimator_bp_table.style.format("{:.3f}"))
+ratio_wallets_to_common = pd.DataFrame(
+    {
+        column: [
+            estimator_bp_table.loc[("credibility_wallets", VARIANT_LABELS[v]), column] / estimator_bp_table.loc[("credibility", VARIANT_LABELS[v]), column]
+            if estimator_bp_table.loc[("credibility", VARIANT_LABELS[v]), column] > 0 else np.nan
+            for v in MAIN_VARIANTS
         ]
-    ).set_index(["profile", "PD estimator"])  # fmt: skip
-    h2_pd_sens = pd.DataFrame(
-        [
-            {"scenario": scenario, "PD estimator": estimator,
-             "states with PD30(B) > PD30(A) (of 5)": int((sensitivity_pd_by_state((scenario, "B"), estimator) > sensitivity_pd_by_state((scenario, "A"), estimator)).sum()),
-             "states with PD30(B) = 0": int((sensitivity_pd_by_state((scenario, "B"), estimator) == 0).sum())}
-            for scenario in SCENARIOS for estimator in SENSITIVITY_TABLE_ESTIMATORS
-        ]
-    ).set_index(["scenario", "PD estimator"])  # fmt: skip
-    print("\nH1 on the PD (stress riskier than baseline), by PD estimator:")
-    display(h1_pd_sens)
-    print("H2 on the PD (profile B riskier than A), by PD estimator:")
-    display(h2_pd_sens)
-
-    sensitivity_verdicts = {}
-    for profile in PROFILES:
-        sensitivity_verdicts[f"H1 stress > baseline, profile {profile}"] = {
-            (estimator, VARIANT_LABELS[variant]): verdict(sensitivity_bp(estimator, variant, (STRESS_SCENARIO, profile)) > sensitivity_bp(estimator, variant, (BASELINE_SCENARIO, profile)))
-            for estimator in SENSITIVITY_TABLE_ESTIMATORS for variant in MAIN_VARIANTS
-        }  # fmt: skip
-    for scenario in SCENARIOS:
-        sensitivity_verdicts[f"H2 B > A, {scenario.split('_')[0]}"] = {
-            (estimator, VARIANT_LABELS[variant]): verdict(sensitivity_bp(estimator, variant, (scenario, "B")) > sensitivity_bp(estimator, variant, (scenario, "A")))
-            for estimator in SENSITIVITY_TABLE_ESTIMATORS for variant in MAIN_VARIANTS
-        }  # fmt: skip
-    sensitivity_verdict_matrix = pd.DataFrame(sensitivity_verdicts).T
-    value_columns = list(sensitivity_verdict_matrix.columns)
-    vs_empirical_lgd1 = (SENSITIVITY_TABLE_ESTIMATORS[0], VARIANT_LABELS["V1"])
-    changes_vs_reference = [
-        ", ".join(f"({estimator}, {label})" for (estimator, label) in value_columns if row[(estimator, label)] != row[vs_empirical_lgd1]) or "-"
-        for _, row in sensitivity_verdict_matrix.iterrows()
-    ]
-    differs_from_production = [
-        ", ".join(VARIANT_LABELS[v] for v in MAIN_VARIANTS if row[(SENSITIVITY_ESTIMATOR, VARIANT_LABELS[v])] != row[(MAIN_ESTIMATOR, VARIANT_LABELS[v])]) or "-"
-        for _, row in sensitivity_verdict_matrix.iterrows()
-    ]
-    sensitivity_verdict_matrix["changes vs (empirical, LGD1)"] = changes_vs_reference
-    sensitivity_verdict_matrix["credibility_wallets differs from credibility (LGD)"] = differs_from_production
-    print("\nVerdicts of H1 and H2 on the ECL/EAD of S2-S6 under each PD estimator x LGD (the rule of Section 9), and where the wallets estimator differs from the production credibility one:")
-    display(sensitivity_verdict_matrix)
+        for column in SEGMENT_LABELS
+    },
+    index=[VARIANT_LABELS[v] for v in MAIN_VARIANTS],
+)  # fmt: skip
+print("\nRatio of the ECL/EAD with the wallets-as-periods PD to the one with the common-k PD (same LGD; empty = common-k ECL of 0):")
+display(ratio_wallets_to_common.style.format("{:.2f}", na_rep="-"))
 
 # %% [markdown]
-# **Reading of 8.5 (structure; the numbers come from the full run).** The wallets estimator changes only the transient rows of the chain, so the ordering of the three LGD alternatives and every statement about the LGD (Sections 6 and 9, items 1, 2 and 4) hold under any of the PD estimators; what the sensitivity shows is whether a verdict that rests on the **PD** survives the change of estimator. Notebook 02 (Section 17.4, full run) reports that in the baseline B is below A in every state with every estimator, so H2 is not supported there whichever PD is used, and that in stress the production credibility PD of B is above that of A only in the first state while the wallets estimator keeps B above A in the five states, because it gives stress B a much larger credibility factor. The H2 rows of the tables above are the consequence on the ECL: the verdict of H2 in stress can only change through the PD, since the LGD is the same, and it is overturned or not depending on whether the PD ratio of B to A under the wallets estimator outweighs the lower LGD of the UNI/LINK collateral of B (Section 9, item 2). The conclusion on H2 in stress is therefore **conditional on the estimator**, and the production result and this sensitivity should be reported together. The H1 rows and the ordering of the LGD alternatives show, in the same tables, whether those conclusions are insensitive to the estimator.
+# **Reading of 8.5 (structure; the numbers come from the full run).** The two estimators change only the transient rows of the chain, so the ordering of the three LGD alternatives and every statement about the LGD (Sections 6 and 9) hold under either estimator; what the tables above show is how much the **PD** moves the loss rate and whether a conclusion that rests on the PD is the same under both. The ratio is largest where the wallets estimator gives a much larger credibility factor $Z$ to a thin row than the common $k$ does (stress B), and close to 1 where both give the data a large weight (A, where the rows that carry the `S7` hazard have a large $n$). The hypotheses H1 and H2 of Section 9 are evaluated under both estimators in that section.
 
 # %% [markdown]
-# ### 8.6 Sensitivity: LGD6 and LGD7 to the GPD shape $\xi$
+# ### 8.6 Sensitivity: LGD2 and LGD3 to the GPD shape $\xi$
 #
-# Most of LGD6 and LGD7 comes from tail quantiles beyond the 730 observations, so they rest on the extrapolated shape $\hat\xi$, whose Wald interval includes zero in most fits. Notebook 03 (Section 19.9) refits the GPD of the losses (the nodes of LGD6) and of the GARCH residuals (the nodes of LGD7) with the shape fixed at zero and at the bounds of its 95% Wald interval, re-estimating the scale by profile likelihood, and exports the tail nodes of every case (`evt_xi_sensitivity_nodes_not_for_prod.csv`, Section 24.6). Here they replace the nodes of Sections 6.3-6.4 in `lgd_tail_average`, with the same $HF_{entry}$, $LT_w$, $LB_w$, comonotonic coupling and LST rule, and the ECL is aggregated with the production PD (credibility). The `mle` case must reproduce LGD6 and LGD7 of every wallet ($10^{-9}$). It is a **sensitivity, not a variant**: nothing is exported, and the section is skipped if the file is absent. Every asset is at its own bound at the same time, the conservative reading for a portfolio.
+# Most of LGD2 and LGD3 comes from tail quantiles beyond the 730 observations, so they rest on the extrapolated shape $\hat\xi$, whose Wald interval includes zero in most fits. Notebook 03 (Section 19.9) refits the GPD of the losses (the nodes of LGD2) and of the GARCH residuals (the nodes of LGD3) with the shape fixed at zero and at the bounds of its 95% Wald interval, re-estimating the scale by profile likelihood, and exports the tail nodes of every case (`evt_xi_sensitivity_nodes_not_for_prod.csv`, Section 24.6). Here they replace the nodes of Sections 6.3-6.4 in `lgd_tail_average`, with the same $HF_{entry}$, $LT_w$, $LB_w$, comonotonic coupling and LST rule, and the ECL is aggregated with the production PD (credibility). The `mle` case must reproduce LGD2 and LGD3 of every wallet ($10^{-9}$). It is a **sensitivity, not a variant**: nothing is exported, and the section is skipped if the file is absent. Every asset is at its own bound at the same time, the conservative reading for a portfolio.
 
 # %%
 XI_CASES = ["mle", "zero", "ci_low", "ci_high"]
-XI_METHOD_VARIANT = {"closed_form": "V1t", "garch_evt": "V7t"}  # tail nodes of LGD6 and LGD7
+XI_METHOD_VARIANT = {"closed_form": "V1t", "garch_evt": "V7t"}  # tail nodes of LGD2 and LGD3
 
 xi_nodes = pd.read_csv(XI_NODES_PATH, float_precision="round_trip") if XI_NODES_PATH.exists() else None
 if xi_nodes is None:
@@ -1970,47 +2006,50 @@ else:
             if case == "mle":
                 gap = float(np.abs(lgd_case - lgd[variant]).max())
                 assert gap <= 1e-9, f"{method}: the mle case differs from {VARIANT_LABELS[variant]} by {gap:.2e}."
-            xi_tables[(VARIANT_LABELS[variant], case)] = aggregate_variant(valuation, lgd_case, pd_column=PD_ESTIMATORS[MAIN_ESTIMATOR])
-    print("Section 8.6: the mle case reproduces LGD6 and LGD7 of every wallet within 1e-9.")
+            for estimator in CREDIBILITY_ESTIMATORS:
+                xi_tables[(estimator, VARIANT_LABELS[variant], case)] = aggregate_variant(valuation, lgd_case, pd_column=PD_ESTIMATORS[estimator])
+    print("Section 8.6: the mle case reproduces LGD2 and LGD3 of every wallet within 1e-9.")
 
     xi_shapes = xi_nodes.groupby(["scenario", "asset", "method", "xi_case"])["xi"].first().unstack("xi_case")[XI_CASES]
-    display(xi_shapes.style.format("{:.3f}").set_caption("Shape xi of every case (closed_form: losses, nodes of LGD6; garch_evt: GARCH residuals, nodes of LGD7)"))
+    display(xi_shapes.style.format("{:.3f}").set_caption("Shape xi of every case (closed_form: losses, nodes of LGD2; garch_evt: GARCH residuals, nodes of LGD3)"))
     xi_s2s6 = {
-        metric: pd.DataFrame({key: table.xs("S2-S6", level="state")[metric] * scale for key, table in xi_tables.items()})
+        (estimator, metric): pd.DataFrame({key[1:]: table.xs("S2-S6", level="state")[metric] * scale for key, table in xi_tables.items() if key[0] == estimator})
+        for estimator in CREDIBILITY_ESTIMATORS
         for metric, scale in [("lgd_mean", 100.0), ("ecl_over_ead", 1e4)]
     }
-    for metric, frame in xi_s2s6.items():
+    for frame in xi_s2s6.values():
         frame.columns = pd.MultiIndex.from_tuples(frame.columns, names=["LGD", "xi case"])
-    display(xi_s2s6["lgd_mean"].style.format("{:.3f}").set_caption("EAD-weighted mean LGD of S2-S6 (%) under every shape case"))
-    display(
-        xi_s2s6["ecl_over_ead"].style.format("{:.2f}")
-        .set_caption("ECL/EAD of S2-S6 (bp) with the credibility PD, LGD6 and LGD7 under every shape case (mle = Section 8.2)")
-    )
+    display(xi_s2s6[("credibility", "lgd_mean")].style.format("{:.3f}").set_caption("EAD-weighted mean LGD of S2-S6 (%) under every shape case (independent of the PD estimator)"))
+    for estimator in CREDIBILITY_ESTIMATORS:
+        display(
+            xi_s2s6[(estimator, "ecl_over_ead")].style.format("{:.2f}")
+            .set_caption(f"ECL/EAD of S2-S6 (bp) with the PD {ESTIMATOR_LABELS[estimator]}, LGD2 and LGD3 under every shape case (mle = Section 8.1)")
+        )
 
 # %% [markdown]
-# **Reading of 8.6 (full-data run).** The level of the tail-averaged ECL is very sensitive to the shape: for stress A, LGD7 gives 19.58 bp at the MLE, 11.49 bp with $\xi = 0$ and 5.81 to 59.18 bp across the Wald interval (LGD6: 12.30, 2.90, and 1.65 to 51.81 bp). The conclusions that compare segments barely move: under LGD6 and LGD7 the stress ECL of profile A is above the baseline one in every case, and B stays below A in every case. For profile B the stress ECL is above the baseline one except at the lower bound, where both are close to zero (LGD6: 0.01 against 0.02 bp). One case moves against the others: for stress B, $\xi = 0$ raises LGD7 (from 0.05 to 1.46 bp), because the residual $\hat\xi$ of UNI in stress is negative ($-0.20$), so the exponential tail is heavier than the fitted one. Every asset is at its own bound at the same time, which is the conservative reading; the interval is a statement about the level, not about the ranking.
+# **Reading of 8.6 (full-data run; figures with the common-$k$ credibility PD, the wallets estimator gives the second block of tables).** The level of the tail-averaged ECL is very sensitive to the shape: for stress A, LGD3 gives 19.58 bp at the MLE, 11.49 bp with $\xi = 0$ and 5.81 to 59.18 bp across the Wald interval (LGD2: 12.30, 2.90, and 1.65 to 51.81 bp). The conclusions that compare segments barely move: under LGD2 and LGD3 the stress ECL of profile A is above the baseline one in every case, and B stays below A in every case. For profile B the stress ECL is above the baseline one except at the lower bound, where both are close to zero (LGD2: 0.01 against 0.02 bp). One case moves against the others: for stress B, $\xi = 0$ raises LGD3 (from 0.05 to 1.46 bp), because the residual $\hat\xi$ of UNI in stress is negative ($-0.20$), so the exponential tail is heavier than the fitted one. Every asset is at its own bound at the same time, which is the conservative reading; the interval is a statement about the level, not about the ranking.
 
 # %% [markdown]
 # ## 9. Economic-sense checklist
 #
-# The questions the tutor wants answered *before* calibrating the URP, for the main results: PD estimator {empirical, credibility} $\times$ LGD {LGD1, LGD6, LGD7}. Where the answer is "no", the reason is stated. The two hypotheses are
+# Questions on the main results, for the PD estimator {empirical, credibility with common $k$, credibility with wallets as periods} $\times$ LGD {LGD1, LGD2, LGD3}, answered before any premium is built on the numbers. Where the answer is "no", the reason is stated. The two hypotheses are
 #
-# - **H1: stress is riskier than baseline** (same profile): the PD by state and the ECL/EAD of `S2-S6` should be higher in the stress scenario;
-# - **H2: profile B is riskier than profile A** (same scenario): B holds a more volatile collateral (UNI, LINK).
+# - **H1: stress raises the PD and the modelled loss** (same profile): the PD by state and the ECL/EAD of `S2-S6` should be higher in the stress scenario **with LGD2 and LGD3**. It is not expected to hold with LGD1: the unconditional ES 99% of ETH in the stress window is below the break-even shock with bonus (Section 6.4), so LGD1 is a threshold that can be zero in stress and positive in the baseline;
+# - **H2: a higher market risk of the collateral does not necessarily imply a higher modelled residual loss under the observed collateral parameters.** Profile B holds the more volatile collateral (UNI, LINK), but its liquidation threshold is lower, which requires more cover before a liquidation loses money; the loss given the event can therefore be lower for B than for A even if its price risk is higher. The checklist compares the ECL/EAD of B with that of A and reads the result as a statement about the modelled loss under these parameters and this severity, not as a ranking of collateral risk.
 #
-# The last table of items 1-2 compares every verdict with the one of the **previous version of the notebook** (empirical PD, LGD1) and lists the combinations in which it **changes**: that is how the effect of the credibility PD and of LGD7 is read. The discarded variants are covered in Appendix A.8.
+# The last table of items 1-2 compares every verdict with the one of the empirical PD with LGD1 and lists the combinations in which it **changes**: that is how the effect of the credibility estimators and of the conditional severity is read. The discarded variants are covered in Appendix A.8.
 #
-# 1. **H1: stress > baseline?**
-# 2. **H2: profile B > profile A?** In the baseline the empirical matrix of B has no `S7` transition and an empty `S6` row, so its empirical PD is exactly 0 in every state: a **rare-event problem of the sample**, not evidence that B is safer. The credibility PD (Section 4.2) is the answer to that problem, and the comparison with the empirical PD below shows what it changes.
-# 3. **Magnitudes against the observed liquidations.** The expected number of liquidations in the next 30 days implied by $\sum_i n_i \mathrm{PD}_i$ over the valuation cohort, for both estimators, is compared with the realised incidence in the calibration window (day-1 cohort) and with the wallets that are already in a liquidation event at $t$. The out-of-time outcomes are *not* used.
+# 1. **H1: stress above baseline?**
+# 2. **H2: profile B above profile A?** In the baseline the empirical matrix of B has no `S7` transition and an empty `S6` row, so its empirical PD is exactly 0 in every state: a **rare-event problem of the sample**, not evidence that B is safer. The two credibility PDs (Sections 4.2 and 4.2.1) are the answer to that problem, and the comparison with the empirical PD below shows what they change.
+# 3. **Magnitudes against the observed liquidations.** The expected number of arrivals at `S7` in the next 30 days implied by $\sum_i n_i \mathrm{PD}_i$ over the valuation cohort, for the three estimators, is compared with the realised incidence in the calibration window (day-1 cohort) and with the wallets that are already in `S7` at $t$. The out-of-time outcomes are *not* used.
 # 4. **Which alternatives produce a non-zero LGD, and why?** Linked to the break-even table of Section 6.1 and to the conditional shocks of Section 6.4.
 
 # %%
 BASELINE_SCENARIO, STRESS_SCENARIO = SCENARIOS
 
 
-def segment_value(variant: str, line: str, metric: str, segment: tuple[str, str], estimator: str = MAIN_ESTIMATOR) -> float:
-    """One cell of a main table (credibility PD unless another estimator is given)."""
+def segment_value(variant: str, line: str, metric: str, segment: tuple[str, str], estimator: str = "credibility") -> float:
+    """One cell of a main table (common-k credibility PD unless another estimator is given)."""
     return float(main_tables[(estimator, variant)].loc[(segment[0], segment[1], line), metric])
 
 
@@ -2023,7 +2062,7 @@ def pd_by_state(segment: tuple[str, str], estimator: str) -> pd.Series:
     """PD30 of the states S2-S6 of a segment under one estimator."""
     if estimator == "empirical":
         return markov[segment]["pd"].loc[TRANSIENT_STATES, "pd30"]
-    return credibility[segment]["table"]["pd30_cred"]
+    return CREDIBILITY_SEGMENTS[estimator][segment]["table"]["pd30_cred"]
 
 
 def bp_s2s6(estimator: str, variant: str, segment: tuple[str, str]) -> float:
@@ -2060,7 +2099,7 @@ print(
     f"{int(markov[('baseline_mar2024', 'B')]['N'].loc[TRANSIENT_STATES].to_numpy().sum()):,} observed transitions; the empirical PD = 0 reflects the sample size, not safety.)"
 )
 
-# which verdicts change with the credibility PD and with LGD7 (reference: empirical PD, LGD1)
+# which verdicts change with the credibility PD and with LGD3 (reference: empirical PD, LGD1)
 verdicts = {}
 for profile in PROFILES:
     verdicts[f"H1 stress > baseline, profile {profile}"] = {
@@ -2090,17 +2129,20 @@ for segment in SEGMENTS:
     observed_rate = float((day1_rows["final_state"] == "S7").mean())
     expected_emp = float(valuation.loc[seg_mask & ~is_s7, "pd_point"].sum())
     expected_cred = float(valuation.loc[seg_mask & ~is_s7, "pd_cred"].sum())
+    expected_credw = float(valuation.loc[seg_mask & ~is_s7, "pd_cred_wallets"].sum())
     magnitude_rows.append(
         {"segment": segment_name(segment), "valuation S2-S6 wallets": at_risk_n,
-         "expected liquidations in 30d: empirical PD": expected_emp, "credibility PD": expected_cred,
-         "expected rate (%): empirical": 100 * expected_emp / max(at_risk_n, 1), "credibility": 100 * expected_cred / max(at_risk_n, 1),
+         "expected arrivals at S7 in 30d: empirical PD": expected_emp, "credibility PD (common k)": expected_cred, "credibility PD (wallets as periods)": expected_credw,
+         "expected rate (%): empirical": 100 * expected_emp / max(at_risk_n, 1), "credibility (common k)": 100 * expected_cred / max(at_risk_n, 1),
+         "credibility (wallets)": 100 * expected_credw / max(at_risk_n, 1),
          "observed rate, day-1 cohort in window (%)": 100 * observed_rate, "already in S7 at t (wallets)": int((seg_mask & is_s7).sum()),
-         **{f"{VARIANT_LABELS[v]} ECL/EAD S2-S6, PD cred (bp)": bp_s2s6("credibility", v, segment) for v in MAIN_VARIANTS}}
+         **{f"{VARIANT_LABELS[v]} ECL/EAD S2-S6, {tag} (bp)": bp_s2s6(estimator, v, segment) for v in MAIN_VARIANTS for estimator, tag in (("credibility", "common k"), ("credibility_wallets", "wallets"))}}
     )  # fmt: skip
 display(
     pd.DataFrame(magnitude_rows).set_index("segment").style.format(
-        {"expected liquidations in 30d: empirical PD": "{:.1f}", "credibility PD": "{:.1f}", "expected rate (%): empirical": "{:.2f}", "credibility": "{:.2f}",
-         "observed rate, day-1 cohort in window (%)": "{:.2f}", **{f"{VARIANT_LABELS[v]} ECL/EAD S2-S6, PD cred (bp)": "{:.3f}" for v in MAIN_VARIANTS}}
+        {"expected arrivals at S7 in 30d: empirical PD": "{:.1f}", "credibility PD (common k)": "{:.1f}", "credibility PD (wallets as periods)": "{:.1f}",
+         "expected rate (%): empirical": "{:.2f}", "credibility (common k)": "{:.2f}", "credibility (wallets)": "{:.2f}",
+         "observed rate, day-1 cohort in window (%)": "{:.2f}", **{f"{VARIANT_LABELS[v]} ECL/EAD S2-S6, {tag} (bp)": "{:.3f}" for v in MAIN_VARIANTS for tag in ("common k", "wallets")}}
     )
 )  # fmt: skip
 
@@ -2122,25 +2164,25 @@ print("   Break-even link: for a wallet entirely in one asset, LGD1 > 0 iff ES99
 single_asset_table = pd.DataFrame(single_rows)
 single_asset_table["ES99 > break-even?"] = single_asset_table["ES99 shock (uncond.)"] > single_asset_table["break-even (bonus)"]
 single_asset_table["conditional ES99 > break-even?"] = single_asset_table["ES99 shock (cond.)"] > single_asset_table["break-even (bonus)"]
-print(single_asset_table.loc[:, ["scenario", "asset", "break-even (bonus)", "ES99 shock (uncond.)", "ES99 shock (cond.)", "ES99 > break-even?", "conditional ES99 > break-even?", "LGD1", "LGD1-cond", "LGD6", "LGD7"]].to_string(index=False, float_format=lambda x: f"{x:.4f}"))
+print(single_asset_table.loc[:, ["scenario", "asset", "break-even (bonus)", "ES99 shock (uncond.)", "ES99 shock (cond.)", "ES99 > break-even?", "conditional ES99 > break-even?", "LGD1", "LGD1-cond", "LGD2", "LGD3"]].to_string(index=False, float_format=lambda x: f"{x:.4f}"))
 
 # %% [markdown]
-# **Reading of the checklist.** The printed tables are the facts of the run that was executed. **A run on `data/sample/` only checks the code, and none of its figures is an estimate.** This text therefore rests on (i) the structure of the model, (ii) the single-asset figures of Section 6.4, which depend only on the exports of notebook 03 and on the Aave parameters (the values of those exports when this text was written; refresh them if notebook 03 is re-run), and (iii) the empirical PD of the previous full run, which the credibility export does not change. The portfolio figures have to be read from the full run.
+# **Reading of the checklist.** The printed tables are the facts of the run that was executed. **A run on `data/sample/` only checks the code, and none of its figures is an estimate.** This text therefore rests on (i) the structure of the model, (ii) the single-asset figures of Section 6.4, which depend only on the exports of notebook 03 and on the Aave parameters (the values of those exports when this text was written; refresh them if notebook 03 is re-run), and (iii) the empirical PD of the previous full run, which the credibility exports do not change. The portfolio figures have to be read from the full run, for each estimator.
 #
-# 1. **H1 (stress > baseline): the PD says yes, the LGD decides the ECL.** With the empirical PD the previous full run had PD30 higher in stress in every state for both profiles. Credibility shrinks the rows towards a collective that is itself riskier in stress, so the ordering of the PD should not change (the counts per profile are printed in item 1). On the ECL the PD estimator matters little for profile A and the LGD matters a lot. **LGD1 cannot answer H1 for ETH collateral**: the unconditional ES 99% of ETH is 14.1% in the baseline window and 12.0% in the stress window, above and below the WETH break-even with bonus (12.85%), so the single-asset LGD1 is positive in the baseline and zero in stress (the open question of `docs/decisions.md`: the two 730-day windows overlap and only the baseline one contains the 2022 sell-off). **LGD6** restores the sign by averaging over the tail. **LGD7 restores it for a stated reason**: the volatility of the valuation date is below its long-run level in the baseline ($\sigma_{t+1}/\sigma_{LR}$ = 0.85 for ETH) and above it in stress (1.27), so the conditional ES 99% of ETH is 10.4% in the baseline and 13.9% in stress (above the break-even), and the single-asset LGD7 of WETH goes from 0.33% to 1.91%. The same conditioning lowers the baseline: for every asset the baseline LGD7 is below LGD6 (the March 2024 valuation date was calmer than the window average), while in stress LGD7 is above LGD6 for ETH and BTC and below it for UNI and LINK (Section 6.4). So the scenario ordering of the severity, which the unconditional model gets wrong or leaves to the shape of the tail, comes from the volatility state of the valuation date.
-# 2. **H2 (B > A): it can hold for the PD, it does not hold for the ECL.** With the empirical PD the baseline matrix of B has no `S7` transition and an empty `S6` row, so its PD is 0 in every state and H2 cannot hold by construction. Credibility makes the PD of B positive in every state (counts in item 2), but in the baseline it stays below that of A: A is the class that carries the `S7` hazard and the collective that B borrows from is dominated by A and WBTC. That is a statement about the data (B has too few events to show a higher risk), not a proof that B is safer. In stress PD30(B) > PD30(A) in the five states (previous full run, empirical PD; the dev run with credibility shows the same). On the ECL, H2 fails for a reason that does not depend on the sample: B holds UNI and LINK, whose break-even shocks with bonus (UNI 15.3% in the baseline and 18.6% in stress, because Aave lowered its LT from 0.77 to 0.74; LINK 27.2%) are close to or above the ES 99% of those assets, so LGD1 and LGD1-cond are zero and the single-asset LGD6 and LGD7 of UNI and LINK are 0.0%-1.2% in the baseline and 0.0%-0.24% in stress, against 1.2%-1.9% (LGD6 and LGD7) for WETH in stress. The riskier collateral of B shows in the PD, not in the loss given the event. The one case to watch is the baseline under LGD7: the single-asset LGD7 of UNI (0.43%) is above that of WETH (0.33%), so H2 in the baseline depends on the PD ratio and has to be read from the full run.
-# 3. **What credibility changes, and what it does not.** (a) It removes the placeholder PD = 0 of the baseline B: the ECL of B in the baseline stops being exactly zero for LGD6 and LGD7 (it stays zero for LGD1, because there the LGD is zero, not the PD). (b) Where the weight $Z$ of the empirical row is large (the rows of A that carry the `S7` hazard), it moves the PD only slightly, so the ECL of A changes little. (c) It changes the verdict of H1 for profile B on the ECL, in the dev run: with the empirical PD the baseline ECL of B is zero, so stress exceeds it trivially; with credibility the baseline ECL is positive and, because the LGD of UNI falls in stress (LT cut and conditional ES), the stress ECL of B can be below it. (d) It does not repair the time-inhomogeneity of stress: the in-sample backtest of Section 5 shows that, in stress, the chain over-predicts the liquidations of its own calibration window with both matrices, because credibility shrinks across collateral classes and not across days. The stress PD, with either estimator, is an upper figure.
-# 4. **Magnitudes and non-zero LGD.** The expected number of liquidations with the credibility PD is a row-by-row convex combination of the empirical and the collective hazard: the change is largest for the thin rows (baseline B: from 0 to a positive expected count) and negligible where $Z$ is large. In stress the 30-day expected incidence is several times the in-window incidence of the day-1 cohort, as in Section 5. LGD1 is a threshold: positive only where the ES 99% exceeds the break-even with bonus (WETH-type collateral in the baseline); LGD1-cond only for WETH in stress. LGD6 gives a positive LGD to every wallet (the GPD tail has no upper bound); LGD7 to every wallet except those whose collateral is essentially LINK in the baseline, where no node of the conditional tail reaches the break-even, and UNI in stress is almost zero. Most of the tail average of LGD6 and LGD7 comes from quantiles beyond the 730 observations (notebook 03, Sections 18 and 19.6), so both rest on the extrapolated shape of the GPD.
-# 5. **LGD7-$\tau$ (Section 8.4).** The direction follows the volatility term structure: where $\sigma_{t+1} < \sigma_{LR}$ (baseline: ETH, BTC, LINK) the expected volatility on the day of the event is higher than the one-day-ahead one, so LGD7-$\tau$ is above LGD7; where $\sigma_{t+1} > \sigma_{LR}$ (stress, all four assets) it is below. Part of the baseline-stress gap of LGD7 is therefore the use of the next-day volatility for an event that the chain places, on average, well inside the horizon (the mean day by state is printed: early for `S6`, late for `S2`); LGD7-$\tau$ narrows that gap. It is a sensitivity of the dev run; its size has to be read from the full run.
+# 1. **H1 (stress raises the PD and the modelled loss): it holds for the PD and for LGD2 and LGD3, not for LGD1.** With the empirical PD the previous full run had PD30 higher in stress in every state for both profiles. Credibility shrinks the rows towards a collective that is itself riskier in stress, so the ordering of the PD should not change under either estimator (the counts per profile are printed in item 1). On the ECL the PD estimator matters little for profile A and the LGD matters a lot. **LGD1 cannot answer H1 for ETH collateral**: the unconditional ES 99% of ETH is 14.1% in the baseline window and 12.0% in the stress window, above and below the WETH break-even with bonus (12.85%), so the single-asset LGD1 is positive in the baseline and zero in stress (the open question of `docs/decisions.md`: the two 730-day windows overlap and only the baseline one contains the 2022 sell-off). **LGD2** restores the sign by averaging over the tail. **LGD3 restores it for a stated reason**: the volatility of the valuation date is below its long-run level in the baseline ($\sigma_{t+1}/\sigma_{LR}$ = 0.85 for ETH) and above it in stress (1.27), so the conditional ES 99% of ETH is 10.4% in the baseline and 13.9% in stress (above the break-even), and the single-asset LGD3 of WETH goes from 0.33% to 1.91%. The same conditioning lowers the baseline: for every asset the baseline LGD3 is below LGD2 (the March 2024 valuation date was calmer than the window average), while in stress LGD3 is above LGD2 for ETH and BTC and below it for UNI and LINK (Section 6.4). So the scenario ordering of the severity, which the unconditional model gets wrong or leaves to the shape of the tail, comes from the volatility state of the valuation date. The size of the effect is the ratio of the ECL/EAD of stress A to that of baseline A under LGD3, which is read from the table of Section 8.1 for each estimator (about 85 times with the common-$k$ estimator and about 95 times with the wallets estimator in the full run, 19.58 / 0.231 bp and 21.54 / 0.225 bp): a ratio of 30-day loss rates, not of premiums.
+# 2. **H2 (B above A): it can hold for the PD, it does not hold for the modelled loss.** With the empirical PD the baseline matrix of B has no `S7` transition and an empty `S6` row, so its PD is 0 in every state and H2 cannot hold by construction. Credibility makes the PD of B positive in every state (counts in item 2), but in the baseline it stays below that of A under both estimators: A is the class that carries the `S7` hazard and the collective that B borrows from is dominated by A and WBTC. That is a statement about the data (B has too few events to show a higher risk), not a proof that B is safer. In stress PD30(B) > PD30(A) in the five states with the empirical PD (previous full run) and with the wallets estimator, which gives stress B a much larger credibility factor (notebook 02, Section 17.4); with the common-$k$ estimator the verdict on the PD is the one printed in item 2. On the ECL, B is not above A for a reason that does not depend on the sample: B holds UNI and LINK, and under the observed Aave parameters those collaterals need more cover (their break-even shocks with bonus are 15.3% for UNI in the baseline and 18.6% in stress, because Aave lowered its LT from 0.77 to 0.74, and 27.2% for LINK) than their ES 99% reaches, so LGD1 and LGD1-cond are zero and the single-asset LGD2 and LGD3 of UNI and LINK are 0.0%-1.2% in the baseline and 0.0%-0.24% in stress, against 1.2%-1.9% (LGD2 and LGD3) for WETH in stress. A higher market risk of the collateral of B shows in the PD, not in the modelled loss given the event, which is what H2 states. The case to watch is the baseline under LGD3: the single-asset LGD3 of UNI (0.43%) is above that of WETH (0.33%), so H2 in the baseline depends on the PD ratio and has to be read from the full run, for each estimator.
+# 3. **What credibility changes, and what it does not.** (a) It removes the placeholder PD = 0 of the baseline B: the ECL of B in the baseline stops being exactly zero for LGD2 and LGD3 (it stays zero for LGD1, because there the LGD is zero, not the PD). (b) Where the weight $Z$ of the empirical row is large (the rows of A that carry the `S7` hazard), it moves the PD only slightly, so the ECL of A changes little; the two estimators differ most in the thin rows (stress B). (c) It changes the verdict of H1 for profile B on the ECL: with the empirical PD the baseline ECL of B is zero, so stress exceeds it trivially; with credibility the baseline ECL is positive and, because the LGD of UNI falls in stress (LT cut and conditional ES), the stress ECL of B can be below it. (d) It does not repair the time-inhomogeneity of stress: the in-sample backtest of Section 5 shows that, in stress, the chain over-predicts the liquidations of its own calibration window with all three matrices, because credibility shrinks across collateral classes and not across days. The stress PD, with either estimator, therefore reflects a hazard concentrated at the end of the window and is read as such, not as a bound.
+# 4. **Magnitudes and non-zero LGD.** The expected number of arrivals at `S7` with a credibility PD is a row-by-row convex combination of the empirical and the collective hazard: the change is largest for the thin rows (baseline B: from 0 to a positive expected count) and negligible where $Z$ is large. In stress the 30-day expected incidence is several times the in-window incidence of the day-1 cohort, as in Section 5. LGD1 is a threshold: positive only where the ES 99% exceeds the break-even with bonus (WETH-type collateral in the baseline); LGD1-cond only for WETH in stress. LGD2 gives a positive LGD to every wallet (the GPD tail has no upper bound); LGD3 to every wallet except those whose collateral is essentially LINK in the baseline, where no node of the conditional tail reaches the break-even, and UNI in stress is almost zero. Most of the tail average of LGD2 and LGD3 comes from quantiles beyond the 730 observations (notebook 03, Sections 18 and 19.6), so both rest on the extrapolated shape of the GPD.
+# 5. **LGD3-$\tau$ (Section 8.4).** The direction follows the volatility term structure: where $\sigma_{t+1} < \sigma_{LR}$ (baseline: ETH, BTC, LINK) the expected volatility on the day of the event is higher than the one-day-ahead one, so LGD3-$\tau$ is above LGD3; where $\sigma_{t+1} > \sigma_{LR}$ (stress, all four assets) it is below. Part of the baseline-stress gap of LGD3 is therefore the use of the next-day volatility for an event that the chain places, on average, well inside the horizon (the mean day by state is printed: early for `S6`, late for `S2`); LGD3-$\tau$ narrows that gap. It remains an approximation (the forecast volatility of a day is not the volatility conditional on the liquidation happening that day) and its size has to be read from the full run, for each estimator.
 
 # %% [markdown]
 # ## Appendix: discarded LGD variants and sensitivities
 #
-# **Why these variants are kept.** They are the sensitivities requested earlier in the project (the liquidation bonus, the Health Factor at entry observed in the data, the level of the ES, a multi-day horizon, a de-peg of the stablecoins), and they show how much each choice moves the ECL. They are exported together with LGD1 and LGD6 (Section 10), but they are not part of the main flow.
+# **Why these variants are kept.** They are the sensitivities requested earlier in the project (the liquidation bonus, the Health Factor at entry observed in the data, the level of the ES, a multi-day horizon, a de-peg of the stablecoins), and they show how much each choice moves the ECL. They are exported together with LGD1 and LGD2 (Section 10), but they are not part of the main flow.
 #
 # **Why they are not LGD candidates.** (i) The multi-day horizons ($h = 3, 5$ days; V4 and V4t) are not supported by the observed liquidation latency (Appendix A.4), and the 30-day path to the trigger is already inside the PD. (ii) A higher confidence level (V3, V3b and their tail-averaged twins) raises the LGD without an economic reason that distinguishes one scenario from the other: it is a more conservative setting, not a better description of the event. (iii) V0, V1nb, V2 and the de-peg variants isolate one ingredient of the formula and are shown to document it.
 #
-# In this appendix **V1 is LGD1 and V1t is LGD6** of the main flow, and the internal variant codes are used throughout. Every variant shares the exposure of the main flow and the **empirical PD** (Section 4.1), as in the export of Section 10; the credibility PD and LGD7 are not crossed with these variants. **The numerical readings of A.8 were written on a run before the EVT window excluded day $t$ and before the credibility PD and LGD7 existed: refresh them with the full run** (the arguments about the ranking of the variants do not depend on that).
+# In this appendix **V1 is LGD1 and V1t is LGD2** of the main flow, and the internal variant codes are used throughout. Every variant shares the exposure of the main flow and the **empirical PD** (Section 4.1), as in the export of Section 10; the credibility PD and LGD3 are not crossed with these variants. **The numerical readings of A.8 were written on a run before the EVT window excluded day $t$ and before the credibility PD and LGD3 existed: refresh them with the full run** (the arguments about the ranking of the variants do not depend on that).
 #
 # | Variant | Definition |
 # |---|---|
@@ -2149,7 +2191,7 @@ print(single_asset_table.loc[:, ["scenario", "asset", "break-even (bonus)", "ES9
 # | **V2** "empirical HF at entry (gap risk)" | V1 averaged over the empirical distribution of $HF_{entry}$ of the `S7` entries of the same scenario $\times$ profile calibration window |
 # | **V3** / **V3b** | V1 with ES 99.5% / ES 99.9% (1 day); 99.9% is **out of sample** for the 730-day window |
 # | **V4** ($h = 3$, $h = 5$) | V1 with the ES 99% of an $h$-day loss (Monte Carlo rows of notebook 03) |
-# | **V2t**, **V3t**, **V3bt**, **V4t** ($h = 3$, $h = 5$) "tail-averaged" | The same shock, HF and parameters as V2, V3, V3b and V4, but the LGD is **averaged over the comonotonic tail** instead of evaluated at the mean tail shock, as LGD6 does for V1: $ES_p(\mathrm{LGD}_w)$ |
+# | **V2t**, **V3t**, **V3bt**, **V4t** ($h = 3$, $h = 5$) "tail-averaged" | The same shock, HF and parameters as V2, V3, V3b and V4, but the LGD is **averaged over the comonotonic tail** instead of evaluated at the mean tail shock, as LGD2 does for V1: $ES_p(\mathrm{LGD}_w)$ |
 # | **S-depeg** | V1 with the stablecoin part of the **collateral** valued at 0.88 (USDC low of March 2023) |
 # | **S-depeg-debt** (`S_depeg_debt_up05`, `_up1`, `_up2`, `_down12`) | V1 with a move $u$ of the **debt** stablecoin (relative to USD) between the trigger and the liquidation, so that the collateral retention in debt units becomes $\text{retention}/(1+u)$: $u = +0.5\%,\ +1\%,\ +2\%$ (the debt stablecoin appreciates: an extra collateral shock) and $u = -12\%$ (the March 2023 low of USDC/DAI, in the direction that *reduces* the loss) |
 #
@@ -2271,7 +2313,7 @@ for _, row in debt_breakeven.iterrows():
         assert (lgd_at_entry(*args, debt_move=move)[0] > 0) == bool(row[f"{variant}: LGD > 0"]), f"{variant}: sign mismatch with u*."
 print("Unit checks passed: debt_move = 0 is the identity; single-asset V1 is 0 below u* and > 0 above it; LGD is non-decreasing in the debt move.")
 
-display(pd.DataFrame(unit_rows)[["scenario", "asset", "ES99 shock", "LGD1 (V1)", "LGD V1nb", "LGD6 (V1t)"]].set_index(["scenario", "asset"]).style.format("{:.4f}"))
+display(pd.DataFrame(unit_rows)[["scenario", "asset", "ES99 shock", "LGD1 (V1)", "LGD V1nb", "LGD2 (V1t)"]].set_index(["scenario", "asset"]).style.format("{:.4f}"))
 
 # %% [markdown]
 # ### A.4 Empirical Health Factor at `S7` entry (input of V2) and liquidation latency
@@ -2372,7 +2414,7 @@ display(share_same_interval.rename("share").to_frame().style.format("{:.1%}"))
 # %% [markdown]
 # ### A.5 LGD of every wallet under the discarded variants
 #
-# LGD1 (`V1`) and LGD6 (`V1t`) were computed in Section 6.3 and are reused here. Wallets in `S2`-`S6` take $HF_{entry} = 1$ (V1 family) or the empirical sample (V2). Wallets already in `S7` at $t$ take their own entry, $HF_{entry} = \min(1, HF_{observed})$, in every variant of the V1 family (including V2: the entry has already happened, so no distribution is needed); V0 uses the current $C_w, D_w$ as for everybody. The four S-depeg-debt variants are V1 with $HF_{entry} = 1$, ES 99% ($h = 1$), the real $LT_w$ and $LB_w$ and only the debt move $u$ of Appendix A.2 changed (`debt_move` in `lgd_at_entry`). The tail-averaged variants (`V1t`, `V2t`, `V3t`, `V3bt`, `V4t_h3`, `V4t_h5`) use the same $HF_{entry}$, $LT_w$, $LB_w$ and specification as their plug-in twin, with the LGD averaged over the tail nodes. Assertions, for all 19 variants: $0 \le \mathrm{LGD}_w \le 1$, no missing value, for the debt moves $\mathrm{LGD}_{down12} \le \mathrm{LGD}_{V1} \le \mathrm{LGD}_{up05} \le \mathrm{LGD}_{up1} \le \mathrm{LGD}_{up2}$, and every `*t` variant at least as large as its plug-in twin (Jensen), with the same orderings in the level, the horizon and $HF_{entry}$. A memo after the assertions shows how fragile V2 is to the treatment of the wallets that were already in `S7` on day 1.
+# LGD1 (`V1`) and LGD2 (`V1t`) were computed in Section 6.3 and are reused here. Wallets in `S2`-`S6` take $HF_{entry} = 1$ (V1 family) or the empirical sample (V2). Wallets already in `S7` at $t$ take their own entry, $HF_{entry} = \min(1, HF_{observed})$, in every variant of the V1 family (including V2: the entry has already happened, so no distribution is needed); V0 uses the current $C_w, D_w$ as for everybody. The four S-depeg-debt variants are V1 with $HF_{entry} = 1$, ES 99% ($h = 1$), the real $LT_w$ and $LB_w$ and only the debt move $u$ of Appendix A.2 changed (`debt_move` in `lgd_at_entry`). The tail-averaged variants (`V1t`, `V2t`, `V3t`, `V3bt`, `V4t_h3`, `V4t_h5`) use the same $HF_{entry}$, $LT_w$, $LB_w$ and specification as their plug-in twin, with the LGD averaged over the tail nodes. Assertions, for all 19 variants: $0 \le \mathrm{LGD}_w \le 1$, no missing value, for the debt moves $\mathrm{LGD}_{down12} \le \mathrm{LGD}_{V1} \le \mathrm{LGD}_{up05} \le \mathrm{LGD}_{up1} \le \mathrm{LGD}_{up2}$, and every `*t` variant at least as large as its plug-in twin (Jensen), with the same orderings in the level, the horizon and $HF_{entry}$. A memo after the assertions shows how fragile V2 is to the treatment of the wallets that were already in `S7` on day 1.
 
 # %%
 DEBT_VARIANTS = list(DEBT_MOVES)  # S_depeg_debt_up05, _up1, _up2, _down12 (order of DEBT_MOVES)
@@ -2428,7 +2470,7 @@ lgd["S_depeg"] = lgd_at_entry(hf_entry_v1, lt_w, lb_w, retention["depeg"])
 for variant, move in DEBT_MOVES.items():
     lgd[variant] = lgd_at_entry(hf_entry_v1, lt_w, lb_w, retention["ES99_h1"], debt_move=move)
 
-# ---- tail-averaged twins (V1t = LGD6 is computed in Section 6.3): the same specification, LGD averaged over the tail nodes
+# ---- tail-averaged twins (V1t = LGD2 is computed in Section 6.3): the same specification, LGD averaged over the tail nodes
 TAIL_VARIANT_SPEC = {"V1t": "ES99_h1", "V2t": "ES99_h1", "V3t": "ES995_h1", "V3bt": "ES999_h1", "V4t_h3": "ES99_h3", "V4t_h5": "ES99_h5"}
 for spec in sorted(set(TAIL_VARIANT_SPEC.values())):
     retention_nodes = collateral_retention_nodes(valuation, tail_nodes_by_spec[spec])
@@ -2510,18 +2552,17 @@ assert all(row["wallets with V0 LGD > 0"] == 0 for row in critical_rows), "V0 sh
 # %% [markdown]
 # ### A.7 Comparison of all 19 variants
 #
-# Total ECL and ECL/EAD (in basis points of the EAD of the corresponding portfolio) per scenario $\times$ profile for every variant. Two portfolios are shown: the **forward-looking `S2-S6`** portfolio (the wallets whose liquidation within 30 days is still uncertain) and **`ALL`**, which adds the line of wallets already in `S7` at $t$. The last table is the reference premium implied by the `S2-S6` figure, $\mathrm{URP} \approx (\mathrm{ECL}/\mathrm{EAD}) \times 365/30$ in basis points per year. **It is a reference only**: the URP is not calibrated here. The rows `V1` and `V1t` are LGD1 and LGD6 of Sections 7-8 (with the empirical PD). The six tail-averaged variants (`V1t` to `V4t_h5`) follow their plug-in twins, so that each pair can be read side by side. The four debt-side de-peg variants (`S_depeg_debt_up05`, `_up1`, `_up2`, `_down12`) close every table: read them against V1 with the break-even debt move $u^*$ of Appendix A.2 in mind: an upward move raises the LGD of the wallets whose V1 is already positive and switches on those whose own $u^*$ (which depends on their collateral mix) is below the move, while the downward move can only lower the LGD.
+# Total ECL and ECL/EAD (in basis points of the EAD of the corresponding portfolio) per scenario $\times$ profile for every variant. Two portfolios are shown: the **forward-looking `S2-S6`** portfolio (the wallets whose liquidation within 30 days is still uncertain) and **`ALL`**, which adds the line of wallets already in `S7` at $t$. The rows `V1` and `V1t` are LGD1 and LGD2 of Sections 7-8 (with the empirical PD). The six tail-averaged variants (`V1t` to `V4t_h5`) follow their plug-in twins, so that each pair can be read side by side. The four debt-side de-peg variants (`S_depeg_debt_up05`, `_up1`, `_up2`, `_down12`) close every table: read them against V1 with the break-even debt move $u^*$ of Appendix A.2 in mind: an upward move raises the LGD of the wallets whose V1 is already positive and switches on those whose own $u^*$ (which depends on their collateral mix) is below the move, while the downward move can only lower the LGD.
 
 # %%
 discarded_variants = [v for v in VARIANT_ORDER if v not in MAIN_VARIANTS]
 check_variant_ecl(discarded_variants)
-assert set(variant_tables) == set(VARIANT_ORDER) | set(NEW_VARIANTS) == set(wallet_ecl), "variant_tables / wallet_ecl must hold the 19 variants plus LGD7 and LGD1-cond."
+assert set(variant_tables) == set(VARIANT_ORDER) | set(NEW_VARIANTS) == set(wallet_ecl), "variant_tables / wallet_ecl must hold the 19 variants plus LGD3 and LGD1-cond."
 
 ecl_s2s6_full = comparison_matrix("ecl", "S2-S6", VARIANT_ORDER, {})
 ecl_all_full = comparison_matrix("ecl", "ALL", VARIANT_ORDER, {})
 bp_s2s6_full = comparison_matrix("ecl_over_ead", "S2-S6", VARIANT_ORDER, {}, scale=1e4)
 bp_all_full = comparison_matrix("ecl_over_ead", "ALL", VARIANT_ORDER, {}, scale=1e4)
-urp_reference_full = bp_s2s6_full * (365.0 / HORIZON_DAYS)
 
 print("Total ECL of the S2-S6 portfolio (USD):")
 display(ecl_s2s6_full.style.format("{:,.0f}"))
@@ -2531,8 +2572,6 @@ print("\nTotal ECL including the S7-at-valuation line (USD):")
 display(ecl_all_full.style.format("{:,.0f}"))
 print("\nECL/EAD including the S7-at-valuation line (bp):")
 display(bp_all_full.style.format("{:.3f}"))
-print("\nReference only: implied annualised premium (ECL/EAD of S2-S6) x 365/30, in bp per year:")
-display(urp_reference_full.style.format("{:.2f}"))
 
 fig, axes = plt.subplots(2, 2, figsize=(13, 10), sharex=False)
 for ax, segment in zip(axes.ravel(), SEGMENTS):
@@ -2584,9 +2623,161 @@ print(breakeven_check.loc[:, ["scenario", "aave_symbol", "ES99 h=1 shock", "brea
 # 6. **Tail-averaged twins (`*t`).** V3t roughly doubles V3 in stress A (about 25 against 13 bp). V3bt and V4t are within a few basis points of their twins in profile A, where almost the whole tail is beyond the break-even, and higher in stress B (about 27 against 14 bp for V3bt; 22 against 15 bp and 60 against 46 bp for V4t). Every `*t` variant gives a positive LGD to every wallet, and most of the LGD comes from quantiles beyond the sample (notebook 03, Section 23): it rests on the extrapolated GPD shape.
 
 # %% [markdown]
+# ### A.9 Sensitivity: per-asset liquidation bonus
+#
+# The main formula uses the **collateral-weighted bonus** of the wallet, $LB_w = \sum_k s_k LB_k$, in the denominator of the recovery:
+# $$\text{recovery} = \frac{HF_{entry}}{LT_w}\,\frac{\sum_k s_k (1 - \text{shock}_k)}{1 + LB_w}.$$
+# Each collateral is in fact seized with its own bonus, so the per-asset recovery is $\frac{HF_{entry}}{LT_w} \sum_k \frac{s_k (1 - \text{shock}_k)}{1 + LB_k}$. The two coincide when all the groups of a wallet have the same bonus, and they differ only for wallets that hold collateral in several groups with different bonuses. This appendix recomputes LGD1, LGD2 and LGD3 with the per-asset form (for LGD2 and LGD3 node by node, then averaged over the tail) and reports the change in the ECL/EAD of `S2-S6` for each credibility estimator; **the main formula stays with $LB_w$** and nothing of Sections 6-10 changes.
+#
+# It reads the columns `lb_eth_core, lb_wbtc, lb_uni, lb_link, lb_stable` of the cohort export (notebook 02): the collateral-weighted bonus of each collateral group at $t$, built from the reserve-level collateral and the bonus of each reserve (so reserves of a group with different bonuses, e.g. eMode, are collateral-weighted inside the group), empty where the wallet has no collateral in the group. If the columns are absent the appendix is skipped with a message. Checks: the group bonuses re-averaged with the group collateral reproduce `lb_w` (maximum absolute difference printed and asserted), and the per-asset code with every group bonus set to `lb_w` reproduces the main LGD1, LGD2 and LGD3 of every wallet.
+
+# %%
+LB_GROUP_COLUMNS = ["lb_eth_core", "lb_wbtc", "lb_uni", "lb_link", "lb_stable"]  # same order as COLLATERAL_GROUPS
+per_asset_bonus_available = set(LB_GROUP_COLUMNS) <= set(valuation.columns)
+
+
+def per_asset_recovery_factor(frame: pd.DataFrame, bonus_by_group: np.ndarray) -> np.ndarray:
+    """s_k / (1 + LB_k) per wallet and collateral group, shape (n, 5) (a group without collateral has share 0)."""
+    shares = frame[COLLATERAL_GROUPS].to_numpy(dtype=float) / frame[["total_collateral_usd"]].to_numpy(dtype=float)
+    return shares / (1.0 + bonus_by_group)
+
+
+def per_asset_lgds(frame: pd.DataFrame, bonus_by_group: np.ndarray) -> dict[str, np.ndarray]:
+    """LGD1, LGD2 and LGD3 (variants V1, V1t, V7t) of every wallet with the recovery sum_k s_k (1 - shock_k) / (1 + LB_k)."""
+    factor = per_asset_recovery_factor(frame, bonus_by_group)
+    scenario_of = frame["scenario"].to_numpy()
+    entry, lt = hf_entry_v1, lt_w
+    shock = np.vstack([shock_by_spec["ES99_h1"][scenario] for scenario in scenario_of])
+    out = {"V1": np.maximum(0.0, 1.0 - entry / lt * (factor * (1.0 - shock)).sum(axis=1))}
+    for variant, nodes_by_scenario in (("V1t", tail_nodes_by_spec["ES99_h1"]), ("V7t", garch_nodes)):
+        values = np.empty(len(frame))
+        for scenario, matrix in nodes_by_scenario.items():
+            mask = scenario_of == scenario
+            recovery = factor[mask] @ (1.0 - matrix)  # (wallets, nodes)
+            values[mask] = np.maximum(0.0, 1.0 - (entry[mask] / lt[mask])[:, None] * recovery).mean(axis=1)
+        out[variant] = values
+    return out
+
+
+if not per_asset_bonus_available:
+    print(f"Appendix A.9 skipped: the cohort file lacks the columns {LB_GROUP_COLUMNS} (notebook 02 exports them).")
+else:
+    group_collateral = valuation[COLLATERAL_GROUPS].to_numpy(dtype=float)
+    holds = group_collateral > 0
+    lb_raw = valuation[LB_GROUP_COLUMNS].to_numpy(dtype=float)
+    assert np.isfinite(lb_raw[holds]).all(), "A collateral group with collateral has no bonus."
+    lb_groups = np.where(holds, lb_raw, 0.0)
+    assert (lb_groups >= 0).all() and (lb_groups <= 0.5).all(), "Group bonus outside [0, 0.5]."
+    gap_lb_w = float(np.abs((group_collateral * lb_groups).sum(axis=1) / valuation["total_collateral_usd"].to_numpy() - lb_w).max())
+    assert gap_lb_w <= 1e-9, f"The group bonuses do not reproduce lb_w (max abs diff {gap_lb_w:.2e})."
+    same_bonus = per_asset_lgds(valuation, np.repeat(lb_w[:, None], len(COLLATERAL_GROUPS), axis=1))
+    gap_main = max(float(np.abs(same_bonus[variant] - lgd[variant]).max()) for variant in MAIN_VARIANTS)
+    assert gap_main <= 1e-12, f"The per-asset code with a common bonus differs from the main LGD ({gap_main:.2e})."
+    lgd_per_asset = per_asset_lgds(valuation, lb_groups)
+    print(f"Per-asset bonus: group bonuses re-averaged reproduce lb_w (max abs diff {gap_lb_w:.1e}); with a common bonus the per-asset code reproduces LGD1, LGD2 and LGD3 of every wallet (max abs diff {gap_main:.1e}).")
+
+    rows = []
+    for estimator in CREDIBILITY_ESTIMATORS:
+        for variant in MAIN_VARIANTS:
+            current = main_tables[(estimator, variant)]
+            changed = aggregate_variant(valuation, lgd_per_asset[variant], PD_ESTIMATORS[estimator])
+            for segment in SEGMENTS:
+                key = (segment[0], segment[1], "S2-S6")
+                c, n = float(current.loc[key, "ecl_over_ead"]), float(changed.loc[key, "ecl_over_ead"])
+                rows.append(
+                    {"PD estimator": ESTIMATOR_LABELS[estimator], "LGD": VARIANT_LABELS[variant], "segment": segment_name(segment),
+                     "ECL/EAD, lb_w (bp)": 1e4 * c, "ECL/EAD, per-asset bonus (bp)": 1e4 * n, "change (bp)": 1e4 * (n - c), "relative change": (n - c) / c if c > 0 else np.nan}
+                )  # fmt: skip
+    print("\nECL/EAD of S2-S6 (30-day loss rate): main formula (lb_w) versus per-asset bonus")
+    display(pd.DataFrame(rows).set_index(["PD estimator", "LGD", "segment"]).style.format({"ECL/EAD, lb_w (bp)": "{:.4f}", "ECL/EAD, per-asset bonus (bp)": "{:.4f}", "change (bp)": "{:+.5f}", "relative change": "{:+.2e}"}, na_rep="-"))
+
+    spread = np.where(holds, lb_groups, -np.inf).max(axis=1) - np.where(holds, lb_groups, np.inf).min(axis=1)
+    multi_group = (holds.sum(axis=1) > 1) & (spread > 1e-9)
+    debt = valuation["total_debt_usd"].to_numpy()
+    summary_rows = []
+    for segment in SEGMENTS:
+        seg = ((valuation["scenario"] == segment[0]) & (valuation["profile"] == segment[1])).to_numpy()
+        record = {"segment": segment_name(segment), "wallets": int(seg.sum()), "wallets in several groups with different bonuses": int((seg & multi_group).sum()),
+                  "share of wallets (%)": 100 * float((seg & multi_group).sum() / seg.sum()), "share of EAD (%)": 100 * float(debt[seg & multi_group].sum() / debt[seg].sum())}  # fmt: skip
+        for variant in MAIN_VARIANTS:
+            record[f"max |LGD change| {VARIANT_LABELS[variant]}"] = float(np.abs(lgd_per_asset[variant] - lgd[variant])[seg].max())
+        summary_rows.append(record)
+    print("\nWallets that hold collateral in more than one group with different bonuses, and the largest wallet-level change of the LGD:")
+    display(pd.DataFrame(summary_rows).set_index("segment").style.format({"share of wallets (%)": "{:.2f}", "share of EAD (%)": "{:.2f}", **{f"max |LGD change| {VARIANT_LABELS[v]}": "{:.2e}" for v in MAIN_VARIANTS}}))
+
+# %% [markdown]
+# ### A.10 Exploratory: severity conditional on liquidation
+#
+# LGD3 is a conservative tail severity: it averages the LGD over the 99% tail of the one-day loss, whatever the day on which a wallet is liquidated. A different question is the **expected LGD given that a liquidation happens**, $E[\mathrm{LGD}_w \mid \text{liquidation}] = \sum_j w_j\, \mathrm{LGD}_w\big(s(u_j)\big)$, where $s(u_j)$ is the comonotone conditional price shock of day $t+1$ at the quantile $u_j$ (the same GARCH-EVT model as LGD3) and $w_j$ is the distribution of the quantile **on the days on which the protocol liquidates**, estimated from the liquidations observed before $t$ (notebook 03). Notebook 03 exports two such distributions: `G`, the empirical distribution of the quantiles of the observed liquidations, and `L`, a logistic model of the liquidation probability in the quantile (`evt_conditional_severity_nodes_not_for_prod.csv`: `scenario, variant, node, u, weight, asset, price_shock`, with the weights summing to 1 per scenario $\times$ variant $\times$ asset), and a summary with the pre-registered selection steps (`evt_conditional_severity_summary_not_for_prod.csv`).
+#
+# **This appendix is exploratory and adopts nothing.** It computes the wallet-level $E[\mathrm{LGD}_w \mid \text{liquidation}]$ with the same $HF_{entry}$, $LT_w$ and $LB_w$ as LGD3, the resulting ECL/EAD of `S2-S6` with both credibility estimators next to LGD3, and shows the summary table. **No variant is adopted and LGD3 remains the tail severity** of the main results. If the two files are absent the appendix is skipped with a message.
+
+# %%
+COND_NODE_COLUMNS = ["scenario", "variant", "node", "u", "weight", "asset", "price_shock"]
+COND_SUMMARY_COLUMNS = ["scenario", "variant", "n_obs", "n_days", "u_star", "mass_above_u_star", "mass_lo", "mass_hi", "realised_uncovered_share", "step1", "step2", "step3", "adopted"]
+cond_severity_available = COND_SEVERITY_NODES_PATH.exists() and COND_SEVERITY_SUMMARY_PATH.exists()
+
+if not cond_severity_available:
+    print(f"Appendix A.10 skipped: {COND_SEVERITY_NODES_PATH.name} and/or {COND_SEVERITY_SUMMARY_PATH.name} not found (notebook 03 exports them).")
+else:
+    cond_nodes = pd.read_csv(COND_SEVERITY_NODES_PATH, float_precision="round_trip")
+    cond_summary = pd.read_csv(COND_SEVERITY_SUMMARY_PATH, float_precision="round_trip")
+    assert set(COND_NODE_COLUMNS) <= set(cond_nodes.columns) and set(COND_SUMMARY_COLUMNS) <= set(cond_summary.columns), "Conditional severity exports lack required columns."
+    assert set(cond_nodes["asset"]) == {"ETH", "BTC", "UNI", "LINK"} and set(cond_nodes["scenario"]) <= set(SCENARIOS) and set(cond_nodes["variant"]) <= {"G", "L"}
+    assert (cond_nodes["price_shock"] < 1).all() and (cond_nodes["u"].between(0, 1)).all() and (cond_nodes["weight"] >= 0).all()  # a price shock below 0 is a gain and cond_nodes[COND_NODE_COLUMNS].notna().all().all()
+    weight_sums = cond_nodes.groupby(["scenario", "variant", "asset"])["weight"].sum()
+    assert np.allclose(weight_sums, 1.0, rtol=0.0, atol=1e-9), f"Conditional severity weights do not sum to 1 (max deviation {np.abs(weight_sums - 1.0).max():.2e})."
+    assert not cond_summary["adopted"].astype(bool).any(), "A variant is flagged as adopted in the summary: update the statement of Appendix A.10 (no variant is adopted)."
+    print(f"Conditional severity nodes: {len(cond_nodes):,} rows; weights sum to 1 per scenario x variant x asset (max deviation {np.abs(weight_sums - 1.0).max():.1e}); no variant is adopted in the summary.")
+
+    def cond_node_matrix(scenario: str, variant: str) -> tuple[np.ndarray, np.ndarray]:
+        """Weights (n_nodes,) and price shocks of the five collateral groups (5, n_nodes) of a scenario and variant; stablecoins at 0, LSTs at ETH."""
+        block = cond_nodes.loc[(cond_nodes["scenario"] == scenario) & (cond_nodes["variant"] == variant)]
+        by_asset = block.pivot(index="node", columns="asset", values="price_shock").sort_index()
+        weights = block.loc[block["asset"] == "ETH"].set_index("node").sort_index()["weight"]
+        assert by_asset.notna().all().all() and set(by_asset.columns) == {"ETH", "BTC", "UNI", "LINK"}, f"{scenario}/{variant}: incomplete nodes."
+        for asset in ("BTC", "UNI", "LINK"):  # the weight and the quantile of a node are the same for every asset
+            other = block.loc[block["asset"] == asset].set_index("node").sort_index()
+            assert np.array_equal(other["weight"].to_numpy(), weights.to_numpy()) and np.array_equal(other["u"].to_numpy(), block.loc[block["asset"] == "ETH"].set_index("node").sort_index()["u"].to_numpy())
+        matrix = np.vstack([by_asset[GROUP_ASSET[group]].to_numpy() if GROUP_ASSET[group] else np.zeros(len(by_asset)) for group in COLLATERAL_GROUPS])
+        return weights.to_numpy(dtype=float), matrix
+
+    cond_lgd: dict[str, np.ndarray] = {}
+    for variant in sorted(set(cond_nodes["variant"])):
+        if not all(((cond_nodes["scenario"] == scenario) & (cond_nodes["variant"] == variant)).any() for scenario in SCENARIOS):
+            print(f"Variant {variant}: not available in both scenarios, skipped.")
+            continue
+        values = np.empty(len(valuation))
+        for scenario in SCENARIOS:
+            mask = (valuation["scenario"] == scenario).to_numpy()
+            weights, matrix = cond_node_matrix(scenario, variant)
+            retention = collateral_retention_nodes(valuation.loc[mask], {scenario: matrix})
+            values[mask] = lgd_at_entry(hf_entry_v1[mask][:, None], lt_w[mask][:, None], lb_w[mask][:, None], retention) @ weights
+        assert np.isfinite(values).all() and (values >= 0).all() and (values <= 1 + 1e-12).all()
+        cond_lgd[variant] = values
+    COND_LABELS = {"G": "E[LGD | liquidation], G (empirical)", "L": "E[LGD | liquidation], L (logistic)"}
+
+    rows = []
+    for estimator in CREDIBILITY_ESTIMATORS:
+        tables = {"LGD3": main_tables[(estimator, "V7t")], **{COND_LABELS[v]: aggregate_variant(valuation, values, PD_ESTIMATORS[estimator]) for v, values in cond_lgd.items()}}
+        for label, table in tables.items():
+            rows.append({"PD estimator": ESTIMATOR_LABELS[estimator], "severity": label,
+                         **{segment_name(s): 1e4 * float(table.loc[(s[0], s[1], "S2-S6"), "ecl_over_ead"]) for s in SEGMENTS}})  # fmt: skip
+    print("\nECL/EAD of S2-S6 (bp, 30-day loss rate): LGD3 versus E[LGD | liquidation]")
+    display(pd.DataFrame(rows).set_index(["PD estimator", "severity"]).style.format("{:.4f}"))
+    lgd_rows = [
+        {"severity": label, **{segment_name(s): 100 * float(aggregate_variant(valuation, values, "pd_cred").loc[(s[0], s[1], "S2-S6"), "lgd_mean"]) for s in SEGMENTS}}
+        for label, values in [("LGD3", lgd["V7t"]), *[(COND_LABELS[v], values) for v, values in cond_lgd.items()]]
+    ]
+    print("EAD-weighted LGD of S2-S6 (%):")
+    display(pd.DataFrame(lgd_rows).set_index("severity").style.format("{:.4f}"))
+    print("\nSummary of the conditional severity (pre-registered selection steps; no variant is adopted, LGD3 remains the tail severity):")
+    display(cond_summary[COND_SUMMARY_COLUMNS].set_index(["scenario", "variant"]).style.format({"u_star": "{:.4f}", "mass_above_u_star": "{:.4f}", "mass_lo": "{:.4f}", "mass_hi": "{:.4f}", "realised_uncovered_share": "{:.4f}"}, na_rep="-"))
+
+# %% [markdown]
 # ## 10. Export of the ECL variants (not for production)
 #
-# One long table is written to `data/02_interim/ecl_variants_not_for_prod.csv` with columns `scenario, profile, variant, state, n, ead, pd30, lgd_mean, ecl, ecl_over_ead`. `state` takes the values `S2` to `S6`, `S7` (already in a liquidation event at $t$, PD = 1), and the subtotal lines `S2-S6` and `ALL`. In state rows $\text{ecl} = \text{ead} \times \text{pd30} \times \text{lgd\_mean}$ exactly; in `S2-S6` and `ALL` `pd30` and `lgd_mean` are EAD-weighted averages and `ecl` is the exact sum. `variant` is one of `V0, V1nb, V1, V2, V3, V3b, V4_h3, V4_h5, V1t, V2t, V3t, V3bt, V4t_h3, V4t_h5, S_depeg, S_depeg_debt_up05, S_depeg_debt_up1, S_depeg_debt_up2, S_depeg_debt_down12`; `V1` is **LGD1** and `V1t` is **LGD6** of the main flow and the others are the discarded variants and sensitivities of the Appendix; **`V3b` and `V3bt` are out of sample** (99.9% on a 730-day window) and **every variant is exploratory**. This file keeps the 19 variants of the previous flow, with the empirical PD and byte for byte the same content: LGD7 and LGD1-cond (`V7t`, `V1c`) and the credibility PD are deliberately not in it; they are in `ecl_main_not_for_prod.csv` (Section 10.2).
+# One long table is written to `data/02_interim/ecl_variants_not_for_prod.csv` with columns `scenario, profile, variant, state, n, ead, pd30, lgd_mean, ecl, ecl_over_ead`. `state` takes the values `S2` to `S6`, `S7` (already in a liquidation event at $t$, PD = 1), and the subtotal lines `S2-S6` and `ALL`. In state rows $\text{ecl} = \text{ead} \times \text{pd30} \times \text{lgd\_mean}$ exactly; in `S2-S6` and `ALL` `pd30` and `lgd_mean` are EAD-weighted averages and `ecl` is the exact sum. `variant` is one of `V0, V1nb, V1, V2, V3, V3b, V4_h3, V4_h5, V1t, V2t, V3t, V3bt, V4t_h3, V4t_h5, S_depeg, S_depeg_debt_up05, S_depeg_debt_up1, S_depeg_debt_up2, S_depeg_debt_down12`; `V1` is **LGD1** and `V1t` is **LGD2** of the main flow and the others are the discarded variants and sensitivities of the Appendix; **`V3b` and `V3bt` are out of sample** (99.9% on a 730-day window) and **every variant is exploratory**. This file keeps the 19 variants of the previous flow, with the empirical PD and byte for byte the same content: LGD3 and LGD1-cond (`V7t`, `V1c`) and the credibility PD are deliberately not in it; they are in `ecl_main_not_for_prod.csv` (Section 10.2).
 #
 # **Checks before writing:** no missing identifiers, `0 <= lgd_mean <= 1`, `0 <= ecl <= ead`, `n` adds up to the valuation cohort of each segment, the subtotals equal the sum of their states. **After writing:** the file is read back, compared exactly with the table in memory, and the V1 totals are recomputed from the file and from the wallet-level arrays.
 
@@ -2669,35 +2860,36 @@ display(export_reloaded.loc[export_reloaded["variant"].isin(["V1"]) & export_rel
 # %% [markdown]
 # ## 10.2 Export of the main results (not for production)
 #
-# A second long table, written **after** the file of Section 10 (which it does not touch), holds the main results of Sections 7-8: `data/02_interim/ecl_main_not_for_prod.csv` with columns `scenario, profile, pd_estimator, lgd_variant, state, n, ead, pd30, lgd_mean, ecl, ecl_over_ead`. `pd_estimator` is `empirical` or `credibility` and, only if the optional file of Section 4.2.1 was loaded, a third value `credibility_wallets` (the sensitivity of Section 8.5) whose rows are **appended after all the others**, so that the rows of the first two estimators keep their content and their order; `lgd_variant` uses the internal codes of the other file: `V1` = **LGD1**, `V1t` = **LGD6**, `V7t` = **LGD7** and `V1c` = LGD1-cond (decomposition column, not a candidate). `state` takes `S2` to `S6`, `S7` (already in a liquidation event at $t$, PD = 1) and the subtotal lines `S2-S6` and `ALL`, as in Section 10; in state rows $\text{ecl} = \text{ead} \times \text{pd30} \times \text{lgd\_mean}$ exactly and in the subtotals `pd30` and `lgd_mean` are EAD-weighted. The rows of the `empirical` estimator for `V1` and `V1t` are the rows of `ecl_variants_not_for_prod.csv`. Every figure is exploratory, and a run on `data/sample/` is not an estimate.
+# A second long table, written **after** the file of Section 10 (which it does not touch), holds the main results of Sections 7-8: `data/02_interim/ecl_main_not_for_prod.csv` with columns `scenario, profile, pd_estimator, lgd_variant, state, n, ead, pd30, lgd_mean, ecl, ecl_over_ead`. `pd_estimator` is `empirical`, `credibility` (the common-$k$ estimator of Section 4.2) or `credibility_wallets` (the wallets-as-periods estimator of Section 4.2.1; both credibility estimators are main estimators). The rows of `credibility_wallets` are **appended after all the others**, so that the rows of the first two estimators keep their content and their order; `lgd_variant` uses the internal codes of the other file: `V1` = **LGD1**, `V1t` = **LGD2**, `V7t` = **LGD3** and `V1c` = LGD1-cond (decomposition column, not a candidate). `state` takes `S2` to `S6`, `S7` (already in a liquidation event at $t$, PD = 1) and the subtotal lines `S2-S6` and `ALL`, as in Section 10; in state rows $\text{ecl} = \text{ead} \times \text{pd30} \times \text{lgd\_mean}$ exactly and in the subtotals `pd30` and `lgd_mean` are EAD-weighted. The rows of the `empirical` estimator for `V1` and `V1t` are the rows of `ecl_variants_not_for_prod.csv`. Every figure is exploratory, and a run on `data/sample/` is not an estimate.
 #
-# **Checks before writing:** no missing identifiers, no duplicated key, `0 <= lgd_mean <= 1`, `0 <= ecl <= ead`, `n` adds up to the valuation cohort of each segment, the subtotals equal the sum of their states, the ECL identity on the state rows, `pd30` of the state rows equal to the PD of the estimator (empirical: Section 4.1; credibility: Section 4.2; credibility_wallets: Section 4.2.1) and 1 for `S7`. **After writing:** the file is read back and compared exactly with the table in memory, the `ALL` totals are recomputed from the wallet-level arrays, the rows shared with the first file are compared with it, and the rows of the first two estimators are compared with the table built without the sensitivity (they must be the first rows of the file, unchanged).
+# **Checks before writing:** no missing identifiers, no duplicated key, `0 <= lgd_mean <= 1`, `0 <= ecl <= ead`, `n` adds up to the valuation cohort of each segment, the subtotals equal the sum of their states, the ECL identity on the state rows, `pd30` of the state rows equal to the PD of the estimator (empirical: Section 4.1; credibility: Section 4.2; credibility_wallets: Section 4.2.1) and 1 for `S7`. **After writing:** the file is read back and compared exactly with the table in memory, the `ALL` totals are recomputed from the wallet-level arrays, the rows shared with the first file are compared with it, and the rows of the first two estimators are compared with the table built without `credibility_wallets` (they must be the first rows of the file, unchanged).
 
 # %%
 MAIN_EXPORT_COLUMNS = ["scenario", "profile", "pd_estimator", "lgd_variant", "state", "n", "ead", "pd30", "lgd_mean", "ecl", "ecl_over_ead"]
 MAIN_EXPORT_VARIANTS = MAIN_LGD_VARIANTS  # V1, V1t, V7t and the decomposition column V1c
 KEY_COLUMNS = ["scenario", "profile", "pd_estimator", "lgd_variant", "state"]
-# the sensitivity rows exist only if the optional file of Section 4.2.1 was loaded
-EXPORT_ESTIMATORS = list(PD_ESTIMATORS) + ([SENSITIVITY_ESTIMATOR] if credibility_wallets is not None else [])
+BASE_EXPORT_ESTIMATORS = ["empirical", "credibility"]  # written first, in this order
+WALLETS_ESTIMATOR = "credibility_wallets"  # its rows are appended after all the others
+EXPORT_ESTIMATORS = BASE_EXPORT_ESTIMATORS + [WALLETS_ESTIMATOR]
 
 
 def estimator_pd(scenario: str, profile: str, estimator: str) -> pd.Series:
     """PD30 of the states of a segment under one estimator (Section 4.1, 4.2 or 4.2.1)."""
     if estimator == "empirical":
         return markov[(scenario, profile)]["pd"]["pd30"]
-    return (credibility if estimator == MAIN_ESTIMATOR else credibility_wallets)[(scenario, profile)]["table"]["pd30_cred"]
+    return CREDIBILITY_SEGMENTS[estimator][(scenario, profile)]["table"]["pd30_cred"]
 
 
 def build_main_export_table() -> pd.DataFrame:
-    """Stack the main tables (both PD estimators) in long format, sorted by estimator, LGD alternative and state."""
+    """Stack the main tables (empirical and common-k credibility) in long format, sorted by estimator, LGD alternative and state."""
     frames = [
         main_tables[(estimator, variant)].reset_index().assign(pd_estimator=estimator, lgd_variant=variant)
-        for estimator in PD_ESTIMATORS
+        for estimator in BASE_EXPORT_ESTIMATORS
         for variant in MAIN_EXPORT_VARIANTS
     ]
     long = pd.concat(frames, ignore_index=True)
     long["state"] = pd.Categorical(long["state"], categories=LINE_ORDER, ordered=True)
-    long["pd_estimator"] = pd.Categorical(long["pd_estimator"], categories=list(PD_ESTIMATORS), ordered=True)
+    long["pd_estimator"] = pd.Categorical(long["pd_estimator"], categories=BASE_EXPORT_ESTIMATORS, ordered=True)
     long["lgd_variant"] = pd.Categorical(long["lgd_variant"], categories=MAIN_EXPORT_VARIANTS, ordered=True)
     long = long.sort_values(["scenario", "profile", "pd_estimator", "lgd_variant", "state"], kind="mergesort").reset_index(drop=True)
     for column in ("state", "pd_estimator", "lgd_variant"):
@@ -2733,10 +2925,10 @@ def validate_main_export_table(table: pd.DataFrame) -> None:
         assert np.allclose(by_state.loc[TRANSIENT_STATES, "pd30"][present], reference_pd.loc[TRANSIENT_STATES][present], rtol=0.0, atol=1e-12), f"{estimator}: pd30 differs from the PD of the estimator."
 
 
-def build_sensitivity_export_table() -> pd.DataFrame:
-    """The rows of the credibility-with-wallets sensitivity (Section 8.5), sorted like the main ones; they are appended after them."""
+def build_wallets_export_table() -> pd.DataFrame:
+    """The rows of the credibility estimator with wallets as periods (Section 4.2.1), sorted like the main ones; they are appended after them."""
     frames = [
-        sensitivity_tables[(SENSITIVITY_ESTIMATOR, variant)].reset_index().assign(pd_estimator=SENSITIVITY_ESTIMATOR, lgd_variant=variant)
+        main_tables[(WALLETS_ESTIMATOR, variant)].reset_index().assign(pd_estimator=WALLETS_ESTIMATOR, lgd_variant=variant)
         for variant in MAIN_EXPORT_VARIANTS
     ]
     long = pd.concat(frames, ignore_index=True)
@@ -2748,10 +2940,8 @@ def build_sensitivity_export_table() -> pd.DataFrame:
     return long[MAIN_EXPORT_COLUMNS]
 
 
-base_main_export_table = build_main_export_table()  # empirical and credibility rows: the content and the order of the file without the sensitivity
-main_export_table = base_main_export_table
-if credibility_wallets is not None:
-    main_export_table = pd.concat([base_main_export_table, build_sensitivity_export_table()], ignore_index=True)
+base_main_export_table = build_main_export_table()  # empirical and credibility (common k) rows: the content and the order of the file before the wallets estimator
+main_export_table = pd.concat([base_main_export_table, build_wallets_export_table()], ignore_index=True)
 validate_main_export_table(main_export_table)
 main_export_reloaded = write_csv_exact(main_export_table, ECL_MAIN_EXPORT_PATH)
 
@@ -2761,7 +2951,7 @@ validate_main_export_table(main_export_reloaded)
 
 # --- round trip: ALL totals recomputed from the wallet-level arrays ------------------------------------------
 main_max_gap = 0.0
-for (estimator, variant), wallet in {**wallet_ecl_main, **wallet_ecl_sensitivity}.items():
+for (estimator, variant), wallet in wallet_ecl_main.items():
     for segment in SEGMENTS:
         seg_mask = ((valuation["scenario"] == segment[0]) & (valuation["profile"] == segment[1])).to_numpy()
         from_file = float(main_export_reloaded.loc[
@@ -2772,7 +2962,7 @@ for (estimator, variant), wallet in {**wallet_ecl_main, **wallet_ecl_sensitivity
         main_max_gap = max(main_max_gap, gap)
         assert gap <= 1e-9, f"{estimator}/{variant} {segment}: ECL recomputed from wallets differs from the file by {gap:.2e}."
 
-# --- the rows shared with the first file (empirical PD, LGD1 and LGD6) are the same rows ----------------------------
+# --- the rows shared with the first file (empirical PD, LGD1 and LGD2) are the same rows ----------------------------
 shared = main_export_reloaded.loc[(main_export_reloaded["pd_estimator"] == "empirical") & main_export_reloaded["lgd_variant"].isin(UNCONDITIONAL_VARIANTS)]
 shared = shared.rename(columns={"lgd_variant": "variant"}).drop(columns="pd_estimator")
 first_file = export_reloaded.loc[export_reloaded["variant"].isin(UNCONDITIONAL_VARIANTS)]
@@ -2781,14 +2971,74 @@ assert len(joined) == len(shared) == len(first_file), "The shared rows of the tw
 for column in ["n", "ead", "pd30", "lgd_mean", "ecl", "ecl_over_ead"]:
     assert joined[column].equals(joined[f"{column}_first"]) or np.array_equal(joined[column].to_numpy(), joined[f"{column}_first"].to_numpy(), equal_nan=True), f"{column}: shared rows differ."
 
-# --- the rows of the empirical and credibility estimators are the first rows of the file, unchanged; the sensitivity rows come after ----------
+# --- the rows of the empirical and common-k estimators are the first rows of the file, unchanged; the wallets rows come after ----------
 pd.testing.assert_frame_equal(main_export_reloaded.iloc[: len(base_main_export_table)].reset_index(drop=True), base_main_export_table, check_dtype=False, rtol=0, atol=0)
-assert (main_export_reloaded.iloc[len(base_main_export_table):]["pd_estimator"] == SENSITIVITY_ESTIMATOR).all(), "Rows after the main ones must be the sensitivity rows."
+assert (main_export_reloaded.iloc[len(base_main_export_table):]["pd_estimator"] == WALLETS_ESTIMATOR).all(), "Rows after the first two estimators must be the wallets rows."
 
 print("Export written (manual notebook export, NOT for production):")
 print(f"  {ECL_MAIN_EXPORT_PATH.resolve()}  ({len(main_export_table)} rows = {len(SEGMENTS)} segments x {len(EXPORT_ESTIMATORS)} PD estimators x {len(MAIN_EXPORT_VARIANTS)} LGD alternatives x {len(LINE_ORDER)} lines)")
 print(f"  round trip OK: file equals the in-memory table exactly; max relative gap of ECL totals vs wallet-level = {main_max_gap:.2e}; rows of V1 and V1t with the empirical PD equal those of {ECL_EXPORT_PATH.name}")
-display(main_export_reloaded.loc[(main_export_reloaded["pd_estimator"] == MAIN_ESTIMATOR) & main_export_reloaded["state"].isin(["S2-S6", "ALL"])].round(8))
-if credibility_wallets is not None:
-    print(f"\nSensitivity rows appended after the main ones (pd_estimator = {SENSITIVITY_ESTIMATOR}); the {len(base_main_export_table)} rows before them are unchanged:")
-    display(main_export_reloaded.loc[(main_export_reloaded["pd_estimator"] == SENSITIVITY_ESTIMATOR) & main_export_reloaded["state"].isin(["S2-S6", "ALL"])].round(8))
+for estimator in CREDIBILITY_ESTIMATORS:
+    print(f"\nRows of pd_estimator = {estimator} (S2-S6 and ALL):")
+    display(main_export_reloaded.loc[(main_export_reloaded["pd_estimator"] == estimator) & main_export_reloaded["state"].isin(["S2-S6", "ALL"])].round(8))
+print(f"The {len(base_main_export_table)} rows of the empirical and common-k estimators come first and are unchanged; the rows of {WALLETS_ESTIMATOR} are appended after them.")
+
+# %% [markdown]
+# ## 10.3 Export of LGD3-$\tau$ (not for production)
+#
+# `data/02_interim/ecl_lgd3_tau_not_for_prod.csv` holds the LGD3-$\tau$ results of Section 8.4: one row per scenario $\times$ profile $\times$ credibility estimator (`pd_estimator` = `credibility` or `credibility_wallets`) $\times$ line (`S2` to `S6` and the subtotal `S2-S6`), with `n`, `ead`, `pd30` (the PD of the estimator; EAD-weighted in the subtotal), the EAD-weighted LGD3 and LGD3-$\tau$ (`lgd3`, `lgd3_tau`), their ECL (`ecl_lgd3`, `ecl_lgd3_tau`) and the ECL/EAD in basis points (`ecl_over_ead_bp_lgd3`, `ecl_over_ead_bp_lgd3_tau`, 30-day loss rates). The LGD3 columns are the rows of `ecl_main_not_for_prod.csv` for `lgd_variant = V7t` (asserted); in state rows $\text{ecl} = \text{ead} \times \text{pd30} \times \text{lgd}$ exactly, and the file is read back and compared exactly with the table in memory.
+
+# %%
+TAU_EXPORT_COLUMNS = ["scenario", "profile", "pd_estimator", "state", "n", "ead", "pd30", "lgd3", "lgd3_tau", "ecl_lgd3", "ecl_lgd3_tau", "ecl_over_ead_bp_lgd3", "ecl_over_ead_bp_lgd3_tau"]
+TAU_EXPORT_LINES = TRANSIENT_STATES + ["S2-S6"]
+
+
+def build_tau_export_table() -> pd.DataFrame:
+    """LGD3 and LGD3-tau of the two credibility estimators: state rows S2-S6 and their subtotal."""
+    frames = []
+    for estimator in CREDIBILITY_ESTIMATORS:
+        base, tau = main_tables[(estimator, "V7t")], tau_tables[estimator]
+        assert base.index.equals(tau.index)
+        frame = base.reset_index()[["scenario", "profile", "state", "n", "ead", "pd30"]].copy()
+        frame["pd_estimator"] = estimator
+        frame["lgd3"], frame["lgd3_tau"] = base["lgd_mean"].to_numpy(), tau["lgd_mean"].to_numpy()
+        frame["ecl_lgd3"], frame["ecl_lgd3_tau"] = base["ecl"].to_numpy(), tau["ecl"].to_numpy()
+        frame["ecl_over_ead_bp_lgd3"], frame["ecl_over_ead_bp_lgd3_tau"] = 1e4 * base["ecl_over_ead"].to_numpy(), 1e4 * tau["ecl_over_ead"].to_numpy()
+        frames.append(frame.loc[frame["state"].isin(TAU_EXPORT_LINES)])
+    long = pd.concat(frames, ignore_index=True)
+    long["state"] = pd.Categorical(long["state"], categories=TAU_EXPORT_LINES, ordered=True)
+    long = long.sort_values(["scenario", "profile", "pd_estimator", "state"], kind="mergesort").reset_index(drop=True)
+    long["state"] = long["state"].astype(str)
+    return long[TAU_EXPORT_COLUMNS]
+
+
+def validate_tau_export_table(table: pd.DataFrame) -> None:
+    assert list(table.columns) == TAU_EXPORT_COLUMNS and not table.duplicated(["scenario", "profile", "pd_estimator", "state"]).any()
+    populated = table["n"] > 0
+    assert table.loc[populated, ["pd30", "lgd3", "lgd3_tau"]].notna().all().all() and table.loc[populated, ["lgd3", "lgd3_tau"]].apply(lambda c: c.between(0, 1)).all().all()
+    state_rows = table.loc[populated & table["state"].isin(TRANSIENT_STATES)]
+    for lgd_column, ecl_column in (("lgd3", "ecl_lgd3"), ("lgd3_tau", "ecl_lgd3_tau")):
+        assert np.allclose(state_rows[ecl_column], state_rows["ead"] * state_rows["pd30"] * state_rows[lgd_column], rtol=1e-9, atol=1e-6), f"ECL != EAD x PD x {lgd_column} on a state row."
+    for (scenario, profile, estimator), block in table.groupby(["scenario", "profile", "pd_estimator"]):
+        by_state = block.set_index("state")
+        for column in ("n", "ead", "ecl_lgd3", "ecl_lgd3_tau"):
+            assert np.isclose(by_state.loc["S2-S6", column], by_state.loc[TRANSIENT_STATES, column].sum(), rtol=1e-12, atol=1e-9), f"S2-S6 {column} != sum of the states."
+
+
+tau_export_table = build_tau_export_table()
+validate_tau_export_table(tau_export_table)
+# the LGD3 columns are the V7t rows of the main export
+main_v7 = main_export_table.loc[(main_export_table["lgd_variant"] == "V7t") & main_export_table["state"].isin(TAU_EXPORT_LINES) & main_export_table["pd_estimator"].isin(CREDIBILITY_ESTIMATORS)]
+joined = tau_export_table.merge(main_v7, on=["scenario", "profile", "pd_estimator", "state"], suffixes=("", "_main"), validate="one_to_one")
+assert len(joined) == len(tau_export_table) == len(main_v7)
+for column, main_column in (("n", "n"), ("ead", "ead"), ("pd30", "pd30"), ("lgd3", "lgd_mean"), ("ecl_lgd3", "ecl")):
+    left = joined[column].to_numpy(dtype=float)
+    right = joined[main_column if main_column != column else f"{main_column}_main"].to_numpy(dtype=float)
+    assert np.array_equal(left, right, equal_nan=True), f"{column}: differs from ecl_main_not_for_prod.csv (V7t)."
+tau_export_reloaded = write_csv_exact(tau_export_table, ECL_LGD3_TAU_EXPORT_PATH)
+pd.testing.assert_frame_equal(tau_export_reloaded, tau_export_table, check_dtype=False, rtol=0, atol=0)
+validate_tau_export_table(tau_export_reloaded)
+print("Export written (manual notebook export, NOT for production):")
+print(f"  {ECL_LGD3_TAU_EXPORT_PATH.resolve()}  ({len(tau_export_table)} rows = {len(SEGMENTS)} segments x {len(CREDIBILITY_ESTIMATORS)} credibility estimators x {len(TAU_EXPORT_LINES)} lines); round trip OK; LGD3 columns equal the V7t rows of {ECL_MAIN_EXPORT_PATH.name}")
+display(tau_export_reloaded.loc[tau_export_reloaded["state"] == "S2-S6"].round(6))
+
