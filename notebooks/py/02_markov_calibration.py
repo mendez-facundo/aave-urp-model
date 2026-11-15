@@ -47,7 +47,7 @@
 # 7. **The event.** `S7` is a composite event, *liquidation or eligibility for liquidation*: $HF \le 1$ in the snapshot that ends the interval, or a `liquidationCall` in the interval. The 30-day PD is the probability of the first arrival at `S7`; it is not the probability that the protocol ends with bad debt. Section 9.3 splits the arrivals into only $HF \le 1$, only `liquidationCall` and both, and reconciles the different counts of `S7` that a reader meets.
 # 8. **Credibility estimators.** Two estimators of the credibility matrices are reported side by side at the same level: the Bühlmann-Straub estimator with a common $k$ taken from the out-of-sample grid (the result of Section 17.3 is $k = 3000$) and the one with wallets as periods and a $k$ per row. Neither is selected here: the choice is deferred to evaluations at valuation dates before $t$, and $(t, t+30]$ stays as the final test (Sections 16-17).
 #
-# **Outputs (Section 18, written to `data/02_interim/`, or to `data/sample/02_interim/` in a sample run). Ten files:**
+# **Outputs (Section 18, written to `data/02_interim/`, or to `data/sample/02_interim/` in a sample run). Eleven files:**
 #
 # - `markov_segment_params_not_for_prod.csv`: per scenario, profile and origin state, the counts $n_{S1..S7}$, the full row of $\mathbf{P}^{30}$, the 30-day PD with its wallet-bootstrap interval and the row depth. Consumed by notebook 04 (PD side of the ECL).
 # - `markov_wallet_cohorts_not_for_prod.csv`: one row per wallet and cohort. The `valuation` cohort (wallets observed on $t$: state and EAD) feeds notebook 04; the `day1` cohort feeds its in-sample backtest; `s7_trigger`, `hf_at_s7_entry`, `lt_w` and `lb_w` are for the LGD module (the last five columns, `lb_eth_core`, `lb_wbtc`, `lb_uni`, `lb_link` and `lb_stable`, give the collateral-weighted liquidation bonus of each collateral group of the wallet-day, empty where the wallet holds none of it), and the `oot_*` columns for the later out-of-time backtest. Four columns at the end (`followed_final_state`, `followed_event_date`, `followed_s7_trigger`, `filter_exit_cause`, Section 9.6) give the outcome of the day-1 wallets that left the profile filter, followed up to $t$ with the snapshots of all borrowers.
@@ -58,8 +58,9 @@
 # - `markov_event_scores_not_for_prod.csv` (Section 17.6): for the arrivals at `S7` and `S1`, the expected and observed events, the mean binary log score and Brier score of the three estimators (empirical, $k = 3000$, wallets as periods) on the one-day evaluation of 17.2, by segment and aggregated, and their paired differences with wallet-bootstrap standard errors. Descriptive.
 # - `markov_calibration_30d_not_for_prod.csv` (Section 17.7): expected and observed first arrivals at `S7` and `S1` by day 1-30 for each estimator calibrated on $[t-60, t-30]$, under the chain's and the followed outcome definitions and under both cohort rules (`pre_registered`, `first_arrival_only`), with the Poisson-binomial interval at day 30. Descriptive; it reads nothing after $t$.
 # - `markov_date_block_ci_not_for_prod.csv` (Section 17.8): percentile intervals of the production PD30 from a circular date-block bootstrap ($L \in \{1, 3, 5\}$, $B = 500$), next to the existing wallet-bootstrap interval of each estimator, with the ratio of the two widths. A sensitivity of the intervals; it reads nothing after $t$.
+# - `markov_window_start_sensitivity_not_for_prod.csv` (Section 17.9): by scenario, collateral class, origin state and estimator, the transitions that leave $\mathbf{N}$ if the wallets with a `liquidationCall` dated $t-31$ are treated as `S7` on the first day of the window, the PD30 under production and under that treatment, and the flag of the reading rule against the production wallet interval. A sensitivity; production is unchanged and it reads nothing after $t$.
 #
-# **Layout.** Part A, inputs (Sections 1-2; 2.6 is the timeline of the valuation: blocks, last calibration interval, first validation interval and the events that each one absorbs). Part B, panel (3-6; 6.1 builds the auxiliary-class panel and checks that no day after $t$ enters the labels). Part C, states and trajectories (7-9; 9.1 classifies the `S7` outcomes without an entry transition, 9.2 runs the auxiliary-class chains and reports the class sizes, 9.3 splits the arrivals at `S7` into only $HF \le 1$, only `liquidationCall` and both and reconciles the counts, 9.4 describes the liquidation calls before $t$: collateral seized, debt covered and the snapshots around each event, 9.5 describes the partial liquidations: share of the debt covered, position left open on $d+1$, repeated liquidations and where the uncovered debt appears, and 9.6 follows the day-1 cohort outside the profile filter). Part D, estimation of $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$ and the PD (10-11; the end of 11.2 exposes the per-class transitions and per-wallet counts for the credibility part, and 11.3 audits the data sufficiency of every origin state: events, rule of three, interval width, concentration and the sample size a $\pm 50\%$ interval would need). Part E, robustness and calibration window (12-14): sub-window comparison and out-of-sample selection of the window length (12), Health Factor cut points (13), minimum debt (14). Part F, credibility across collateral classes, Bühlmann-Straub (15-17): the daily worsening series and the variance components of every origin state (15), the credibility matrices, the PD, the rule when the variance of the hypothetical means is not positive and the bootstrap that re-estimates $k$ (16), and the out-of-sample validation of the credibility estimators and the evidence on $k$ (17; 17.5 shows the daily and 30-day credibility matrices of the two estimators that are reported, $k = 3000$ and wallets as periods; 17.6 scores the arrivals at `S7` and `S1` at one day, 17.7 compares expected and observed arrivals at 30 days from the origin $t-30$, and 17.8 is the date-block bootstrap of the production PD30 intervals; all three are descriptive). Part G, export and summary (18-19).
+# **Layout.** Part A, inputs (Sections 1-2; 2.6 is the timeline of the valuation: blocks, last calibration interval, first validation interval and the events that each one absorbs). Part B, panel (3-6; 6.1 builds the auxiliary-class panel and checks that no day after $t$ enters the labels). Part C, states and trajectories (7-9; 9.1 classifies the `S7` outcomes without an entry transition, 9.2 runs the auxiliary-class chains and reports the class sizes, 9.3 splits the arrivals at `S7` into only $HF \le 1$, only `liquidationCall` and both and reconciles the counts, 9.4 describes the liquidation calls before $t$: collateral seized, debt covered and the snapshots around each event, 9.5 describes the partial liquidations: share of the debt covered, position left open on $d+1$, repeated liquidations and where the uncovered debt appears, and 9.6 follows the day-1 cohort outside the profile filter). Part D, estimation of $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$ and the PD (10-11; the end of 11.2 exposes the per-class transitions and per-wallet counts for the credibility part, and 11.3 audits the data sufficiency of every origin state: events, rule of three, interval width, concentration and the sample size a $\pm 50\%$ interval would need). Part E, robustness and calibration window (12-14): sub-window comparison and out-of-sample selection of the window length (12), Health Factor cut points (13), minimum debt (14). Part F, credibility across collateral classes, Bühlmann-Straub (15-17): the daily worsening series and the variance components of every origin state (15), the credibility matrices, the PD, the rule when the variance of the hypothetical means is not positive and the bootstrap that re-estimates $k$ (16), and the out-of-sample validation of the credibility estimators and the evidence on $k$ (17; 17.5 shows the daily and 30-day credibility matrices of the two estimators that are reported, $k = 3000$ and wallets as periods; 17.6 scores the arrivals at `S7` and `S1` at one day, 17.7 compares expected and observed arrivals at 30 days from the origin $t-30$, and 17.8 is the date-block bootstrap of the production PD30 intervals; 17.9 is the sensitivity to the liquidation calls dated $t-31$; all four are descriptive). Part G, export and summary (18-19).
 #
 # **Development.** The raw folder is configurable through `RAW_DATA_DIR` (default `../data/01_raw`; set the environment variable `MARKOV_RAW_DATA_DIR=../data/sample` to develop on the small sample). A run on the sample writes its exports under `data/sample/02_interim/` so that it can never be mistaken for a full run.
 
@@ -6575,11 +6576,236 @@ for (_scenario_label, _profile), _block in date_block_ci_df.groupby(["scenario",
 # - **The ratio over the whole grid.** Baseline: median 1.70, from 0.88 to 3.62 (75 finite ratios; the 15 undefined cells are the baseline B empirical rows above). One cell is below 1 (baseline A, empirical, S6, $L = 5$, 0.88). Stress: median 13.48, from 2.25 to 28.14, all 90 ratios finite and above 1. A ratio above 1 is the pre-registered sign that the wallet interval understates the uncertainty that comes from the common component. In stress the block intervals are several times the wallet intervals; the events of that window sit on few days, and with 10 blocks of length 3 and 6 of length 5 the interval stays indicative. $L$ is not chosen.
 
 # %% [markdown]
+# ### 17.9 Sensitivity: liquidation calls dated on the day before the window
+#
+# **Purpose.** The chain of production attaches a `liquidationCall` dated $d$ to the transition $d \to d+1$ and, after an `S7`, does not follow the wallet again. `assign_day_states` receives the first day of the window and ignores every `liquidationCall` whose origin day is earlier (Section 7, "Window start"). The rule is therefore applied at the end of the window (a wallet liquidated on $t-1$ is `S7` on $t$) but not at its start: a wallet liquidated on $t-31$ is transient on $t-30$ with its HF already restored, and its next liquidation is counted as a first arrival. This section measures how much the transition counts, the matrices and the PD30 change if the rule is also applied at the first day of the window. It is a descriptive sensitivity and changes nothing in production.
+#
+# **Treatments (two, fixed beforehand).**
+#
+# - **P, production.** Unchanged: the objects of Sections 10-17.
+# - **X.** A wallet with a `liquidationCall` dated exactly $t-31$ is `S7` on the snapshot of $t-30$ and, by the rule that applies after an `S7`, is not followed inside the window: **all** its observations in $[t-30, t]$ leave $\mathbf{N}$. It is applied to the five collateral classes. Only the day $t-31$ is used: it is the only day whose event falls in the transition that ends on the first snapshot of the window; extending it to earlier calls would change the definition of a first arrival inside the window, which is not what is examined here.
+#
+# **What is reported, by scenario and class** (A and B one by one; the auxiliary classes individually in the export and in total in the tables): the number of affected wallets (those of the class with at least one transition) and their state on day 1 under production; the transitions that leave $\mathbf{N}$ by origin state; the arrivals at `S7` and at `S1` that stop being counted; the largest absolute difference in each row of $\mathbf{P}$ (empirical); and the PD30 by origin state S2-S6 under P and X for the three estimators of the notebook: the empirical one; credibility with the common $k = 3000$ fixed ($Z$ and the collective recomputed on X); and Bühlmann-Straub with wallets as periods (variance components re-estimated on X). The absolute difference is $\text{PD30}_X - \text{PD30}_P$ (signed) and the relative one is that difference over $\text{PD30}_P$ (empty when $\text{PD30}_P = 0$).
+#
+# **Reading rule (fixed beforehand).** A change is flagged as **material** when $|\text{PD30}_X - \text{PD30}_P|$ is larger than half the width of the production wallet-bootstrap interval of that state and estimator (the intervals of Sections 11.2, 16 and 17.4, the same ones as in 17.8). The intervals are not recomputed under X. Where the production notebook reports no interval (a row without transitions, or an auxiliary class) there is no reference width and the cell is not flagged: `interval_available` is `False`.
+#
+# **Checks in the cell.** (a) Treatment P rebuilt through this code path reproduces the production matrices and the PD30 of the three estimators. (b) With an empty set of affected wallets X is equal to P. (c) Every cell of $\mathbf{N}$ under X is at most the production cell, and the transitions removed all belong to affected wallets. (d) Every affected wallet has a `liquidationCall` dated exactly $t-31$, and no event used is dated $t$ or later.
+#
+# **Limits.** It looks at one edge of one window per scenario, it is in-sample, and it does not recompute the ECL, the backtests, $W$, $k$ or any interval. No random draws are made, so there is no seed.
+#
+# **Output.** `window_start_sensitivity_df`, exported in Section 18 as `markov_window_start_sensitivity_not_for_prod.csv`.
+
+# %%
+WINDOW_START_ESTIMATORS = ("empirical", "k=3000", "BS_wallets")
+WINDOW_START_DAY = CAL_START_IDX - 1  # t - 31: the only day of the events moved to the transition into the first snapshot of the window
+WINDOW_START_DAY1_COLUMNS = [f"day1_{state}" for state in TRANSIENT_STATES] + ["day1_none"]
+WINDOW_START_COLUMNS = [
+    "scenario", "class", "state", "estimator", "affected_wallets", "n_row_production", "removed_transitions", "removed_to_s7", "removed_to_s1",
+    "max_abs_row_diff_empirical", "pd30_production", "pd30_variant", "diff_abs", "diff_rel", "interval_low", "interval_high", "half_width",
+    "interval_available", "material",
+]  # fmt: skip
+
+
+def window_start_wallets(liquidations: pd.DataFrame, scenario_key: str, first_day: int) -> set[str]:
+    """Borrowers of a scenario with a liquidationCall dated exactly the day before the first day of the window (``first_day - 1``)."""
+    mask = liquidations["scenario"].eq(scenario_key) & liquidations["day"].eq(first_day - 1)
+    return set(liquidations.loc[mask, "user_id"])
+
+
+def drop_wallets(transitions: pd.DataFrame, wallets: set[str]) -> pd.DataFrame:
+    """Transitions without the wallets in ``wallets``; an empty set returns every row."""
+    return transitions.loc[~transitions["user_id"].isin(list(wallets))]
+
+
+def removed_by_origin(removed: pd.DataFrame, states: list[str]) -> pd.DataFrame:
+    """Removed transitions by origin state (index ``states``): all of them and those that arrive at S7 and at S1."""
+    origin, target = removed["state"], removed["next_state"]
+    return pd.DataFrame(
+        {
+            "transitions": [int((origin == state).sum()) for state in states],
+            "to_s7": [int(((origin == state) & (target == "S7")).sum()) for state in states],
+            "to_s1": [int(((origin == state) & (target == "S1")).sum()) for state in states],
+        },
+        index=states,
+    )
+
+
+def day1_states(transitions: pd.DataFrame, wallets: set[str], first_day: int, states: list[str]) -> dict[str, int]:
+    """State on ``first_day`` (origin of its transition that day) of the wallets in ``wallets``; ``none`` if it has no transition that day."""
+    day_one = transitions.loc[transitions["day"].eq(first_day) & transitions["user_id"].isin(list(wallets))].drop_duplicates("user_id")
+    counts = {state: int((day_one["state"] == state).sum()) for state in states}
+    counts["none"] = len(wallets) - int(day_one["user_id"].nunique())
+    return counts
+
+
+def row_max_abs_difference(first: np.ndarray, second: np.ndarray) -> np.ndarray:
+    """Largest absolute difference in each row of two matrices (last axis = columns)."""
+    return np.abs(np.asarray(first, dtype=float) - np.asarray(second, dtype=float)).max(axis=-1)
+
+
+def is_material(diff: float, low: float, high: float) -> bool:
+    """True when |diff| is strictly larger than half the width of the interval [low, high]; False without a finite interval."""
+    if not (np.isfinite(low) and np.isfinite(high)):
+        return False
+    return bool(abs(diff) > 0.5 * (high - low))
+
+
+def window_start_estimators(subsets: dict[str, pd.DataFrame]) -> dict[str, np.ndarray]:
+    """Daily matrices (C, K, K) of the three estimators of 17.8 from the transitions of each active class of ONE scenario.
+
+    Same builders as production: empirical matrix of Section 10, credibility with the common k fixed at ``K_CANDIDATE`` (Z and collective
+    recomputed) and Bühlmann-Straub with wallets as periods (variance components re-estimated).
+    """
+    counts = np.stack([build_empirical_transition_matrices(subsets[name])[0].to_numpy() for name in ACTIVE_CLASSES])
+    arrays = [wallet_day_arrays(subsets[name]) for name in ACTIVE_CLASSES]
+    daily_w = np.stack([series_w.sum(axis=0) for series_w, _ in arrays])
+    daily_worse = np.stack([series_worse.sum(axis=0) for _, series_worse in arrays])
+    wallet_w = _pad_wallet_series([series_w.sum(axis=1) for series_w, _ in arrays])
+    wallet_worse = _pad_wallet_series([series_worse.sum(axis=1) for _, series_worse in arrays])
+    return _estimator_matrices_one(counts, daily_w, daily_worse, wallet_w, wallet_worse)
+
+
+WINDOW_START_USED_EVENTS = liquidation_calls.loc[liquidation_calls["day"].eq(WINDOW_START_DAY)]
+assert WINDOW_START_USED_EVENTS.empty or int(WINDOW_START_USED_EVENTS["day"].max()) < T_IDX, "An event dated t or later was selected."
+window_start_rows, window_start_summary_rows, window_start_scenario_totals = [], [], []
+for _scenario_key, _scenario_label in SCENARIO_KEYS:
+    _wallets = window_start_wallets(liquidation_calls, _scenario_key, CAL_START_IDX)
+    # (d) every selected wallet has a call dated exactly t - 31, read by date, and the events used end before t
+    _expected_date = pd.Timestamp(DAY0_DATE[_scenario_key]) + pd.Timedelta(WINDOW_START_DAY, unit="D")
+    _scenario_events = liquidation_calls.loc[liquidation_calls["scenario"].eq(_scenario_key)]
+    _used = _scenario_events.loc[_scenario_events["user_id"].isin(list(_wallets)) & _scenario_events["date"].eq(_expected_date)]
+    assert set(_used["user_id"]) == _wallets and (_used["day"] == WINDOW_START_DAY).all() and (_used["day"] < T_IDX).all(), f"{_scenario_label}: an affected wallet has no call dated t-31."
+    window_start_scenario_totals.append({"scenario": _scenario_label, "wallets_with_call_t_minus_31": len(_wallets), "calls_t_minus_31": len(_used)})
+
+    _production_subsets = {name: CLASS_TRANSITIONS[(_scenario_label, name)] for name in ACTIVE_CLASSES}
+    _variant_subsets = {name: drop_wallets(subset, _wallets) for name, subset in _production_subsets.items()}
+    _empty_subsets = {name: drop_wallets(subset, set()) for name, subset in _production_subsets.items()}
+
+    # (a) treatment P through this code path is the production matrices and PD30 of the three estimators
+    _p_matrices = window_start_estimators(_production_subsets)
+    _reference_counts = scenario_class_arrays(_scenario_label)[0]
+    assert np.array_equal(_p_matrices["empirical"], fill_empty_rows(set_absorbing_rows(row_normalize(_reference_counts, np.nan)))), f"{_scenario_label}: P does not reproduce the empirical matrices."
+    assert np.allclose(_p_matrices["k=3000"], CANDIDATE_POINT[("k3000", _scenario_label)]["p_cred"], rtol=0.0, atol=1e-12), f"{_scenario_label}: P does not reproduce k = 3000."
+    assert np.allclose(_p_matrices["BS_wallets"], CRED_WALLETS_POINT[_scenario_label]["p_cred"], rtol=0.0, atol=1e-12), f"{_scenario_label}: P does not reproduce wallets as periods."
+    _p_pd30 = _pd30_of_matrices(_p_matrices)
+    for _profile in PROFILE_KEYS:
+        _c = CLASS_INDEX[_profile]
+        assert np.allclose(_p_pd30["empirical"][_c], empirical_P30[(_scenario_label, _profile)]["S7"].to_numpy(), rtol=0.0, atol=1e-12)
+        assert np.allclose(_p_pd30["k=3000"][_c], cred_P30[("k3000", _scenario_label, _profile)]["S7"].to_numpy(), rtol=0.0, atol=1e-12)
+        assert np.allclose(_p_pd30["BS_wallets"][_c], cred_P30[("wallets", _scenario_label, _profile)]["S7"].to_numpy(), rtol=0.0, atol=1e-12)
+
+    # (b) with an empty set X is P, exactly; and X is P when the scenario has no affected wallet
+    _empty_matrices = window_start_estimators(_empty_subsets)
+    assert all(np.array_equal(_empty_matrices[name], _p_matrices[name]) for name in WINDOW_START_ESTIMATORS), f"{_scenario_label}: an empty set of wallets changes the matrices."
+    _x_matrices = window_start_estimators(_variant_subsets)
+    if not _wallets:
+        assert all(np.array_equal(_x_matrices[name], _p_matrices[name]) for name in WINDOW_START_ESTIMATORS), f"{_scenario_label}: X differs from P with no affected wallet."
+    _x_pd30 = _pd30_of_matrices(_x_matrices)
+
+    for _c, _name in enumerate(ACTIVE_CLASSES):
+        _production = _production_subsets[_name]
+        _variant = _variant_subsets[_name]
+        _affected = set(_production["user_id"]) & _wallets
+        _removed = _production.loc[_production["user_id"].isin(list(_affected))]
+        # (c) the cells of N only go down and the transitions removed belong to affected wallets
+        _counts_p = build_empirical_transition_matrices(_production)[0].to_numpy()
+        _counts_x = build_empirical_transition_matrices(_variant)[0].to_numpy()
+        assert (_counts_x <= _counts_p).all(), f"{_scenario_label} | {_name}: a cell of N grows under X."
+        assert len(_production) - len(_variant) == len(_removed) and set(_removed["user_id"]) <= _affected and not (set(_variant["user_id"]) & _wallets)
+        assert np.array_equal(_counts_p - _counts_x, build_empirical_transition_matrices(_removed)[0].to_numpy()), f"{_scenario_label} | {_name}: the removed transitions are not the difference of N."
+        _by_origin = removed_by_origin(_removed, TRANSIENT_STATES)
+        _row_diff = row_max_abs_difference(_p_matrices["empirical"][_c], _x_matrices["empirical"][_c])
+        _day1 = day1_states(_production, _affected, CAL_START_IDX, TRANSIENT_STATES)
+        window_start_summary_rows.append(
+            {
+                "scenario": _scenario_label, "class": _name, "role": CLASS_ROLE[_name], "affected_wallets": len(_affected),
+                **{f"day1_{state}": _day1[state] for state in TRANSIENT_STATES}, "day1_none": _day1["none"],
+                "transitions_production": len(_production), "removed_transitions": int(_by_origin["transitions"].sum()),
+                "removed_to_s7": int(_by_origin["to_s7"].sum()), "removed_to_s1": int(_by_origin["to_s1"].sum()),
+                "max_abs_row_diff_empirical": float(_row_diff.max()),
+            }
+        )  # fmt: skip
+        for _state in TRANSIENT_STATES:
+            _i = STATE_INDEX[_state]
+            for _estimator in WINDOW_START_ESTIMATORS:
+                _pd_p, _pd_x = float(_p_pd30[_estimator][_c, _i]), float(_x_pd30[_estimator][_c, _i])
+                _low, _high = _wallet_pd30_interval(_scenario_label, _name, _state, _estimator) if _name in PROFILE_KEYS else (np.nan, np.nan)
+                _diff = _pd_x - _pd_p
+                window_start_rows.append(
+                    {
+                        "scenario": _scenario_label, "class": _name, "state": _state, "estimator": _estimator, "affected_wallets": len(_affected),
+                        "n_row_production": int(_counts_p[_i].sum()), "removed_transitions": int(_by_origin.loc[_state, "transitions"]),
+                        "removed_to_s7": int(_by_origin.loc[_state, "to_s7"]), "removed_to_s1": int(_by_origin.loc[_state, "to_s1"]),
+                        "max_abs_row_diff_empirical": float(_row_diff[_i]), "pd30_production": _pd_p, "pd30_variant": _pd_x, "diff_abs": _diff,
+                        "diff_rel": _diff / _pd_p if _pd_p > 0.0 else np.nan, "interval_low": _low, "interval_high": _high,
+                        "half_width": 0.5 * (_high - _low), "interval_available": bool(np.isfinite(_low) and np.isfinite(_high)),
+                        "material": is_material(_diff, _low, _high),
+                    }
+                )  # fmt: skip
+window_start_sensitivity_df = pd.DataFrame(window_start_rows)[WINDOW_START_COLUMNS]
+window_start_summary_df = pd.DataFrame(window_start_summary_rows)
+assert window_start_sensitivity_df["pd30_variant"].between(0.0, 1.0).all() and window_start_sensitivity_df["pd30_production"].between(0.0, 1.0).all()
+print("Checks passed: P through this code path reproduces the production matrices and PD30; an empty set gives X = P; N under X <= N under P and only affected wallets are removed; every affected wallet has a call dated t-31.")
+print(f"Day used: {WINDOW_START_DAY} (t-31); events selected dated t-31, none dated t or later.")
+
+print("\nWallets with a liquidationCall dated t-31, over all borrowers of the scenario:")
+display(pd.DataFrame(window_start_scenario_totals).set_index("scenario"))
+
+_aux_total = (
+    window_start_summary_df.loc[window_start_summary_df["role"] == "auxiliary"]
+    .groupby("scenario", sort=False)
+    .agg({"affected_wallets": "sum", **{column: "sum" for column in WINDOW_START_DAY1_COLUMNS}, "transitions_production": "sum", "removed_transitions": "sum", "removed_to_s7": "sum", "removed_to_s1": "sum", "max_abs_row_diff_empirical": "max"})
+    .reset_index()
+    .assign(**{"class": "aux (total)", "role": "auxiliary"})
+)
+_summary_view = pd.concat([window_start_summary_df.loc[window_start_summary_df["role"] == "profile"], _aux_total], ignore_index=True)
+_summary_view = _summary_view[["scenario", "class", "affected_wallets"] + WINDOW_START_DAY1_COLUMNS + ["transitions_production", "removed_transitions", "removed_to_s7", "removed_to_s1", "max_abs_row_diff_empirical"]]
+print("\nAffected wallets (with a transition in the window) and their state on day 1 under production (none: no transition that day); transitions removed from N and the arrivals that stop being counted. The auxiliary classes are added up; the largest row difference is the maximum over them:")
+display(_summary_view.assign(_aux=_summary_view["class"].eq("aux (total)")).sort_values(["scenario", "_aux", "class"], kind="mergesort").drop(columns="_aux").reset_index(drop=True))
+
+print("\nTransitions removed from N by origin state, the arrivals that stop being counted, and the largest absolute difference in the row of the empirical P (classes A and B):")
+display(
+    window_start_sensitivity_df.loc[
+        window_start_sensitivity_df["class"].isin(PROFILE_KEYS) & (window_start_sensitivity_df["estimator"] == "empirical"),
+        ["scenario", "class", "state", "n_row_production", "removed_transitions", "removed_to_s7", "removed_to_s1", "max_abs_row_diff_empirical"],
+    ].reset_index(drop=True)
+)
+
+print("\nPD30 under P (production) and X by origin state and estimator, with the production wallet interval and the flag of the reading rule (classes A and B):")
+display(
+    window_start_sensitivity_df.loc[
+        window_start_sensitivity_df["class"].isin(PROFILE_KEYS),
+        ["scenario", "class", "state", "estimator", "pd30_production", "pd30_variant", "diff_abs", "diff_rel", "interval_low", "interval_high", "half_width", "material"],
+    ].round(6).reset_index(drop=True)
+)
+_auxiliary = window_start_sensitivity_df.loc[~window_start_sensitivity_df["class"].isin(PROFILE_KEYS)]
+print("\nAuxiliary classes: largest |PD30_X - PD30_P| over classes and states (the notebook reports no production interval for them, so nothing is flagged):")
+display(_auxiliary.assign(abs_diff=_auxiliary["diff_abs"].abs()).groupby(["scenario", "estimator"], sort=False)["abs_diff"].max().round(6).to_frame("max_abs_diff_pd30"))
+
+_flagged = window_start_sensitivity_df.loc[window_start_sensitivity_df["material"]]
+_with_interval = window_start_sensitivity_df.loc[window_start_sensitivity_df["interval_available"]]
+print(f"\nMaterial flags (|PD30_X - PD30_P| > half the width of the production wallet interval): {len(_flagged)} of {len(_with_interval)} cells with an interval.")
+for _, _row in _flagged.iterrows():
+    print(f"  {_row['scenario']} | {_row['class']} | {_row['state']} | {_row['estimator']}: PD30 {_row['pd30_production']:.6f} -> {_row['pd30_variant']:.6f} (diff {_row['diff_abs']:+.6f}; half-width {_row['half_width']:.6f})")
+print(f"Largest |PD30_X - PD30_P| in the table: {window_start_sensitivity_df['diff_abs'].abs().max():.6f}; transitions removed in total: {int(window_start_summary_df['removed_transitions'].sum()):,} of {int(window_start_summary_df['transitions_production'].sum()):,}.")
+
+# %% [markdown]
+# **Reading (full run of 2026-11-15; the figures are those of the tables above).**
+#
+# - **Baseline.** No borrower has a `liquidationCall` dated $t-31$ (2024-02-13): X is P and nothing changes.
+# - **Stress, who is affected.** 229 borrowers have a call dated $t-31$ (2024-07-05). Of them, 98 are profile A wallets with a transition in the window, 20 are profile B wallets and 30 belong to the auxiliary classes. On day 1 production has the A wallets in `S5` (59), `S6` (28), `S3` (3) and `S4` (1), and 7 have no transition that day; the B wallets are in `S4` (15) and `S5` (5).
+# - **Stress, what leaves $\mathbf{N}$.** Profile A loses 2,478 of its 113,869 transitions (2.2%), among them 39 arrivals at `S7`, all from `S6`, and 10 at `S1`. Profile B loses 598 of 10,632 (5.6%) and 2 arrivals at `S7`. The largest change in a row of the empirical $\mathbf{P}$ is 0.034 in A and 0.064 in B.
+# - **Stress, PD30 of profile A.** With the three estimators the PD30 of `S2` to `S5` falls by 5% to 10% in relative terms (for example `S4` with $k = 3000$: 0.100 to 0.091) and that of `S6` rises by 2% to 3.5% (empirical: 0.485 to 0.501).
+# - **Stress, PD30 of profile B.** With $k = 3000$ the pattern is the one of A (`S2` to `S5` down by 4% to 9%, `S6` up by 3%). With the empirical estimator and with wallets as periods every state moves up or stays, and the largest change of the table is `S6`: 0.762 to 0.847 and 0.716 to 0.789, on a row with very few transitions.
+# - **Reading rule.** No cell is flagged: 0 of the 59 cells with an interval move by more than half the width of their production wallet interval. The closest one is `S4` of profile A with $k = 3000$, whose change (0.0095) is 98.5% of that half-width (0.0096); the production intervals of profile A in stress are narrow, so the margin is small.
+# - **What it does not say.** The ECL is not recomputed. The wallets removed were liquidated the day before the window opens and several are liquidated again inside it, so production counts as first arrivals some events that are second liquidations of the same position. Whether the window should start by applying the rule is a decision about the definition of the cohort; nothing is changed here.
+
+# %% [markdown]
 # # Part G. Export and summary
 #
 # ## 18. Export of segment parameters, wallet cohorts and credibility results (not for production)
 #
-# One export step writes ten files to `data/02_interim/` (to `data/sample/02_interim/` in a sample run). The previous `notebook_export_*` files are left untouched.
+# One export step writes eleven files to `data/02_interim/` (to `data/sample/02_interim/` in a sample run). The previous `notebook_export_*` files are left untouched.
 #
 # **1. `markov_segment_params_not_for_prod.csv`.** One row per `(scenario, profile, current_state)`: the transition counts `n_S1..n_S7` (Section 10.2), the full row of $\mathbf{P}^{30}$ (`p30_S1..p30_S7`, from the Section 10 matrices), the 30-day PD `pd30_point` with its wallet-bootstrap interval `pd30_ci_low` / `pd30_ci_high` (Section 11.2), `min_debt_usd`, `row_depth` (the number of transitions behind the row) and `row_empty`. Rows of `S1` and `S7` are identity by definition. A transient state without observed transitions has no estimate: `row_empty` is `True` and its `p30_*` and `pd30_*` are left empty (the cell prints a warning that lists them).
 #
@@ -7033,12 +7259,15 @@ print(f"  partial liquidations: {repo_relative(PARTIAL_LIQ_EXPORT_PATH)}  ({len(
 # **9. `markov_calibration_30d_not_for_prod.csv` (Section 17.7).** One row per scenario, profile, estimator, event, outcome definition (`chain`: first absorption inside the filter with censoring; `followed`: the rules of Section 9.6), cohort rule and day `tau` = 1..30 after the origin $s = t-30$. Columns (`CAL30_COLUMNS`): `cohort_rule` (`pre_registered`: wallets in the filter on $s$ and not in `S7`, including re-entrants; `first_arrival_only`: the same cohort without the re-entrants), `expected` (sum over the cohort of $[\mathbf{P}^{\tau}]_{i,E}$ with the estimator calibrated on $[t-60, t-30]$ in production form), `observed` (cumulative first arrivals up to day $\tau$), `n_cohort` (on every row); at $\tau = 30$ also `interval_low` and `interval_high` (5%-95% of the Poisson-binomial under independence, indicative only) and `interval_status` (`inside` or `outside`; empty for $\tau < 30$). The expected values do not depend on the outcome definition, so they repeat within a cohort rule. It reads nothing after the snapshot of $t$.
 #
 # **10. `markov_date_block_ci_not_for_prod.csv` (Section 17.8).** One row per scenario, profile (A, B), origin state S2-S6, estimator (`empirical`, `k=3000`, `BS_wallets`) and block length $L \in \{1, 3, 5\}$. Columns (`DATE_BLOCK_COLUMNS`): `pd30_point` (the production point estimate), `pd30_block_low` and `pd30_block_high` (2.5% and 97.5% of the date-block replicates), `pd30_wallet_low` and `pd30_wallet_high` (the existing wallet-bootstrap interval of that estimator; empty where the notebook does not report one), `width_ratio` (block width over wallet width; empty when the wallet interval is empty or both widths are 0) and `n_replicates`. It is a sensitivity of the intervals of the production window $[t-30, t)$. Nothing dated $t$ or later enters it.
+#
+# **11. `markov_window_start_sensitivity_not_for_prod.csv` (Section 17.9).** One row per scenario, collateral class (A, B, WBTC, AAVE, GOV as active), origin state S2-S6 and estimator (`empirical`, `k=3000`, `BS_wallets`). Columns (`WINDOW_START_COLUMNS`): `affected_wallets` (wallets of the class with a transition and a `liquidationCall` dated $t-31$), `n_row_production` (transitions from the state under P), `removed_transitions`, `removed_to_s7` and `removed_to_s1` (those that leave $\mathbf{N}$ under X from that origin state, and how many of them arrive at `S7` and at `S1`), `max_abs_row_diff_empirical` (largest absolute difference in that row of the empirical $\mathbf{P}$), `pd30_production`, `pd30_variant`, `diff_abs` (variant minus production, signed), `diff_rel` (over the production value; empty when it is 0), `interval_low`, `interval_high` and `half_width` (the production wallet-bootstrap interval of that estimator and half its width; empty for the auxiliary classes and for rows without an interval), `interval_available` and `material` (the reading rule of 17.9; `False` where there is no interval). A sensitivity of the production PD30; nothing dated $t$ or later enters it.
 
 # %%
-# --- 8, 9 and 10. event scores (17.6), calibration at 30 days (17.7) and date-block intervals (17.8); written after the seven files above, which they do not touch ---------------
+# --- 8, 9, 10 and 11. event scores (17.6), calibration at 30 days (17.7), date-block intervals (17.8) and window-start sensitivity (17.9); written after the seven files above, which they do not touch ---------------
 EVENT_SCORES_EXPORT_PATH = INTERIM_DATA_DIR / "markov_event_scores_not_for_prod.csv"
 CALIBRATION_30D_EXPORT_PATH = INTERIM_DATA_DIR / "markov_calibration_30d_not_for_prod.csv"
 DATE_BLOCK_EXPORT_PATH = INTERIM_DATA_DIR / "markov_date_block_ci_not_for_prod.csv"
+WINDOW_START_EXPORT_PATH = INTERIM_DATA_DIR / "markov_window_start_sensitivity_not_for_prod.csv"
 
 
 def validate_event_scores(table: pd.DataFrame) -> None:
@@ -7115,6 +7344,32 @@ pd.testing.assert_frame_equal(date_block_reloaded, date_block_ci_df, check_dtype
 validate_date_block_ci(date_block_reloaded)
 print(f"  date-block intervals: {repo_relative(DATE_BLOCK_EXPORT_PATH)}  ({len(date_block_reloaded)} rows; exact round trip OK)")
 
+
+def validate_window_start_sensitivity(table: pd.DataFrame) -> None:
+    """Schema, complete grid, counts that fit inside the production row, the arithmetic of the differences and the reading rule of the 17.9 export."""
+    assert list(table.columns) == WINDOW_START_COLUMNS, "Unexpected columns in the window-start file."
+    assert not table.duplicated(["scenario", "class", "state", "estimator"]).any(), "Duplicated key in the window-start file."
+    assert set(table["estimator"]) == set(WINDOW_START_ESTIMATORS) and set(table["state"]) == set(TRANSIENT_STATES) and set(table["scenario"]) == set(SCENARIO_LABELS)
+    assert set(table["class"]) == set(ACTIVE_CLASSES) and len(table) == len(SCENARIO_LABELS) * len(ACTIVE_CLASSES) * len(TRANSIENT_STATES) * len(WINDOW_START_ESTIMATORS)
+    assert (table["removed_transitions"] <= table["n_row_production"]).all() and (table["removed_to_s7"] + table["removed_to_s1"] <= table["removed_transitions"]).all()
+    assert (table[["removed_transitions", "removed_to_s7", "removed_to_s1", "affected_wallets"]] >= 0).all().all()
+    assert table[["pd30_production", "pd30_variant"]].apply(lambda col: col.between(0.0, 1.0)).all().all()
+    assert np.allclose(table["diff_abs"], table["pd30_variant"] - table["pd30_production"], rtol=0.0, atol=1e-12)
+    positive = table["pd30_production"] > 0.0
+    assert np.allclose(table.loc[positive, "diff_rel"], (table["diff_abs"] / table["pd30_production"])[positive], rtol=0.0, atol=1e-12) and table.loc[~positive, "diff_rel"].isna().all()
+    available = table["interval_low"].notna() & table["interval_high"].notna()
+    assert (available == table["interval_available"].astype(bool)).all() and (table.loc[available, "interval_low"] <= table.loc[available, "interval_high"]).all()
+    assert np.allclose(table.loc[available, "half_width"], 0.5 * (table["interval_high"] - table["interval_low"])[available], rtol=0.0, atol=1e-12)
+    expected = [is_material(d, lo, hi) for d, lo, hi in zip(table["diff_abs"], table["interval_low"], table["interval_high"])]
+    assert list(table["material"].astype(bool)) == expected, "The material flag does not follow the reading rule."
+
+
+validate_window_start_sensitivity(window_start_sensitivity_df)
+window_start_reloaded = write_csv_exact(window_start_sensitivity_df, WINDOW_START_EXPORT_PATH)
+pd.testing.assert_frame_equal(window_start_reloaded, window_start_sensitivity_df, check_dtype=False, rtol=0, atol=0)
+validate_window_start_sensitivity(window_start_reloaded)
+print(f"  window-start sensitivity: {repo_relative(WINDOW_START_EXPORT_PATH)}  ({len(window_start_reloaded)} rows; exact round trip OK)")
+
 # %% [markdown]
 # ## 19. Results summary
 #
@@ -7126,7 +7381,7 @@ print(f"  date-block intervals: {repo_relative(DATE_BLOCK_EXPORT_PATH)}  ({len(d
 # - **Auxiliary credibility classes (Sections 6.1, 9.2 and the end of 11.2).** The WBTC, AAVE and GOV classes (panel, chains, class sizes against the pre-registered minimum of 50 wallets on $t$, and the AAVE-into-GOV rule) and the objects `CLASS_TRANSITIONS` and `CLASS_WALLET_COUNTS` for the five classes. They enter only the credibility part (Sections 15-17) and its export; the A and B exports of Section 18 are unchanged.
 # - **Calibration window (Section 12).** The sub-window comparison (days 1-15 versus 16-30, and rolling 10-day windows) shows whether the PD by state moves inside the 30-day window. The out-of-sample selection compares the window lengths of `WINDOW_GRID` by the one-day-ahead log score over the origins $t-30, \dots, t-1$ and applies the 1-SE rule to pick one $W^*$; Section 12.3 shows its impact on the PD. `CALIBRATION_DAYS` stays 30 unless the window decision is revised, and the 30 extra days of history never enter the production matrices: they serve this selection, the out-of-sample evaluations of Section 17 and the description of the liquidation calls dated before $t$ (Sections 9.4 and 9.5).
 # - **Robustness (Part E).** Section 13 shows how the PD moves when the intermediate cut points are shifted by $\pm 0.05$ and Section 14 when the minimum debt rises to USD 1,000: they tell whether those choices matter for the thesis.
-# - **Credibility across collateral classes (Part F, Sections 15-17).** The daily worsening series of every class, origin state and day, the Bühlmann-Straub variance components of each row and scenario (EPV, VHM, $k$, $Z$), the credibility matrices of the five classes with the collective of the scenario, the 30-day PD of the credibility matrix against the empirical one with a wallet bootstrap that re-estimates $k$, the rule when the variance of the hypothetical means is not positive, the out-of-sample evaluation and the pre-registered rule for the common $k$, and the extensions reported in 17.4 (extended grid of $k$, Bühlmann-Straub with wallets as periods, the case of every row), which do not change the result of 17.3. Section 17.5 shows the daily and 30-day credibility matrices of $k = 3000$ and of wallets as periods for the four segments, and their difference with the empirical matrices; the two estimators are reported side by side and neither is selected here. Sections 17.6, 17.7 and 17.8 are descriptive and select nothing: the scores of the arrivals at `S7` and `S1` at one day for the empirical, $k = 3000$ and wallets-as-periods estimators, the comparison of expected and observed arrivals at 30 days from the origin $t-30$, and the date-block bootstrap of the production PD30 intervals next to the wallet-bootstrap intervals. Profiles A and B are the segments of the thesis; the auxiliary classes only inform the variance components and the collective and appear in an annex.
-# - **Exports (Section 18).** `markov_segment_params_not_for_prod.csv`, `markov_wallet_cohorts_not_for_prod.csv` (with the liquidation bonus of each collateral group and the four followed columns of Section 9.6) and `markov_credibility_not_for_prod.csv`, checked by an exact round trip. `markov_credibility_wallets_not_for_prod.csv` holds the second credibility estimator, wallets as periods (Section 17.4), with the same schema and `k_source = "bs_wallets"`; the two are reported at the same level. `markov_liquidation_observations_not_for_prod.csv` and `markov_liquidation_daily_risk_not_for_prod.csv` hold the liquidation calls dated in $[t-60, t-1]$ (Section 9.4), and `markov_partial_liquidations_not_for_prod.csv` the same calls by wallet and day with the position left open on $d+1$ and the later liquidation dates (Section 9.5). `markov_event_scores_not_for_prod.csv` (Section 17.6), `markov_calibration_30d_not_for_prod.csv` (Section 17.7) and `markov_date_block_ci_not_for_prod.csv` (Section 17.8) are descriptive: event-specific scores of the three estimators at one day, expected against observed arrivals at 30 days from the origin $t-30$ under both cohort rules, and the date-block intervals of the production PD30. A sample run writes under `data/sample/02_interim/` and its figures are not estimates (the sample is stratified, not representative).
+# - **Credibility across collateral classes (Part F, Sections 15-17).** The daily worsening series of every class, origin state and day, the Bühlmann-Straub variance components of each row and scenario (EPV, VHM, $k$, $Z$), the credibility matrices of the five classes with the collective of the scenario, the 30-day PD of the credibility matrix against the empirical one with a wallet bootstrap that re-estimates $k$, the rule when the variance of the hypothetical means is not positive, the out-of-sample evaluation and the pre-registered rule for the common $k$, and the extensions reported in 17.4 (extended grid of $k$, Bühlmann-Straub with wallets as periods, the case of every row), which do not change the result of 17.3. Section 17.5 shows the daily and 30-day credibility matrices of $k = 3000$ and of wallets as periods for the four segments, and their difference with the empirical matrices; the two estimators are reported side by side and neither is selected here. Sections 17.6, 17.7 and 17.8 are descriptive and select nothing: the scores of the arrivals at `S7` and `S1` at one day for the empirical, $k = 3000$ and wallets-as-periods estimators, the comparison of expected and observed arrivals at 30 days from the origin $t-30$, and the date-block bootstrap of the production PD30 intervals next to the wallet-bootstrap intervals. Section 17.9 is the sensitivity of the transition counts, the matrices and the PD30 to treating the wallets with a `liquidationCall` dated $t-31$ as `S7` on the first day of the window, reported against the production wallet intervals; it changes nothing in production. Profiles A and B are the segments of the thesis; the auxiliary classes only inform the variance components and the collective and appear in an annex.
+# - **Exports (Section 18).** `markov_segment_params_not_for_prod.csv`, `markov_wallet_cohorts_not_for_prod.csv` (with the liquidation bonus of each collateral group and the four followed columns of Section 9.6) and `markov_credibility_not_for_prod.csv`, checked by an exact round trip. `markov_credibility_wallets_not_for_prod.csv` holds the second credibility estimator, wallets as periods (Section 17.4), with the same schema and `k_source = "bs_wallets"`; the two are reported at the same level. `markov_liquidation_observations_not_for_prod.csv` and `markov_liquidation_daily_risk_not_for_prod.csv` hold the liquidation calls dated in $[t-60, t-1]$ (Section 9.4), and `markov_partial_liquidations_not_for_prod.csv` the same calls by wallet and day with the position left open on $d+1$ and the later liquidation dates (Section 9.5). `markov_event_scores_not_for_prod.csv` (Section 17.6), `markov_calibration_30d_not_for_prod.csv` (Section 17.7) and `markov_date_block_ci_not_for_prod.csv` (Section 17.8) are descriptive: event-specific scores of the three estimators at one day, expected against observed arrivals at 30 days from the origin $t-30$ under both cohort rules, and the date-block intervals of the production PD30. `markov_window_start_sensitivity_not_for_prod.csv` (Section 17.9) holds the PD30 and the removed transitions under the window-start treatment next to production, with the reading-rule flag. A sample run writes under `data/sample/02_interim/` and its figures are not estimates (the sample is stratified, not representative).
 #
 # Open points: the out-of-time backtest (the final test) uses the `oot_*` columns of the cohort export; the choice between the two credibility estimators is left to temporal evaluations at valuation dates before $t$; the `S7` outcomes without an entry transition (Sections 9.1 and 9.3) should be reported apart in the in-sample backtest.

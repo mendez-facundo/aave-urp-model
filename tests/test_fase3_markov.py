@@ -270,7 +270,8 @@ NS["T_IDX"], NS["OOS_WINDOW"] = 60, 30  # defaults read by assert_protected_stre
 exec_defs(
     NS, MARKOV_PY,
     ["binary_event_scores", "assert_protected_stretch", "poisson_binomial_pmf", "poisson_binomial_interval", "expected_cumulative_arrivals", "observed_cumulative_arrivals",
-     "circular_block_indices", "identity_day_indices", "aggregate_drawn_days"],
+     "circular_block_indices", "identity_day_indices", "aggregate_drawn_days",
+     "window_start_wallets", "drop_wallets", "removed_by_origin", "day1_states", "row_max_abs_difference", "is_material"],
 )  # fmt: skip
 
 
@@ -390,6 +391,61 @@ def test_observed_cumulative_arrivals_and_protected_stretch() -> None:
         except AssertionError:
             continue
         raise AssertionError(f"A horizon ending after t (or a window before the history) must be rejected: {origin}, {horizon}.")
+
+
+def _window_start_toy() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Liquidation calls (two scenarios, days 28-31 with the window starting on day 30) and transitions of three wallets."""
+    liquidations = pd.DataFrame(
+        {
+            "scenario": ["s1", "s1", "s1", "s1", "s2"],
+            "user_id": ["0xa", "0xb", "0xc", "0xa", "0xd"],
+            "day": [29, 29, 28, 30, 29],  # 0xa: t-31 (day 29) and day 30; 0xb: day 29; 0xc: day 28 (earlier); 0xd: other scenario
+        }
+    )
+    transitions = pd.DataFrame(
+        {
+            "user_id": ["0xa", "0xa", "0xb", "0xb", "0xb", "0xc"],
+            "day": [30, 31, 30, 31, 32, 31],
+            "state": ["S5", "S6", "S2", "S2", "S3", "S6"],
+            "next_state": ["S6", "S7", "S2", "S3", "S1", "S7"],
+        }
+    )
+    return liquidations, transitions
+
+
+def test_window_start_wallets_only_the_day_before() -> None:
+    liquidations, _ = _window_start_toy()
+    pick = NS["window_start_wallets"]
+    assert pick(liquidations, "s1", 30) == {"0xa", "0xb"}  # dated exactly 29; 0xc (28) and the call of day 30 do not count
+    assert pick(liquidations, "s2", 30) == {"0xd"} and pick(liquidations, "s1", 29) == {"0xc"}
+    assert pick(liquidations, "s1", 40) == set()
+
+
+def test_drop_wallets_removes_exactly_their_transitions() -> None:
+    _, transitions = _window_start_toy()
+    drop = NS["drop_wallets"]
+    assert drop(transitions, set()).equals(transitions)  # nothing removed with an empty set
+    kept = drop(transitions, {"0xb"})
+    assert len(kept) == len(transitions) - 3 and set(kept["user_id"]) == {"0xa", "0xc"}
+    assert drop(transitions, {"0xzzz"}).equals(transitions)  # an unknown wallet changes nothing
+    removed = transitions.loc[transitions["user_id"].isin(["0xa", "0xb"])]
+    table = NS["removed_by_origin"](removed, ["S2", "S3", "S4", "S5", "S6"])
+    assert list(table["transitions"]) == [2, 1, 0, 1, 1] and list(table["to_s7"]) == [0, 0, 0, 0, 1] and list(table["to_s1"]) == [0, 1, 0, 0, 0]
+    assert NS["removed_by_origin"](removed.iloc[0:0], ["S2", "S3"])["transitions"].sum() == 0
+    day_one = NS["day1_states"](transitions, {"0xa", "0xb", "0xc"}, 30, ["S2", "S3", "S4", "S5", "S6"])
+    assert day_one == {"S2": 1, "S3": 0, "S4": 0, "S5": 1, "S6": 0, "none": 1}
+
+
+def test_row_difference_and_material_flag() -> None:
+    first = np.array([[1.0, 0.0], [0.5, 0.5]])
+    second = np.array([[1.0, 0.0], [0.25, 0.75]])
+    assert list(NS["row_max_abs_difference"](first, second)) == [0.0, 0.25]
+    material = NS["is_material"]
+    assert not material(0.25, 0.25, 0.75)  # the boundary is not material: |diff| equals half the width
+    assert material(0.2500001, 0.25, 0.75) and material(-0.5, 0.25, 0.75)
+    assert not material(-0.1, 0.25, 0.75)
+    assert not material(0.9, np.nan, np.nan) and not material(0.9, 0.1, np.nan)  # no interval: not flagged
+    assert not material(0.0, 0.5, 0.5) and material(1e-9, 0.5, 0.5)  # a zero-width interval flags any change
 
 
 def main() -> int:
