@@ -2,7 +2,7 @@
 
 Run from the repository root with: venv/Scripts/python.exe tests/test_fase3_markov.py
 
-The functions are loaded from the notebook source text with ``scripts/revision_nov/_nb.py`` (no notebook run, no data files, no
+The functions are loaded from the notebook source text with ``tests/_nb.py`` (no notebook run, no data files, no
 out-of-time columns); the inputs are synthetic frames.
 """
 
@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts" / "revision_nov"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402

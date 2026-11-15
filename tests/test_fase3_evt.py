@@ -4,7 +4,7 @@ Run directly, no pytest needed.
 
 Run from the repository root with: venv/Scripts/python.exe tests/test_fase3_evt.py
 
-The functions are loaded from notebooks/py/03_evt_gpd_fitting.py with scripts/revision_nov/_nb.py; the notebook is not run and no data file is read.
+The functions are loaded from notebooks/py/03_evt_gpd_fitting.py with tests/_nb.py; the notebook is not run and no data file is read.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts" / "revision_nov"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
