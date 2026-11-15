@@ -21,7 +21,7 @@ import pandas as pd
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CURRENT = REPO_ROOT / "data" / "02_interim"
-DEFAULT_BASELINE = DEFAULT_CURRENT / "_baseline_fase3"
+DEFAULT_BASELINE = DEFAULT_CURRENT / "_baseline"
 
 
 def compare_columns(base: pd.Series, new: pd.Series, atol: float, rtol: float) -> tuple[bool, str]:
