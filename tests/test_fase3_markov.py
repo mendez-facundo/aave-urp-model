@@ -269,7 +269,8 @@ def test_exit_cause_order() -> None:
 NS["T_IDX"], NS["OOS_WINDOW"] = 60, 30  # defaults read by assert_protected_stretch
 exec_defs(
     NS, MARKOV_PY,
-    ["binary_event_scores", "assert_protected_stretch", "poisson_binomial_pmf", "poisson_binomial_interval", "expected_cumulative_arrivals", "observed_cumulative_arrivals"],
+    ["binary_event_scores", "assert_protected_stretch", "poisson_binomial_pmf", "poisson_binomial_interval", "expected_cumulative_arrivals", "observed_cumulative_arrivals",
+     "circular_block_indices", "identity_day_indices", "aggregate_drawn_days"],
 )  # fmt: skip
 
 
@@ -326,6 +327,57 @@ def test_expected_cumulative_arrivals_toy_chain() -> None:
     # a wallet that starts in the absorbing state has probability 1 from day 1 and never adds up to more than the cohort
     absorbed = NS["expected_cumulative_arrivals"](daily, np.array([0.0, 3.0, 0.0]), 1, 4)
     assert np.allclose(absorbed, 3.0, rtol=0.0, atol=1e-12)
+
+
+def test_circular_block_indices() -> None:
+    """Length 30, wrap-around, L = 1 is an i.i.d. draw, and every block is consecutive modulo 30."""
+    draw = NS["circular_block_indices"]
+    identity = NS["identity_day_indices"]
+    n_days = 30
+    rng = np.random.default_rng(20261118)
+    for block_length in (1, 3, 5):
+        indices = draw(n_days, block_length, 40, rng)
+        assert indices.shape == (40, n_days)
+        assert indices.min() >= 0 and indices.max() < n_days
+        for row in indices:
+            for start in range(0, n_days, block_length):
+                block = row[start : start + block_length]
+                if len(block) < 2:
+                    continue
+                assert np.all(np.diff(block.astype(int)) % n_days == 1), block
+    # L = 1 consumes the same integers() calls as an i.i.d. draw of days
+    rng_block, rng_iid = np.random.default_rng(7), np.random.default_rng(7)
+    assert np.array_equal(draw(n_days, 1, 12, rng_block), rng_iid.integers(0, n_days, size=(12, n_days)))
+
+    class _FixedStart:
+        def integers(self, low: int, high: int, size: tuple[int, int]) -> np.ndarray:
+            assert low == 0 and high == n_days
+            return np.full(size, n_days - 2)  # a block that has to wrap
+
+    wrapped = draw(n_days, 5, 1, _FixedStart())
+    assert list(wrapped[0, :5]) == [28, 29, 0, 1, 2]
+    assert list(identity(n_days)) == list(range(n_days))
+    for bad in ((0, 1, 1), (30, 0, 1), (30, 1, 0)):
+        try:
+            draw(*bad, np.random.default_rng(0))
+        except ValueError:
+            continue
+        raise AssertionError(f"A non-positive argument must be rejected: {bad}.")
+
+
+def test_identity_draw_sums_each_day_once() -> None:
+    """The identity indices reproduce the sum of the day tensor; a repeated day is added twice and the dropped day is not."""
+    by_day = np.arange(30 * 5 * 7, dtype=float).reshape(30, 5, 7)
+    identity = NS["identity_day_indices"](30)
+    summed = NS["aggregate_drawn_days"](by_day, identity)
+    assert summed.shape == (5, 7) and np.array_equal(summed, by_day.sum(axis=0))
+    repeated = np.array([0, 0] + list(range(2, 30)))  # day 0 twice, day 1 dropped
+    expected = by_day.sum(axis=0) + by_day[0] - by_day[1]
+    assert np.array_equal(NS["aggregate_drawn_days"](by_day, repeated), expected)
+    batch = np.vstack([identity, repeated])
+    stacked = NS["aggregate_drawn_days"](by_day, batch)
+    assert stacked.shape == (2, 5, 7)
+    assert np.array_equal(stacked[0], by_day.sum(axis=0)) and np.array_equal(stacked[1], expected)
 
 
 def test_observed_cumulative_arrivals_and_protected_stretch() -> None:
