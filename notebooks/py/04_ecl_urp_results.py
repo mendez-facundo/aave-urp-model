@@ -2604,6 +2604,42 @@ else:
     display(date_block_view.style.format("{:.3f}", na_rep="-"))
 
 # %% [markdown]
+# ECL/EAD of S2-S6 with LGD3 for the two credibility estimators: the point, the wallet range and the date-block ranges for L = 1, 3 and 5, in each of the four segments.
+
+# %%
+if date_block_ci is not None:
+    BLOCK_FLOOR_BP = 1e-3  # lower axis limit; a range end equal to 0 is drawn at this floor
+    block_colors = {1: "#e69f00", 3: "#009e73", 5: "#8e44ad"}
+    block_offsets = {"wallet": -0.3, 1: -0.1, 3: 0.1, 5: 0.3}
+    lgd3_block = date_block_ecl.loc[date_block_ecl["lgd_variant"] == "V7t"]
+    fig, axes = plt.subplots(1, 4, figsize=(13, 4.6), sharey=True)
+    for ax, segment in zip(axes, SEGMENTS):
+        for position, estimator in enumerate(DATE_BLOCK_PD_ESTIMATORS):
+            segment_rows = lgd3_block.loc[(lgd3_block["scenario"] == segment[0]) & (lgd3_block["profile"] == segment[1]) & (lgd3_block["pd_estimator"] == estimator)]
+            wallet_row = segment_rows.loc[segment_rows["interval"] == "wallet"].iloc[0]
+            ax.vlines(position + block_offsets["wallet"], max(wallet_row["ecl_over_ead_bp_low"], BLOCK_FLOOR_BP), wallet_row["ecl_over_ead_bp_high"], color="#9aa5b1", lw=7)
+            for length in DATE_BLOCK_LENGTHS:
+                block_row = segment_rows.loc[(segment_rows["interval"] == "date_block") & (segment_rows["block_length"] == length)].iloc[0]
+                ax.vlines(position + block_offsets[length], max(block_row["ecl_over_ead_bp_low"], BLOCK_FLOOR_BP), block_row["ecl_over_ead_bp_high"], color=block_colors[length], lw=2.5)
+            ax.hlines(wallet_row["ecl_over_ead_bp_point"], position - 0.4, position + 0.4, color="black", lw=1.5, zorder=3)
+        ax.set_yscale("log")
+        ax.set_ylim(BLOCK_FLOOR_BP, 1e2)
+        ax.set_xlim(-0.6, len(DATE_BLOCK_PD_ESTIMATORS) - 0.4)
+        ax.set_xticks(range(len(DATE_BLOCK_PD_ESTIMATORS)))
+        ax.set_xticklabels([ESTIMATOR_LABELS[e].replace(", ", ",\n") for e in DATE_BLOCK_PD_ESTIMATORS], fontsize=8)
+        ax.set_title(segment_name(segment))
+    axes[0].set_ylabel("ECL/EAD of S2-S6 (bp)")
+    legend_handles = [
+        plt.Line2D([0], [0], color="black", lw=1.5, label="point"),
+        plt.Line2D([0], [0], color="#9aa5b1", lw=7, label="wallet range"),
+        *[plt.Line2D([0], [0], color=block_colors[length], lw=2.5, label=f"date-block range, L = {length}") for length in DATE_BLOCK_LENGTHS],
+    ]
+    fig.legend(handles=legend_handles, loc="lower center", ncol=5, fontsize=8, bbox_to_anchor=(0.5, 0.0))
+    fig.suptitle("ECL/EAD of S2-S6 with LGD3: wallet range and date-block ranges of the PD (log scale; a range end equal to 0 is drawn at the axis floor of 0.001 bp)", y=1.0, fontsize=10)
+    fig.tight_layout(rect=(0, 0.08, 1, 1))
+    plt.show()
+
+# %% [markdown]
 # **Reading of the date-block sensitivity (full run).** The point and the wallet ends of the two credibility estimators match the PD of this notebook, state by state, and the wallet ECL/EAD matches the table of Section 8.5. `k=3000` is the common-$k$ estimator and `BS_wallets` the wallets-as-periods one. Figures are ECL/EAD of `S2`-`S6` in basis points. The width ratio is the date-block width over the wallet width.
 #
 # - **Where the LGD is zero, the range is zero.** LGD1 is 0 for baseline B and for both profiles in stress, at the point and at every end, so the width ratio is not defined there. The only positive LGD1 is baseline A: 0.552 bp with the common-$k$ estimator (wallet range 0.316 to 0.858; date-block ranges 0.179 to 1.477, 0.195 to 1.134 and 0.234 to 0.982 for $L = 1, 3, 5$; ratios 2.39, 1.73 and 1.38) and 0.539 bp with the wallets estimator (wallet 0.284 to 0.867; date-block 0.172 to 1.410, 0.189 to 1.127 and 0.224 to 0.964; ratios 2.12, 1.61 and 1.27).
@@ -3924,6 +3960,42 @@ pd.testing.assert_frame_equal(common_params_reloaded, common_params_export, chec
 validate_common_params_export(common_params_reloaded)
 print("Export written (manual notebook export, NOT for production):")
 print(f"  {repo_relative(ECL_COMMON_PARAMS_EXPORT_PATH)}  ({len(common_params_export)} rows); round trip OK; observed rows equal the main tables of Section 8.1")
+
+# %% [markdown]
+# ECL/EAD of S2-S6 with LGD3 for profile B observed, profile B with the collateral parameters of A (C1, steps 1 and 2; C1 + C2, step 2) and profile A observed, in each scenario.
+
+# %%
+CF_FIGURE_CASES = [
+    ("B observed", ("observed", 0, "B")), ("B with LT of A\n(C1, step 1)", ("C1", 1, "B")), ("B with LT, LB of A\n(C1, step 2)", ("C1", 2, "B")),
+    ("B with LT, LB of A,\nstate reassigned\n(C1 + C2, step 2)", ("C1_C2", 2, "B")), ("A observed", ("observed", 0, "A")),
+]  # fmt: skip
+cf_bar_colors = {"credibility": "#c0392b", "credibility_wallets": "#1f77b4"}
+cf_neutral_colors = {"credibility": "#5f6b7a", "credibility_wallets": "#aab2bd"}  # A observed: neutral, same order of estimators
+cf_values = [s2s6_bp(case, step, estimator, "V7t", scenario, profile) for scenario in SCENARIOS for estimator in CREDIBILITY_ESTIMATORS for _, (case, step, profile) in CF_FIGURE_CASES]
+fig, axes = plt.subplots(1, 2, figsize=(12, 4.8), sharey=True)
+for ax, scenario in zip(axes, SCENARIOS):
+    for shift, estimator in zip((-0.2, 0.2), CREDIBILITY_ESTIMATORS):
+        for position, (_, (case, step, profile)) in enumerate(CF_FIGURE_CASES):
+            value = s2s6_bp(case, step, estimator, "V7t", scenario, profile)
+            color = cf_neutral_colors[estimator] if profile == "A" else cf_bar_colors[estimator]
+            ax.bar(position + shift, value, 0.38, color=color)
+            ax.text(position + shift, value * 1.12, f"{value:.3f}" if value < 1 else f"{value:.2f}", ha="center", va="bottom", fontsize=7.5)
+    ax.set_yscale("log")
+    ax.set_ylim(min(cf_values) / 3, max(cf_values) * 3)
+    ax.set_xticks(range(len(CF_FIGURE_CASES)))
+    ax.set_xticklabels([label for label, _ in CF_FIGURE_CASES], fontsize=7.5)
+    ax.set_title(scenario.split("_")[0])
+axes[0].set_ylabel("ECL/EAD of S2-S6 (bp)")
+cf_legend = [
+    plt.Rectangle((0, 0), 1, 1, color=cf_bar_colors["credibility"], label="PD credibility, common k (profile B)"),
+    plt.Rectangle((0, 0), 1, 1, color=cf_bar_colors["credibility_wallets"], label="PD credibility, wallets as periods (profile B)"),
+    plt.Rectangle((0, 0), 1, 1, color=cf_neutral_colors["credibility"], label="A observed, common k"),
+    plt.Rectangle((0, 0), 1, 1, color=cf_neutral_colors["credibility_wallets"], label="A observed, wallets as periods"),
+]
+fig.legend(handles=cf_legend, loc="lower center", ncol=4, fontsize=8, bbox_to_anchor=(0.5, 0.0))
+fig.suptitle("ECL/EAD of S2-S6 with LGD3: profile B with the collateral parameters of profile A, against A observed (log scale)", y=1.0, fontsize=10)
+fig.tight_layout(rect=(0, 0.07, 1, 1))
+plt.show()
 
 # %% [markdown]
 # **Reading of A.12 (full-data run; figures with the common-$k$ credibility PD, the wallets estimator in brackets).**

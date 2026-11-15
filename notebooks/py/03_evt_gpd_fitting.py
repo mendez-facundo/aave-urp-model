@@ -3466,6 +3466,54 @@ display(
 )
 
 # %% [markdown]
+# The figure shows, for every asset and model, the exceedance residuals of the violation days behind the test (one dot per day), their mean and the number of residuals and bootstrap $p$-value of the test; groups that reject at 5% against $H_1$: mean $> 0$ (the ES is too low) are drawn in red. The top row has the two GARCH models in conditional standard deviations and the bottom row the unconditional EVT in loss units, so the two rows are not comparable.
+
+# %%
+def plot_es_test_residuals(violations: pd.DataFrame, results: pd.DataFrame) -> None:
+    """Exceedance residuals of the ES test by asset (columns) and model (x axis): GARCH models in the top row, unconditional EVT in the bottom row."""
+    rows: list[tuple[list[str], str]] = [
+        (["garch_normal", "garch_evt"], r"Residual $(x_d - ES_d)/\sigma_d$ (conditional std. dev.)"),
+        (["evt_unconditional"], "Residual $x_d - ES_d$ (loss units)"),
+    ]
+    fig, axes = plt.subplots(len(rows), len(ASSETS), figsize=(14, 8), sharey="row", squeeze=False)
+    for i, (model_keys, ylabel) in enumerate(rows):
+        for j, asset in enumerate(ASSETS):
+            ax = axes[i, j]
+            ax.axhline(0.0, color="black", lw=0.8)
+            for k, model_key in enumerate(model_keys):
+                values = violations.loc[(violations["asset"] == asset) & (violations["model"] == model_key), "residual"].to_numpy(dtype=float)
+                values = values[np.isfinite(values)]
+                stored = results[(results["asset"] == asset) & (results["model"] == model_key)].iloc[0]
+                rejects = bool(stored["p_es_test"] < TEST_LEVEL)
+                color = "#d62728" if rejects else "#7f7f7f"
+                offsets = np.linspace(-0.18, 0.18, values.size) if values.size > 1 else np.zeros(values.size)  # deterministic spread, no random numbers
+                ax.scatter(k + offsets, np.sort(values), color=color, s=22, alpha=0.8, edgecolor="black", linewidth=0.3, zorder=3)
+                ax.hlines(stored["mean"], k - 0.3, k + 0.3, color=color, lw=2.5, zorder=4)
+                p_text = "NaN" if np.isnan(stored["p_es_test"]) else f"{stored['p_es_test']:.3f}"
+                ax.annotate(
+                    f"n = {int(stored['n_residuals'])}\np = {p_text}", xy=(k, 0.02), xycoords=("data", "axes fraction"),
+                    ha="center", va="bottom", fontsize=8, color=color, fontweight="bold" if rejects else "normal",
+                )
+            ax.set_xlim(-0.6, len(model_keys) - 0.4)
+            ax.set_xticks(range(len(model_keys)), [BACKTEST_MODELS[key] for key in model_keys], fontsize=8)
+            if i == 0:
+                ax.set_title(asset)
+            if j == 0:
+                ax.set_ylabel(ylabel, fontsize=9)
+        low, high = axes[i, 0].get_ylim()
+        axes[i, 0].set_ylim(low - 0.2 * (high - low), high)  # room under the dots for the "n, p" labels (the y axis is shared along the row)
+    fig.suptitle(
+        f"Exceedance residuals of the ES test on the violation days at q = {CONFIDENCE_LEVEL} (line: mean; red: rejects at {TEST_LEVEL:.0%}); H1: mean > 0 (ES too low)",
+        fontsize=13, y=1.005,
+    )
+    fig.tight_layout()
+    plt.show()
+
+
+plot_es_test_residuals(es_test_violations_df, es_test_results_df)
+
+
+# %% [markdown]
 # **Reading (full-data run; 12 tests at $q$ = 0.99 on 89 violation days, no multiplicity correction).**
 #
 # - **Results.** Three of the 12 tests reject at 5%: the **GARCH-normal** for ETH ($p$ = 0.011; mean residual 0.35 conditional standard deviations on 15 residuals) and BTC ($p$ = 0.008; 0.37 on 16), and the **GARCH-EVT** for LINK ($p$ = 0.037; 0.65 on 3). The GARCH-EVT is not rejected for ETH, BTC and UNI ($p$ = 0.71, 0.42 and 0.72; mean residuals $-$0.18, 0.02 and $-$0.13). The **unconditional EVT** is not rejected for any asset ($p$ between 0.34 and 1.00): its mean residuals are $-$0.024, 0.008, $-$0.018 and $-$0.027 in loss units, and the studentised statistic is negative for three of the four assets (the loss exceeds the VaR by less than the ES says), which a one-sided test does not flag.

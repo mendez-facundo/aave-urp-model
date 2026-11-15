@@ -2441,6 +2441,40 @@ print("(e) Where the uncovered debt appears (wallet-days with both snapshots and
 display(partial_summary["uncovered"].round(2).T)
 
 # %% [markdown]
+# The left panel shows how much of the debt a liquidation covers on the wallet-day, with the close factor marked, and the right panel what the next snapshot shows for the same wallet-days: closed, or open by collateral against debt. Both use the wallet-days of the tables above that have a snapshot before.
+
+# %%
+PARTIAL_LIQ_COLORS = {"baseline": "#2a78d6", "stress": "#eb6834"}
+POSITION_LABELS = ["closed", "open,\nC/D >= 1+LB", "open,\n1 <= C/D < 1+LB", "open,\nC/D < 1"]
+fig, (ax_share, ax_position) = plt.subplots(1, 2, figsize=(13, 5))
+bar_width = 0.8 / len(SCENARIO_KEYS)
+for k, (scenario_key, scenario_label) in enumerate(SCENARIO_KEYS):
+    rows = partial_liquidations_df.loc[partial_liquidations_df["scenario"] == scenario_label]
+    share = rows.loc[rows["has_before"] & rows["covered_share"].notna(), "covered_share"].to_numpy(dtype=float)
+    if len(share):
+        ax_share.hist(share, bins=np.linspace(0.0, 1.0, 26), weights=np.full(len(share), 100.0 / len(share)), alpha=0.55, color=PARTIAL_LIQ_COLORS[scenario_key], label=f"{scenario_label} (n = {len(share):,})")
+    with_before = rows.loc[rows["has_before"]]
+    counts = np.array([int((with_before["position_after"] == category).sum()) for category in POSITION_AFTER_CATEGORIES])
+    percent = 100.0 * counts / len(with_before) if len(with_before) else np.zeros(len(counts))
+    bars = ax_position.bar(np.arange(len(counts)) + (k - 0.5 * (len(SCENARIO_KEYS) - 1)) * bar_width, percent, bar_width, color=PARTIAL_LIQ_COLORS[scenario_key], label=f"{scenario_label} (n = {len(with_before):,})")
+    ax_position.bar_label(bars, labels=[f"{count:,}" for count in counts], padding=2, fontsize=9)
+ax_share.axvline(0.5, color="black", linestyle="--", linewidth=1, label="close factor 0.5")
+ax_share.set_xlim(0.0, 1.0)
+ax_share.set_title("Share of the debt covered on the wallet-day")
+ax_share.set_xlabel("covered USD of the day / debt before (shares above 1 not drawn)")
+ax_share.set_ylabel("% of wallet-days")
+ax_share.legend(fontsize=9)
+ax_position.set_xticks(np.arange(len(POSITION_AFTER_CATEGORIES)))
+ax_position.set_xticklabels(POSITION_LABELS)
+ax_position.set_ylim(0.0, 110.0)
+ax_position.set_title("Position on the following snapshot (d+1)")
+ax_position.set_ylabel("% of wallet-days with a snapshot before (count above the bar)")
+ax_position.legend(fontsize=9, loc="upper right", bbox_to_anchor=(1.0, 0.88))
+fig.suptitle("Partial liquidations before t: covered share and position left open", fontsize=14)
+fig.tight_layout()
+plt.show()
+
+# %% [markdown]
 # **Reading (full run; A/B in parentheses).** The tables reproduce the totals of Section 9.4 (asserted): baseline 185 wallet-days (49 A/B) from 126 wallets, stress 894 (508) from 571; 184 (49) and 891 (508) have the snapshot before.
 #
 # - **Covered share.** A single call usually covers about half of the debt that the wallet had at the start of the day: median 0.500 (0.500) in the baseline and 0.499 (0.500) under stress, with the 25th-75th percentiles at 0.384-0.500 (0.500-0.500) and 0.358-0.500 (0.427-0.500). By bucket, baseline: 9.8% below 25%, 27.2% from 25% to 50%, 57.6% from 50% to 99%, 5.4% at 99% or more (2.0%, 24.5%, 67.3%, 6.1%); stress: 7.3%, 49.3%, 38.7%, 4.7% (5.1%, 47.2%, 42.5%, 5.1%). The 95th percentile is 0.99 in all four cases. The share exceeds 100% in 4.9% (4.1%) and 2.4% (2.0%) of the wallet-days: the wallet borrowed again during the day, or the debt moved between the snapshot and the call.
@@ -6565,6 +6599,38 @@ for (_scenario_label, _profile), _block in date_block_ci_df.groupby(["scenario",
     _points = _block.drop_duplicates(["state", "estimator"]).pivot(index="state", columns="estimator", values="pd30_point")
     _largest = _points.max().sort_values(ascending=False)
     print(f"  {_scenario_label} | {_profile}: largest PD30 by estimator: " + ", ".join(f"{name} {_points[name].idxmax()} = {_points[name].max():.6f}" for name in DATE_BLOCK_ESTIMATORS))
+
+# %% [markdown]
+# For each credibility estimator, the point PD30 by origin state with its wallet-bootstrap interval (thick bar) and the date-block intervals for each block length (thin bars). The vertical scale is symmetric logarithmic so that zeros and small values stay visible.
+
+# %%
+DATE_BLOCK_COLORS = {1: "#2a78d6", 3: "#eb6834", 5: "#2a9d6e"}
+DATE_BLOCK_OFFSETS = {1: -0.27, 3: 0.0, 5: 0.27}
+for estimator in ("k=3000", "BS_wallets"):
+    fig, axes = plt.subplots(len(SCENARIO_KEYS), len(PROFILE_KEYS), figsize=(14, 9), sharey=True)
+    positions = np.arange(len(TRANSIENT_STATES))
+    for ax, (scenario_key, profile) in zip(axes.ravel(), SEGMENTS):
+        block = date_block_ci_df.loc[
+            (date_block_ci_df["scenario"] == SCENARIO_LABEL[scenario_key]) & (date_block_ci_df["profile"] == profile) & (date_block_ci_df["estimator"] == estimator)
+        ]
+        by_state = block.loc[block["block_length"] == DATE_BLOCK_LENGTHS[0]].set_index("state").reindex(TRANSIENT_STATES)
+        ax.vlines(positions, by_state["pd30_wallet_low"], by_state["pd30_wallet_high"], color="black", alpha=0.3, linewidth=9, label="wallet bootstrap 95%")
+        for length in DATE_BLOCK_LENGTHS:
+            rows = block.loc[block["block_length"] == length].set_index("state").reindex(TRANSIENT_STATES)
+            ax.vlines(positions + DATE_BLOCK_OFFSETS[length], rows["pd30_block_low"], rows["pd30_block_high"], color=DATE_BLOCK_COLORS[length], linewidth=2, label=f"date-block 95%, L = {length}")
+        ax.plot(positions, by_state["pd30_point"], linestyle="none", marker="D", markersize=5, color="black", label="point estimate")
+        ax.set_xticks(positions)
+        ax.set_xticklabels(TRANSIENT_STATES)
+        ax.set_yscale("symlog", linthresh=1e-4)
+        ax.set_ylim(0.0, 1.05)
+        ax.set_title(f"{SCENARIO_LABEL[scenario_key]} | {PROFILE_TITLES[profile]}")
+        ax.set_xlabel("Origin state")
+        ax.set_ylabel(f"{HORIZON_DAYS}-day PD (symlog)")
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=len(labels), fontsize=9)
+    fig.suptitle(f"PD30 intervals, wallet bootstrap against date-block bootstrap: estimator {estimator}", fontsize=14)
+    fig.tight_layout(rect=(0.0, 0.04, 1.0, 1.0))
+    plt.show()
 
 # %% [markdown]
 # **Reading of 17.8** (full run, $B = 500$, seed `DATE_BLOCK_SEED`; 11.8 s). The identity draw reproduces the production matrices. The $k = 3000$ wallet interval is the production credibility bootstrap (the rule of 17.3 kept $k = 3000$). The state with the largest PD30 is S6 for every segment and estimator, except baseline B empirical, which is 0 in every state. Wallet interval, then date-block intervals for $L = 1, 3, 5$, with the width ratio in parentheses.
