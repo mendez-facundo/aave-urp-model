@@ -26,8 +26,8 @@
 #
 # The notebook has two parts.
 #
-# - **Part 1 (Sections 1-5): the PD side.** It loads the exports of notebooks 02 and 03, validates them, describes the valuation cohort (the wallets observed at $t$), shows the daily $\mathbf{P}$ with the depth of every cell, the 30-day $\mathbf{P}^{30}$ and the PD by state with its bootstrap interval (Section 4.1), and the **credibility PD** (Section 4.2): the Buhlmann-Straub estimator across collateral classes of notebook 02 (its Sections 15-17) in its **two estimators, which are reported at the same level**: the common constant $k$ (Section 4.2) and the wallets as the periods of the decomposition (Section 4.2.1). Both are validated here (rows sum to 1, $\mathbf{P}_{cred}^{30}$ reproduces the exported PD) and compared with the empirical one. Section 5 runs the **in-sample backtest** on the day-1 cohort with the three matrices, with the wallets that left the profile filter **followed** to $t$ as the reference comparison.
-# - **Part 2 (Sections 6-9, the Appendix and Section 10): LGD and ECL for the three retained LGD alternatives.** **LGD3** is the main specification: the LGD averaged over the tail of the conditional one-day loss of a GARCH-EVT model (notebook 03, Section 19), i.e. the ES of the loss given the volatility state of the valuation date. **LGD2** is the same tail average under the unconditional loss distribution (the comparison without conditioning) and **LGD1** the reference: the ES 99% price shock plugged into the LGD formula. A fourth column, **LGD1-cond** (the conditional ES price shock plugged into the LGD formula), exists only to decompose the step from LGD1 to LGD3. The main results (Sections 7-8) cross the **three PD estimators** (empirical, credibility with common $k$, credibility with the wallets as periods) with the three LGDs; neither credibility estimator is presented as the selected one, and every table of the main flow is shown for both. Section 7 also shows the LGD weighted by EAD $\times$ PD next to the EAD-weighted one and, apart from the prospective totals, the wallets that are already in `S7` at $t$ (Section 7.2). The discarded variants and the sensitivities are in the **Appendix** (A.9: per-asset liquidation bonus; A.10: exploratory severity conditional on liquidation; A.11 and A.12: two **extensions** that change no number of the main flow, an asymmetric GJR variance for UNI and a counterfactual with the collateral parameters of profile A applied to profile B, exported apart to `data/02_interim/ecl_gjr_uni_not_for_prod.csv` and `data/02_interim/ecl_common_params_not_for_prod.csv`). Section 10 exports **all 19 variants of the previous flow** (the retained LGD1 and LGD2 and the discarded ones) to `data/02_interim/ecl_variants_not_for_prod.csv` (unchanged), the main results to `data/02_interim/ecl_main_not_for_prod.csv` (the rows of the empirical and of the common-$k$ estimator come first, then those of `credibility_wallets`) and the LGD3-$\tau$ results to `data/02_interim/ecl_lgd3_tau_not_for_prod.csv`. A sensitivity of LGD2 and LGD3 to the GPD shape $\xi$ (notebook 03 Section 19.9) is in Section 8.6; it is not exported and is skipped if its file is absent.
+# - **Part 1 (Sections 1-5): the PD side.** It loads the exports of notebooks 02 and 03, validates them, describes the valuation cohort (the wallets observed at $t$), shows the daily $\mathbf{P}$ with the depth of every cell, the 30-day $\mathbf{P}^{30}$ and the PD by state with its bootstrap interval (Section 4.1), and the **credibility PD** (Section 4.2): the Buhlmann-Straub estimator across collateral classes of notebook 02 (its Sections 15-17) in its **two estimators, which are reported at the same level**: the common constant $k$ (Section 4.2) and the wallets as the periods of the decomposition (Section 4.2.1). Both are validated here (rows sum to 1, $\mathbf{P}_{cred}^{30}$ reproduces the exported PD) and compared with the empirical one. Section 5 runs the **in-sample backtest** on the day-1 cohort with the three matrices, with the wallets that left the profile filter **followed** to $t$ as the reference comparison. The end of Section 5 adds the **30-day calibration from an origin before $t$** (notebook 02, Section 17.7, `markov_calibration_30d_not_for_prod.csv`): each estimator is fitted on $[t-60, t-30]$ and compared with the arrivals over $(t-30, t]$. It evaluates the method at an earlier date, selects nothing, and is skipped if the file is absent.
+# - **Part 2 (Sections 6-9, the Appendix and Section 10): LGD and ECL for the three retained LGD alternatives.** **LGD3** is the main specification: the LGD averaged over the tail of the conditional one-day loss of a GARCH-EVT model (notebook 03, Section 19), i.e. the ES of the loss given the volatility state of the valuation date. **LGD2** is the same tail average under the unconditional loss distribution (the comparison without conditioning) and **LGD1** the reference: the ES 99% price shock plugged into the LGD formula. A fourth column, **LGD1-cond** (the conditional ES price shock plugged into the LGD formula), exists only to decompose the step from LGD1 to LGD3. The main results (Sections 7-8) cross the **three PD estimators** (empirical, credibility with common $k$, credibility with the wallets as periods) with the three LGDs; neither credibility estimator is presented as the selected one, and every table of the main flow is shown for both. Section 7 also shows the LGD weighted by EAD $\times$ PD next to the EAD-weighted one and, apart from the prospective totals, the wallets that are already in `S7` at $t$ (Section 7.2). The discarded variants and the sensitivities are in the **Appendix** (A.9: per-asset liquidation bonus; A.10: exploratory severity conditional on liquidation; A.11 and A.12: two **extensions** that change no number of the main flow, an asymmetric GJR variance for UNI and a counterfactual with the collateral parameters of profile A applied to profile B, exported apart to `data/02_interim/ecl_gjr_uni_not_for_prod.csv` and `data/02_interim/ecl_common_params_not_for_prod.csv`). Section 10 exports **all 19 variants of the previous flow** (the retained LGD1 and LGD2 and the discarded ones) to `data/02_interim/ecl_variants_not_for_prod.csv` (unchanged), the main results to `data/02_interim/ecl_main_not_for_prod.csv` (the rows of the empirical and of the common-$k$ estimator come first, then those of `credibility_wallets`) and the LGD3-$\tau$ results to `data/02_interim/ecl_lgd3_tau_not_for_prod.csv`. Section 8.5 ends with a **sensitivity of ECL/EAD to the date-block bounds of the PD** (notebook 02, Section 17.8): for both credibility estimators and LGD1, LGD2 and LGD3 it recomputes the `S2`-`S6` loss rate at the wallet bounds and at the date-block bounds for $L = 1, 3, 5$, and writes it apart to `data/02_interim/ecl_date_block_bounds_not_for_prod.csv` (skipped if the file is absent; no table above it and no existing export changes). A sensitivity of LGD2 and LGD3 to the GPD shape $\xi$ (notebook 03 Section 19.9) is in Section 8.6; it is not exported and is skipped if its file is absent.
 #
 # **Assumptions (all inherited from `docs/decisions.md`; none is re-litigated here).**
 #
@@ -44,7 +44,7 @@
 # %% [markdown]
 # ## 1. Load and validate the inputs
 #
-# Six files from `data/02_interim/` are read in this section (the older `notebook_export_*` Markov files are not used); more are read where they are used and validated there: `markov_credibility_not_for_prod.csv` and `markov_credibility_wallets_not_for_prod.csv` (notebook 02, Sections 15-17, exported in Section 18; the two credibility estimators) in Section 4.2, and `evt_garch_params_not_for_prod.csv` (notebook 03, Section 24.4) in Section 6.4. **Optional inputs of the Appendix** (a clear message is printed and the subsection is skipped if they are absent): the columns `lb_eth_core, lb_wbtc, lb_uni, lb_link, lb_stable` of the cohort file (the collateral-weighted liquidation bonus of each collateral group; Appendix A.9) and `evt_conditional_severity_nodes_not_for_prod.csv` with `evt_conditional_severity_summary_not_for_prod.csv` (notebook 03; Appendix A.10) and `evt_gjr_uni_nodes_not_for_prod.csv` (notebook 03, Sections 19.11 and 24.9; Appendix A.11). The cohort file may also carry four **optional trailing columns** (`followed_final_state`, `followed_event_date`, `followed_s7_trigger`, `filter_exit_cause`, appended at the end by a later task): the loader accepts them, checks that they are the last columns of the file when present, and this notebook does not use them.
+# Six files from `data/02_interim/` are read in this section (the older `notebook_export_*` Markov files are not used); more are read where they are used and validated there: `markov_credibility_not_for_prod.csv` and `markov_credibility_wallets_not_for_prod.csv` (notebook 02, Sections 15-17, exported in Section 18; the two credibility estimators) in Section 4.2, and `evt_garch_params_not_for_prod.csv` (notebook 03, Section 24.4) in Section 6.4. **Optional inputs of the Appendix** (a clear message is printed and the subsection is skipped if they are absent): the columns `lb_eth_core, lb_wbtc, lb_uni, lb_link, lb_stable` of the cohort file (the collateral-weighted liquidation bonus of each collateral group; Appendix A.9) and `evt_conditional_severity_nodes_not_for_prod.csv` with `evt_conditional_severity_summary_not_for_prod.csv` (notebook 03; Appendix A.10) and `evt_gjr_uni_nodes_not_for_prod.csv` (notebook 03, Sections 19.11 and 24.9; Appendix A.11). **Optional inputs of Sections 5 and 8.5** (a clear message is printed and the subsection is skipped if they are absent): `markov_calibration_30d_not_for_prod.csv` (notebook 02, Section 17.7) and `markov_date_block_ci_not_for_prod.csv` (notebook 02, Section 17.8). The cohort file may also carry four **optional trailing columns** (`followed_final_state`, `followed_event_date`, `followed_s7_trigger`, `filter_exit_cause`, appended at the end by a later task): the loader accepts them, checks that they are the last columns of the file when present, and this notebook does not use them.
 #
 # - `markov_segment_params_not_for_prod.csv` (notebook 02, Section 18): per scenario $\times$ profile $\times$ origin state, the counts $n_{S1..S7}$, the full row of $\mathbf{P}^{30}$, the 30-day PD with its wallet-bootstrap interval, and the row depth. Only the base rows (`min_debt_usd = 100`) are used for the main tables.
 # - `markov_wallet_cohorts_not_for_prod.csv` (notebook 02, Section 18): one row per wallet and cohort.
@@ -99,6 +99,9 @@ PARTIAL_LIQ_PATH = INTERIM_DATA_DIR / "markov_partial_liquidations_not_for_prod.
 GJR_UNI_NODES_PATH = INTERIM_DATA_DIR / "evt_gjr_uni_nodes_not_for_prod.csv"  # optional, read in Appendix A.11 if it exists
 ECL_GJR_UNI_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_gjr_uni_not_for_prod.csv"  # written by Appendix A.11
 ECL_COMMON_PARAMS_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_common_params_not_for_prod.csv"  # written by Appendix A.12
+CALIBRATION_30D_PATH = INTERIM_DATA_DIR / "markov_calibration_30d_not_for_prod.csv"  # optional, read at the end of Section 5 if it exists
+DATE_BLOCK_CI_PATH = INTERIM_DATA_DIR / "markov_date_block_ci_not_for_prod.csv"  # optional, read at the end of Section 8.5 if it exists
+ECL_DATE_BLOCK_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_date_block_bounds_not_for_prod.csv"  # written at the end of Section 8.5
 
 SCENARIOS = ["baseline_mar2024", "stress_aug2024"]
 PROFILES = ["A", "B"]
@@ -1091,6 +1094,175 @@ else:
 # 5. **Baseline B has an unexplained observed event.** One day-1 wallet of profile B ends in `S7` (a `liquidationCall` on 2024-03-06) while the count matrix of profile B holds no `S7` transition, so its expected count is exactly 0. The reconciliation table flags it: the wallet's origin-day profile in the transition table probably differs from its day-1 profile. It should be looked at in notebook 02; it does not affect any ECL figure with the empirical PD (PD of profile B is 0 in every state). With the credibility matrix of Section 4.2 the row of B is no longer degenerate and the same event has a positive expected count in the headline table above.
 # 6. **Credibility matrices.** The headline table repeats the expected counts with $\mathbf{P}_{cred}$ (common $k$) and $\mathbf{P}_{cred,w}$ (wallets as periods), which are reported at the same level. Two structural facts hold whatever the sample. (i) Credibility shrinks each row towards the collective of the five classes, so it moves the expected counts of A only slightly (A has the data: $Z$ is large in the rows that carry the `S7` hazard) and those of B the most: where the empirical matrix expects exactly 0 liquidations (baseline B) the one observed event has an exact tail probability of 0 under $\mathbf{P}_{emp}$ and a positive one under either credibility matrix, so item 5 stops being a statistical inconsistency (it remains a classification question for notebook 02). (ii) Neither can repair the stress over-prediction of item 2: that gap is a time-inhomogeneity (the hazard is concentrated at the end of the window) and credibility shrinks across collateral classes, not across days. Read the exact figures against the full run, for each estimator.
 # 7. **Scope.** This is a consistency check with the calibration sample, in-sample by construction, and its reference comparison follows the leavers of the filter up to $t$ but still uses a matrix estimated inside the filter and does not see events after $t$ of the wallets that remain open. It supports the baseline PD as an order of magnitude; in stress it shows that the homogeneous 30-day projection does not reproduce the timing of the events. It says nothing about predictive power, which is the question of the out-of-time backtest.
+
+# %% [markdown]
+# #### Calibration at 30 days from an origin before t (notebook 02, Section 17.7)
+#
+# **What it is.** Notebook 02 calibrates each of the three estimators on $[t-60, t-30]$ only, in its production form (no pseudo-count, labels up to the origin $s = t-30$), and compares the expected arrivals over $(s, s+30]$ — up to the snapshot of $t$ — with the observed ones. The cohort is the wallets that are A or B on the snapshot of $s$ and not in `S7`. The file carries two cohort rules: `pre_registered` (the main one, which keeps a wallet that re-entered the filter) and `first_arrival_only` (the same cohort without those re-entrants, a sensitivity). It also carries two outcomes: `chain` (the first absorption inside the profile filter, with the censoring of the chain) and `followed` (the wallet is followed outside the filter, with the rules of notebook 02, Section 9.6). The expected count at day $\tau$ is $\sum_w [\mathbf{P}^{\tau}]_{i_w, E}$. At $\tau = 30$ the file also carries the 5%-95% interval of the Poisson-binomial count under independence, and whether the observed count falls inside it.
+#
+# **How it differs from the in-sample backtest above.** There the matrix is estimated on the same 30 days whose outcomes it is compared with. Here the matrix comes from the previous 30 days, so the comparison is out of sample in time for the matrix. The stretch $(t-30, t]$ is still the production calibration window, and it is the window used to choose $W = 30$ and $k = 3{,}000$, so this comparison is not independent evidence for those choices. It evaluates the method at an earlier date, not the production matrix at $t$. A homogeneous chain is an approximation. The interval assumes independent wallets and is indicative: the wallets of a scenario share the market shocks, so the interval is narrower than the uncertainty of the count. Nothing here selects an estimator. The table and the figure use the pre-registered cohort; `first_arrival_only` is checked as a value of the file and is not displayed. The cell reads no `oot_*` column, no snapshot after $t$ and no event dated $t$ or later: $\tau$ runs from 1 to 30 after $s = t-30$, and the cell stops if a row goes past day 30.
+
+# %%
+CALIBRATION_30D_COLUMNS = [
+    "scenario", "profile", "estimator", "event", "outcome", "cohort_rule", "tau", "expected", "observed", "n_cohort",
+    "interval_low", "interval_high", "interval_status",
+]  # fmt: skip
+CALIBRATION_30D_ESTIMATORS = ("empirical", "k=3000", "BS_wallets")
+CALIBRATION_30D_EVENTS = ("S7", "S1")
+CALIBRATION_30D_OUTCOMES = ("chain", "followed")
+CALIBRATION_30D_COHORT_RULES = ("pre_registered", "first_arrival_only")
+CALIBRATION_HORIZON = 30
+CALIBRATION_30D_KEY = ["scenario", "profile", "estimator", "event", "outcome", "cohort_rule", "tau"]
+
+
+def validate_calibration_30d(table: pd.DataFrame) -> None:
+    """Columns, value sets and horizon of the 30-day calibration export (notebook 02, Section 17.7).
+
+    ``tau`` is a day 1..30 after the origin. The Poisson-binomial interval is present only at day 30, and
+    ``interval_status`` is ``inside`` exactly when the observed count lies between the two ends. The expected
+    count and the observed count do not depend on, respectively, the outcome definition and the estimator.
+    """
+    assert list(table.columns) == CALIBRATION_30D_COLUMNS, "Calibration export: unexpected columns."
+    assert table[CALIBRATION_30D_KEY].notna().all().all() and not table.duplicated(CALIBRATION_30D_KEY).any(), "Calibration export: missing or duplicated key."
+    assert set(table["estimator"]) == set(CALIBRATION_30D_ESTIMATORS), "Calibration export: unexpected estimator."
+    assert set(table["event"]) == set(CALIBRATION_30D_EVENTS), "Calibration export: unexpected event."
+    assert set(table["outcome"]) == set(CALIBRATION_30D_OUTCOMES), "Calibration export: unexpected outcome."
+    assert set(table["cohort_rule"]) == set(CALIBRATION_30D_COHORT_RULES), "Calibration export: unexpected cohort rule."
+    assert table["tau"].between(1, CALIBRATION_HORIZON).all() and int(table["tau"].max()) <= CALIBRATION_HORIZON, "Calibration export: tau outside 1..30."
+    days = table.groupby(["scenario", "profile", "estimator", "event", "outcome", "cohort_rule"], sort=False)["tau"].nunique()
+    assert (days == CALIBRATION_HORIZON).all(), "A series does not have one row per day 1..30."
+    outcomes = table.groupby(["scenario", "profile", "estimator", "event", "cohort_rule", "tau"], sort=False)["outcome"].nunique()
+    assert (outcomes == len(CALIBRATION_30D_OUTCOMES)).all(), "An outcome is missing for a key."
+    assert np.isfinite(table["expected"]).all() and (table["observed"] >= 0).all() and (table["n_cohort"] > 0).all(), "Invalid expected count, observed count or cohort size."
+    assert (table["observed"] == table["observed"].round()).all() and (table["n_cohort"] == table["n_cohort"].round()).all(), "Counts must be whole numbers."
+    same_expected = table.groupby(["scenario", "profile", "estimator", "event", "cohort_rule", "tau"], sort=False)["expected"].nunique()
+    assert (same_expected == 1).all(), "The expected count depends on the outcome definition."
+    same_observed = table.groupby(["scenario", "profile", "event", "outcome", "cohort_rule", "tau"], sort=False)["observed"].nunique()
+    assert (same_observed == 1).all(), "The observed count depends on the estimator."
+    same_size = table.groupby(["scenario", "profile", "cohort_rule", "event", "tau"], sort=False)["n_cohort"].nunique()
+    assert (same_size == 1).all(), "The cohort size depends on the estimator."
+    early = table["tau"] < CALIBRATION_HORIZON
+    assert table.loc[early, ["interval_low", "interval_high", "interval_status"]].isna().all().all(), "The interval must be empty before tau = 30."
+    last = table.loc[~early]
+    assert last[["interval_low", "interval_high", "interval_status"]].notna().all().all(), "The interval must be filled at tau = 30."
+    assert last["interval_status"].isin(["inside", "outside"]).all() and (last["interval_low"] <= last["interval_high"]).all(), "Invalid interval."
+    inside = (last["observed"] >= last["interval_low"]) & (last["observed"] <= last["interval_high"])
+    assert (last["interval_status"].eq("inside") == inside).all(), "interval_status disagrees with the interval."
+
+
+def calibration_horizon_table(table: pd.DataFrame, cohort_rule: str = "pre_registered", tau: int = CALIBRATION_HORIZON) -> pd.DataFrame:
+    """One row per event, scenario, profile and estimator at day ``tau``, with the chain and the followed counts side by side.
+
+    The expected count and the interval are read from the chain rows and asserted equal to the followed rows.
+    ``chain`` and ``followed`` are the interval status of each outcome (``inside`` or ``outside``).
+    """
+    assert cohort_rule in CALIBRATION_30D_COHORT_RULES, "Unknown cohort rule."
+    assert 1 <= int(tau) <= CALIBRATION_HORIZON, "tau outside 1..30."
+    block = table.loc[(table["cohort_rule"] == cohort_rule) & (table["tau"] == tau)]
+    keys = ["event", "scenario", "profile", "estimator"]
+    chain = block.loc[block["outcome"] == "chain"].set_index(keys).sort_index()
+    followed = block.loc[block["outcome"] == "followed"].set_index(keys).sort_index()
+    assert len(chain) > 0 and chain.index.equals(followed.index), "Chain and followed rows do not match."
+    assert not chain.index.duplicated().any(), "Duplicated horizon key."
+    assert np.allclose(chain["expected"].to_numpy(dtype=float), followed["expected"].to_numpy(dtype=float), rtol=0.0, atol=0.0, equal_nan=True), "Expected counts differ by outcome."
+    assert np.array_equal(chain["n_cohort"].to_numpy(), followed["n_cohort"].to_numpy()), "Cohort size differs by outcome."
+    if int(tau) == CALIBRATION_HORIZON:
+        assert chain[["interval_low", "interval_high", "interval_status"]].notna().all().all(), "The horizon row has no interval."
+        assert np.allclose(chain["interval_low"].to_numpy(dtype=float), followed["interval_low"].to_numpy(dtype=float), rtol=0.0, atol=0.0)
+        assert np.allclose(chain["interval_high"].to_numpy(dtype=float), followed["interval_high"].to_numpy(dtype=float), rtol=0.0, atol=0.0)
+    out = pd.DataFrame(
+        {
+            "n_cohort": chain["n_cohort"].astype(int),
+            "expected": chain["expected"].to_numpy(dtype=float),
+            "interval_low": chain["interval_low"].to_numpy(dtype=float),
+            "interval_high": chain["interval_high"].to_numpy(dtype=float),
+            "observed_chain": chain["observed"].astype(int),
+            "observed_followed": followed["observed"].astype(int),
+            "chain": chain["interval_status"].astype(str),
+            "followed": followed["interval_status"].astype(str),
+        },
+        index=chain.index,
+    )
+    scenarios = list(dict.fromkeys(table.loc[table["cohort_rule"] == cohort_rule, "scenario"]))
+    profiles = list(dict.fromkeys(table.loc[table["cohort_rule"] == cohort_rule, "profile"]))
+    order = pd.MultiIndex.from_product([CALIBRATION_30D_EVENTS, scenarios, profiles, CALIBRATION_30D_ESTIMATORS], names=keys)
+    missing, extra = order.difference(out.index), out.index.difference(order)
+    assert len(missing) == 0 and len(extra) == 0, f"Horizon table keys differ from the file (missing {list(missing)[:3]}, extra {list(extra)[:3]})."
+    return out.loc[order]
+
+
+CAL30_PLOT_COLORS = {"empirical": "#7f8c8d", "k=3000": "#e8a838", "BS_wallets": "#1f77b4"}
+CAL30_PLOT_LABELS = {"empirical": "expected, empirical", "k=3000": "expected, credibility k = 3,000", "BS_wallets": "expected, credibility, wallets as periods"}
+
+calibration_30d = pd.read_csv(CALIBRATION_30D_PATH) if CALIBRATION_30D_PATH.exists() else None
+if calibration_30d is None:
+    print(f"The 30-day calibration is skipped: {CALIBRATION_30D_PATH.name} not found (notebook 02, Section 17.7, writes it).")
+else:
+    validate_calibration_30d(calibration_30d)
+    assert set(calibration_30d["scenario"]) == set(SCENARIOS) and set(calibration_30d["profile"]) == set(PROFILES), "Calibration export: unexpected scenario or profile."
+    print(
+        f"Calibration file: {len(calibration_30d):,} rows, tau 1..{int(calibration_30d['tau'].max())}, "
+        f"estimators {list(CALIBRATION_30D_ESTIMATORS)}, interval filled only at tau = 30. "
+        "The table and the figure use the pre-registered cohort; first_arrival_only stays in the file as a sensitivity and is not displayed."
+    )
+    horizon = calibration_horizon_table(calibration_30d)
+    print("Expected and observed arrivals at tau = 30, pre-registered cohort (interval: 5%-95% of the Poisson-binomial under independence, indicative only):")
+    display(horizon.style.format({"expected": "{:.1f}", "interval_low": "{:.0f}", "interval_high": "{:.0f}"}))
+
+    # The reading below quotes these counts. If the data change, the cell says so and keeps running: the reading is then out of date.
+    baseline_rows = horizon.xs(SCENARIOS[0], level="scenario")
+    outside_baseline = baseline_rows.index[(baseline_rows["chain"] == "outside") | (baseline_rows["followed"] == "outside")]
+    stress_rows = horizon.xs(SCENARIOS[1], level="scenario")
+    stress_a_s7 = horizon.loc[("S7", SCENARIOS[1], "A")]
+    at_25 = calibration_30d.loc[
+        (calibration_30d["cohort_rule"] == "pre_registered") & (calibration_30d["scenario"] == SCENARIOS[1]) & (calibration_30d["profile"] == "A")
+        & (calibration_30d["estimator"] == "empirical") & (calibration_30d["event"] == "S7") & (calibration_30d["outcome"] == "chain") & (calibration_30d["tau"] == 25),
+        "observed",
+    ]
+    day1_stress_a = day1.loc[(day1["scenario"] == SCENARIOS[1]) & (day1["profile"] == "A") & (day1["state"] != "S7")]
+    reading_checks = {
+        "baseline: outside only for S1 of profile B with the two credibility estimators": list(outside_baseline) == [("S1", "B", "k=3000"), ("S1", "B", "BS_wallets")],
+        "stress: every count below its interval": bool(
+            (stress_rows["observed_chain"] < stress_rows["interval_low"]).all() and (stress_rows["observed_followed"] < stress_rows["interval_low"]).all()
+        ),
+        "stress A, S7: 94 observed in the chain": bool((stress_a_s7["observed_chain"] == 94).all()),
+        "stress A, S7: 7 observed in the chain at tau = 25": int(at_25.iloc[0]) == 7,
+        "stress A, day-1 chain of production: 132 S7 inside the filter": int((day1_stress_a["final_state"] == "S7").sum()) == 132,
+    }
+    stale = [name for name, holds in reading_checks.items() if not holds]
+    if stale:
+        print("WARNING: the reading below was written for another run and is out of date for: " + "; ".join(stale) + ".")
+    else:
+        print("The counts quoted in the reading below match this run.")
+
+    pre_s7 = calibration_30d.loc[(calibration_30d["cohort_rule"] == "pre_registered") & (calibration_30d["event"] == "S7")]
+    fig, axes = plt.subplots(2, 2, figsize=(13, 7), sharex=True)
+    for ax, segment in zip(axes.ravel(), SEGMENTS):
+        block = pre_s7.loc[(pre_s7["scenario"] == segment[0]) & (pre_s7["profile"] == segment[1])]
+        for estimator in CALIBRATION_30D_ESTIMATORS:
+            curve = block.loc[(block["estimator"] == estimator) & (block["outcome"] == "chain")].sort_values("tau")
+            ax.plot(curve["tau"], curve["expected"], color=CAL30_PLOT_COLORS[estimator], label=CAL30_PLOT_LABELS[estimator])
+        for outcome, style in (("chain", "-"), ("followed", "--")):
+            curve = block.loc[(block["estimator"] == "empirical") & (block["outcome"] == outcome)].sort_values("tau")
+            ax.step(curve["tau"], curve["observed"], where="post", color="#c0392b", linestyle=style, label=f"observed, {outcome}")
+        ax.set_title(f"{segment_name(segment)}  (n = {int(block['n_cohort'].iloc[0]):,})")
+        ax.set_xlabel(r"day $\tau$ after $s = t-30$")
+        ax.set_ylabel("cumulative arrivals at S7")
+        ax.set_xlim(1, CALIBRATION_HORIZON)
+        ax.set_xticks([1, 10, 20, 30])
+    axes[0, 0].legend(fontsize=8)
+    fig.suptitle("Calibration at 30 days from s = t-30: cumulative arrivals at S7 (pre-registered cohort)", fontsize=12)
+    plt.tight_layout()
+    plt.show()
+
+# %% [markdown]
+# **Reading of the 30-day calibration (full run; pre-registered cohort).** Order of the estimators: empirical, $k = 3{,}000$, wallets as periods. "Outside" means outside the 5%-95% interval. The inside or outside call is the same for the chain count and the followed count in every row.
+#
+# - **Baseline: the counts fall inside, except `S1` of profile B with the two credibility estimators.** Profile A (2,521 wallets), `S7`: 14.4, 13.9 and 14.3 expected, intervals [9, 21], [8, 20] and [9, 21], 15 observed in the chain and 15 followed, all inside. Profile B (264), `S7`: 2.0, 1.6 and 1.9 expected, intervals [0, 5], [0, 4] and [0, 4], 1 and 1 observed, inside. Profile B, `S1`: 28.4, 30.9 and 31.5 expected, intervals [20, 37], [23, 40] and [23, 40]. The empirical count is inside (21 in the chain, 22 followed). The two credibility counts are outside and below the interval: 21 and 22 against a lower end of 23, short by 2 and by 1.
+# - **Stress: the counts fall outside, below the expectation, for the three estimators.** Profile A (3,580), `S7`: 287.5, 290.8 and 291.5 expected (about 288 to 292), intervals [263, 312], [266, 316] and [267, 317], **94** observed in the chain and 97 followed. The chain count sits 169, 172 and 173 below the lower end. Profile B (320), `S7`: 42.4, 29.9 and 41.0 expected, intervals [33, 52], [22, 38] and [32, 50], 11 and 11 observed, 22, 11 and 21 below the lower end. `S1` falls outside in the same direction. Stress A: 281 in the chain and 287 followed against 339.8, 331.8 and 339.6 expected (lower ends 311, 304 and 311). Stress B: 13 and 13 against 30.3, 33.6 and 31.0 (lower ends 22, 25 and 23).
+# - **Where the stress count sits.** On the curve in this file the chain count of stress A is 7 at $\tau = 25$ and 94 at $\tau = 30$ (empirical expected 238.9 and 287.5), so 87 of the 94 arrivals fall in the last five days. Notebook 02 (Section 17.7) reports that the stress calibration window $[t-60, t-30]$ has 64 of its 138 arrivals at `S7` on one day (2024-07-06) and that 70 of the cohort's arrivals land on the snapshot of $t$. A homogeneous chain turns the arrivals of that one day into a constant daily hazard, and the cohort then goes through a quiet stretch and the arrivals of the snapshot of $t$.
+# - **Reconciliation with the in-sample table above.** The day-1 cohort of production counts 132 `S7` inside the filter in stress A (the "including censored" count of this section); this cohort counts 94. The 38 of difference are day-1 wallets that were already in `S7` on $t-30$ because of a liquidation dated $t-31$, which the production chain treats as transient on day 1 because it ignores events dated before its first day (notebook 02, Section 17.7, reconciliation).
+# - **Scope of this reading.** The followed count adds 3 `S7` and 17 `S1` to the chain count and changes no inside or outside call. One origin, and the stretch that is scored is the production calibration window. Nothing here selects an estimator, and the matrix at $t$ is not the one being compared.
 
 # %% [markdown]
 # ---
@@ -2172,6 +2344,261 @@ display(ratio_wallets_to_common.style.format("{:.2f}", na_rep="-"))
 
 # %% [markdown]
 # **Reading of 8.5 (structure; the numbers come from the full run).** The two estimators change only the transient rows of the chain, so the ordering of the three LGD alternatives and every statement about the LGD (Sections 6 and 9) hold under either estimator; what the tables above show is how much the **PD** moves the loss rate and whether a conclusion that rests on the PD is the same under both. The ratio is largest where the wallets estimator gives a much larger credibility factor $Z$ to a thin row than the common $k$ does (stress B), and close to 1 where both give the data a large weight (A, where the rows that carry the `S7` hazard have a large $n$). The hypotheses H1 and H2 of Section 9 are evaluated under both estimators in that section.
+
+# %% [markdown]
+# #### Sensitivity: ECL/EAD with the date-block bounds of the PD
+#
+# The wallet interval used above (Sections 4.2, 4.2.1 and 7.1) measures uncertainty **across wallets conditional on the market period that was observed**: every replicate redraws wallets inside the same 30 days, so the shocks those wallets share stay fixed. The date-block interval adds the **common component**. Notebook 02 (Section 17.8) runs a circular moving-block bootstrap over the 30 daily intervals of the calibration window $[t-30, t)$: a block is $L$ consecutive intervals, blocks are concatenated until 30 intervals are drawn, and a drawn day enters with every transition of that day, of every wallet and of the five collateral classes together. Each replicate recomputes the matrix and the PD$_{30}$. The file `markov_date_block_ci_not_for_prod.csv` carries the point, the date-block ends (percentiles 2.5% and 97.5%) and the wallet ends, by state `S2`-`S6`, for $L \in \{1, 3, 5\}$. In that file `k=3000` is the common-$k$ credibility PD of this notebook and `BS_wallets` is the wallets-as-periods one. The empirical rows are part of the file and are not used for the ECL below.
+#
+# **What is computed.** For the two credibility estimators and for LGD1, LGD2 and LGD3, the ECL/EAD of `S2`-`S6` in basis points at the point, at the wallet ends (the bounds already used in Section 7.1) and at the date-block ends for $L = 1, 3, 5$. The function and the convention are those of `ecl_from_pd_bounds`: every state is set to its low end at once, or to its high end at once. The LGD of each wallet stays the one of Sections 6.3-6.4. Before any ECL is computed, the cell checks that `pd30_point` equals the PD of this notebook and that the wallet ends equal the notebook's PD ends, state by state (tolerance $10^{-9}$). If a check fails, the cell stops and changes nothing.
+#
+# **Pre-registered reading.** Next to the wallet interval, without replacing it. The width ratio is the width of the date-block ECL/EAD range over the width of the wallet range, by segment, estimator and LGD. A ratio above 1 indicates that the wallet interval understates the uncertainty that comes from the common component.
+#
+# **Limits, fixed beforehand.** With 30 intervals there are 10 blocks of 3 and 6 of 5, so the interval is indicative. A replicate cannot produce a day more adverse than the days that were observed. Where the events are concentrated in one or two days, the replicate distribution is discrete. Putting every state at its end at once is a range obtained from the PD ends, not a confidence interval of the ECL. $L$ is not chosen; the three values are shown. The LGD is held fixed. LGD1-cond is not part of this sensitivity. The results are exported apart (`ecl_date_block_bounds_not_for_prod.csv`) and no table of this section, and no existing export, is changed.
+
+# %%
+DATE_BLOCK_CI_COLUMNS = [
+    "scenario", "profile", "state", "estimator", "block_length", "pd30_point", "pd30_block_low", "pd30_block_high",
+    "pd30_wallet_low", "pd30_wallet_high", "width_ratio", "n_replicates",
+]  # fmt: skip
+DATE_BLOCK_FILE_ESTIMATORS = ("empirical", "k=3000", "BS_wallets")
+DATE_BLOCK_LENGTHS = (1, 3, 5)
+DATE_BLOCK_STATES = ("S2", "S3", "S4", "S5", "S6")
+DATE_BLOCK_PD_MAP = {"k=3000": "credibility", "BS_wallets": "credibility_wallets"}  # file estimator -> pd_estimator of this notebook
+DATE_BLOCK_PD_ESTIMATORS = ("credibility", "credibility_wallets")
+DATE_BLOCK_LGD_VARIANTS = ("V1", "V1t", "V7t")  # LGD1, LGD2, LGD3; the internal codes of the other exports
+DATE_BLOCK_INTERVALS = ("wallet", "date_block")
+DATE_BLOCK_ECL_COLUMNS = [
+    "scenario", "profile", "pd_estimator", "lgd_variant", "interval", "block_length",
+    "ecl_over_ead_bp_low", "ecl_over_ead_bp_point", "ecl_over_ead_bp_high",
+]  # fmt: skip
+
+
+def validate_date_block_ci(table: pd.DataFrame) -> None:
+    """Columns and value sets of the date-block PD export (notebook 02, Section 17.8). Wallet ends may be empty."""
+    assert list(table.columns) == DATE_BLOCK_CI_COLUMNS, "Date-block export: unexpected columns."
+    keys = ["scenario", "profile", "state", "estimator", "block_length"]
+    assert table[keys].notna().all().all() and not table.duplicated(keys).any(), "Date-block export: missing or duplicated key."
+    assert set(table["estimator"]) == set(DATE_BLOCK_FILE_ESTIMATORS), "Date-block export: unexpected estimator."
+    assert set(table["block_length"]) == set(DATE_BLOCK_LENGTHS), "Date-block export: unexpected block length."
+    assert set(table["state"]) == set(DATE_BLOCK_STATES), "Date-block export: unexpected state."
+    assert (table["n_replicates"] > 0).all(), "Date-block export: n_replicates must be positive."
+    block_cols = ["pd30_point", "pd30_block_low", "pd30_block_high"]
+    assert table[block_cols].notna().all().all() and table[block_cols].ge(0).all().all() and table[block_cols].le(1).all().all(), "Date-block PD outside [0, 1]."
+    assert (table["pd30_block_low"] <= table["pd30_point"] + 1e-12).all() and (table["pd30_point"] <= table["pd30_block_high"] + 1e-12).all(), "Date-block ends are out of order."
+    present = table["pd30_wallet_low"].notna() & table["pd30_wallet_high"].notna()
+    assert (table.loc[present, "pd30_wallet_low"] <= table.loc[present, "pd30_point"] + 1e-12).all()
+    assert (table.loc[present, "pd30_point"] <= table.loc[present, "pd30_wallet_high"] + 1e-12).all()
+    positive = present & table["width_ratio"].notna() & ((table["pd30_wallet_high"] - table["pd30_wallet_low"]) > 1e-15)
+    recomputed = (table.loc[positive, "pd30_block_high"] - table.loc[positive, "pd30_block_low"]) / (table.loc[positive, "pd30_wallet_high"] - table.loc[positive, "pd30_wallet_low"])
+    assert np.allclose(recomputed, table.loc[positive, "width_ratio"], rtol=0.0, atol=1e-9), "width_ratio is not the ratio of the PD widths."
+
+
+def assert_date_block_matches_notebook_pd(date_block: pd.DataFrame, notebook_pd: pd.DataFrame, tolerance: float = 1e-9) -> None:
+    """Stop if the date-block point or the wallet ends differ from the notebook PD. Nothing is adjusted.
+
+    ``notebook_pd`` has columns ``scenario, profile, state, pd_estimator, pd_point, pd_low, pd_high``, with
+    ``pd_estimator`` equal to ``credibility`` (file estimator ``k=3000``) or ``credibility_wallets`` (``BS_wallets``).
+    Every state and every block length is compared. The empirical rows of the file are not compared.
+    """
+    required = {"scenario", "profile", "state", "pd_estimator", "pd_point", "pd_low", "pd_high"}
+    assert required <= set(notebook_pd.columns), "notebook_pd lacks the PD columns."
+    for file_estimator, pd_estimator in DATE_BLOCK_PD_MAP.items():
+        block = date_block.loc[date_block["estimator"] == file_estimator, ["scenario", "profile", "state", "block_length", "pd30_point", "pd30_wallet_low", "pd30_wallet_high"]]
+        ref = notebook_pd.loc[notebook_pd["pd_estimator"] == pd_estimator, ["scenario", "profile", "state", "pd_point", "pd_low", "pd_high"]]
+        assert not block.duplicated(["scenario", "profile", "state", "block_length"]).any(), f"{file_estimator}: duplicated state."
+        assert not ref.duplicated(["scenario", "profile", "state"]).any(), f"{pd_estimator}: duplicated notebook PD."
+        expanded = ref.loc[ref.index.repeat(len(DATE_BLOCK_LENGTHS))].copy()
+        expanded["block_length"] = np.tile(np.array(DATE_BLOCK_LENGTHS), len(ref))
+        pair = expanded.merge(block, on=["scenario", "profile", "state", "block_length"], how="outer", indicator=True)
+        assert (pair["_merge"] == "both").all(), f"{file_estimator}: the states or the block lengths do not match the notebook PD. Not adjusted."
+        assert pair[["pd30_wallet_low", "pd30_wallet_high"]].notna().all().all(), f"{file_estimator}: a wallet end is empty. Not adjusted."
+        gaps = {
+            "pd30_point": (pair["pd30_point"] - pair["pd_point"]).abs(),
+            "wallet low": (pair["pd30_wallet_low"] - pair["pd_low"]).abs(),
+            "wallet high": (pair["pd30_wallet_high"] - pair["pd_high"]).abs(),
+        }
+        for name, gap in gaps.items():
+            worst = pair.loc[gap.idxmax()]
+            assert float(gap.max()) <= tolerance, (
+                f"{file_estimator} / {worst['scenario']} / {worst['profile']} / {worst['state']} / L={int(worst['block_length'])}: "
+                f"{name} differs from the notebook PD by {float(gap.max()):.3e} (tolerance {tolerance:.0e}). Not adjusted."
+            )
+
+
+def attach_pd_bound_columns(frame: pd.DataFrame, bounds: pd.DataFrame, low_column: str, high_column: str) -> pd.DataFrame:
+    """Copy of ``frame`` with ``low_column`` and ``high_column`` looked up by scenario, profile and state.
+
+    ``bounds`` has columns ``scenario, profile, state, pd_low, pd_high``. Wallets in ``S7`` are set to 1
+    (the event has already happened). Every other state present in ``frame`` must appear in ``bounds``.
+    ``frame`` is not modified.
+    """
+    assert low_column not in frame.columns and high_column not in frame.columns, "The bound columns are already on the frame."
+    lookup = bounds[["scenario", "profile", "state", "pd_low", "pd_high"]].rename(columns={"pd_low": low_column, "pd_high": high_column})
+    assert not lookup.duplicated(["scenario", "profile", "state"]).any(), "Duplicated PD bound."
+    out = frame.merge(lookup, on=["scenario", "profile", "state"], how="left", validate="many_to_one")
+    assert len(out) == len(frame), "The merge changed the number of wallets."
+    s7 = out["state"].eq("S7")
+    missing = out[low_column].isna() | out[high_column].isna()
+    assert not missing.loc[~s7].any(), "A wallet outside S7 has no PD bound for its state."
+    out.loc[s7, [low_column, high_column]] = 1.0
+    return out
+
+
+def ecl_over_ead_bp(ecl_low: float, ecl_point: float, ecl_high: float, ead: float) -> tuple[float, float, float]:
+    """ECL/EAD in basis points at the low end, the point and the high end. ``ead`` is the EAD of S2-S6."""
+    values = np.array([ecl_low, ecl_point, ecl_high, ead], dtype=float)
+    assert values.shape == (4,) and np.isfinite(values).all() and ead > 0, "ECL/EAD needs a positive EAD and finite ECL."
+    scale = 1e4 / float(ead)
+    return float(ecl_low * scale), float(ecl_point * scale), float(ecl_high * scale)
+
+
+def ecl_width_ratio(block_low: float, block_high: float, wallet_low: float, wallet_high: float) -> float:
+    """Width of a date-block ECL/EAD range over the width of the wallet range. NaN when the wallet width is 0."""
+    wallet_width = float(wallet_high) - float(wallet_low)
+    block_width = float(block_high) - float(block_low)
+    if not np.isfinite(wallet_width) or not np.isfinite(block_width) or abs(wallet_width) <= 1e-9:
+        return float("nan")
+    return block_width / wallet_width
+
+
+def build_date_block_ecl_table(rows: list[dict]) -> pd.DataFrame:
+    """Long export of the ECL/EAD range. ``block_length`` is 0 on the wallet rows and 1, 3 or 5 on the date-block rows."""
+    table = pd.DataFrame(rows)
+    assert list(table.columns) == DATE_BLOCK_ECL_COLUMNS, "Export rows are not in the documented column order."
+    table["interval"] = pd.Categorical(table["interval"], categories=list(DATE_BLOCK_INTERVALS), ordered=True)
+    table["pd_estimator"] = pd.Categorical(table["pd_estimator"], categories=list(DATE_BLOCK_PD_ESTIMATORS), ordered=True)
+    table["lgd_variant"] = pd.Categorical(table["lgd_variant"], categories=list(DATE_BLOCK_LGD_VARIANTS), ordered=True)
+    table = table.sort_values(["scenario", "profile", "pd_estimator", "lgd_variant", "interval", "block_length"], kind="mergesort").reset_index(drop=True)
+    for column in ("pd_estimator", "lgd_variant", "interval"):
+        table[column] = table[column].astype(str)
+    table["block_length"] = table["block_length"].astype(int)
+    return table[DATE_BLOCK_ECL_COLUMNS]
+
+
+def validate_date_block_ecl_table(table: pd.DataFrame) -> None:
+    """Consistency checks of the date-block ECL export, before writing and after reloading."""
+    assert list(table.columns) == DATE_BLOCK_ECL_COLUMNS, "Date-block ECL export: unexpected columns."
+    key = ["scenario", "profile", "pd_estimator", "lgd_variant", "interval", "block_length"]
+    assert table[key].notna().all().all() and not table.duplicated(key).any(), "Date-block ECL export: missing or duplicated key."
+    assert set(table["pd_estimator"]) == set(DATE_BLOCK_PD_ESTIMATORS) and set(table["lgd_variant"]) == set(DATE_BLOCK_LGD_VARIANTS)
+    assert set(table["interval"]) == set(DATE_BLOCK_INTERVALS)
+    wallet = table["interval"].eq("wallet")
+    assert set(table.loc[wallet, "block_length"]) == {0} and set(table.loc[~wallet, "block_length"]) == set(DATE_BLOCK_LENGTHS)
+    values = table[["ecl_over_ead_bp_low", "ecl_over_ead_bp_point", "ecl_over_ead_bp_high"]]
+    assert values.notna().all().all() and (values >= -1e-9).all().all()
+    assert (table["ecl_over_ead_bp_low"] <= table["ecl_over_ead_bp_point"] + 1e-9).all()
+    assert (table["ecl_over_ead_bp_point"] <= table["ecl_over_ead_bp_high"] + 1e-9).all()
+    for _, block in table.groupby(["scenario", "profile", "pd_estimator", "lgd_variant"]):
+        assert len(block) == 1 + len(DATE_BLOCK_LENGTHS), "A segment is missing an interval."
+        assert np.allclose(block["ecl_over_ead_bp_point"], block["ecl_over_ead_bp_point"].iloc[0], rtol=0.0, atol=1e-9), "The point differs across intervals."
+
+
+def date_block_ecl_display(table: pd.DataFrame) -> pd.DataFrame:
+    """Wide table: the point, the wallet range, the date-block range for each L, and the width ratio of each L."""
+    validate_date_block_ecl_table(table)
+    records = []
+    for (scenario, profile, estimator, variant), block in table.groupby(["scenario", "profile", "pd_estimator", "lgd_variant"], sort=False):
+        wallet_row = block.loc[block["interval"] == "wallet"].iloc[0]
+        record = {
+            "scenario": scenario, "profile": profile, "pd_estimator": estimator, "lgd_variant": variant,
+            "point (bp)": float(wallet_row["ecl_over_ead_bp_point"]),
+            "wallet low (bp)": float(wallet_row["ecl_over_ead_bp_low"]),
+            "wallet high (bp)": float(wallet_row["ecl_over_ead_bp_high"]),
+        }
+        for length in DATE_BLOCK_LENGTHS:
+            row = block.loc[(block["interval"] == "date_block") & (block["block_length"] == length)].iloc[0]
+            record[f"L={length} low (bp)"] = float(row["ecl_over_ead_bp_low"])
+            record[f"L={length} high (bp)"] = float(row["ecl_over_ead_bp_high"])
+            record[f"L={length} width ratio"] = ecl_width_ratio(row["ecl_over_ead_bp_low"], row["ecl_over_ead_bp_high"], wallet_row["ecl_over_ead_bp_low"], wallet_row["ecl_over_ead_bp_high"])
+        records.append(record)
+    return pd.DataFrame(records).set_index(["scenario", "profile", "pd_estimator", "lgd_variant"])
+
+
+def write_checked_csv(table: pd.DataFrame, output_path: Path) -> pd.DataFrame:
+    """Write an extension export and return it read back with exact float parsing (same convention as ``write_extension_csv``)."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        table.to_csv(output_path, index=False)
+        return pd.read_csv(output_path, float_precision="round_trip")
+    except OSError as exc:
+        raise OSError(f"Failed to write or reload {output_path.resolve()}: {exc}") from exc
+
+
+date_block_ci = pd.read_csv(DATE_BLOCK_CI_PATH, float_precision="round_trip") if DATE_BLOCK_CI_PATH.exists() else None
+if date_block_ci is None:
+    print(f"The date-block sensitivity is skipped: {DATE_BLOCK_CI_PATH.name} not found (notebook 02, Section 17.8, writes it).")
+else:
+    validate_date_block_ci(date_block_ci)
+    assert set(date_block_ci["scenario"]) == set(SCENARIOS) and set(date_block_ci["profile"]) == set(PROFILES), "Date-block export: unexpected scenario or profile."
+    notebook_pd_rows = []
+    for estimator in DATE_BLOCK_PD_ESTIMATORS:
+        for segment in SEGMENTS:
+            cred_table = CREDIBILITY_SEGMENTS[estimator][segment]["table"]
+            for state in DATE_BLOCK_STATES:
+                notebook_pd_rows.append(
+                    {"scenario": segment[0], "profile": segment[1], "state": state, "pd_estimator": estimator,
+                     "pd_point": float(cred_table.loc[state, "pd30_cred"]), "pd_low": float(cred_table.loc[state, "pd30_cred_lo"]), "pd_high": float(cred_table.loc[state, "pd30_cred_hi"])}
+                )  # fmt: skip
+    assert_date_block_matches_notebook_pd(date_block_ci, pd.DataFrame(notebook_pd_rows), tolerance=1e-9)
+    print("Date-block point and wallet ends equal the notebook PD of both credibility estimators, state by state (tolerance 1e-9). The empirical rows of the file are not compared.")
+
+    export_rows: list[dict] = []
+    for estimator in DATE_BLOCK_PD_ESTIMATORS:
+        file_estimator = next(name for name, mapped in DATE_BLOCK_PD_MAP.items() if mapped == estimator)
+        point_column = PD_ESTIMATORS[estimator]
+        for variant in DATE_BLOCK_LGD_VARIANTS:
+            wallet_bounds = ecl_from_pd_bounds(valuation, lgd[variant], PD_BOUND_COLUMNS[estimator])
+            previous = ranges[(estimator, variant)]
+            for column in ("ecl_s2_s6_low", "ecl_s2_s6_point", "ecl_s2_s6_high", "ead_s2_s6"):
+                assert np.allclose(wallet_bounds[column], previous[column], rtol=0.0, atol=1e-6), f"{estimator}/{variant}: the wallet ECL differs from Section 7.1."
+            by_length = {}
+            for length in DATE_BLOCK_LENGTHS:
+                slice_ = date_block_ci.loc[(date_block_ci["estimator"] == file_estimator) & (date_block_ci["block_length"] == length), ["scenario", "profile", "state", "pd30_block_low", "pd30_block_high"]]
+                bounds = slice_.rename(columns={"pd30_block_low": "pd_low", "pd30_block_high": "pd_high"})
+                work = attach_pd_bound_columns(valuation, bounds, "_date_block_pd_low", "_date_block_pd_high")
+                by_length[length] = ecl_from_pd_bounds(work, lgd[variant], ("_date_block_pd_low", point_column, "_date_block_pd_high"))
+            for segment in SEGMENTS:
+                ead = float(wallet_bounds.loc[segment, "ead_s2_s6"])
+                low_bp, point_bp, high_bp = ecl_over_ead_bp(
+                    float(wallet_bounds.loc[segment, "ecl_s2_s6_low"]), float(wallet_bounds.loc[segment, "ecl_s2_s6_point"]), float(wallet_bounds.loc[segment, "ecl_s2_s6_high"]), ead
+                )
+                main_bp = 1e4 * float(main_tables[(estimator, variant)].loc[(segment[0], segment[1], "S2-S6"), "ecl_over_ead"])
+                assert abs(point_bp - main_bp) <= 1e-6, f"{estimator}/{variant}/{segment_name(segment)}: point ECL/EAD differs from the table above by {abs(point_bp - main_bp):.3e} bp."
+                export_rows.append(
+                    {"scenario": segment[0], "profile": segment[1], "pd_estimator": estimator, "lgd_variant": variant, "interval": "wallet", "block_length": 0,
+                     "ecl_over_ead_bp_low": low_bp, "ecl_over_ead_bp_point": point_bp, "ecl_over_ead_bp_high": high_bp}
+                )  # fmt: skip
+                for length in DATE_BLOCK_LENGTHS:
+                    block_row = by_length[length].loc[segment]
+                    block_low, block_point, block_high = ecl_over_ead_bp(float(block_row["ecl_s2_s6_low"]), float(block_row["ecl_s2_s6_point"]), float(block_row["ecl_s2_s6_high"]), float(block_row["ead_s2_s6"]))
+                    assert abs(block_point - point_bp) <= 1e-6, f"{estimator}/{variant}/L={length}: the date-block point differs from the wallet point."
+                    export_rows.append(
+                        {"scenario": segment[0], "profile": segment[1], "pd_estimator": estimator, "lgd_variant": variant, "interval": "date_block", "block_length": length,
+                         "ecl_over_ead_bp_low": block_low, "ecl_over_ead_bp_point": block_point, "ecl_over_ead_bp_high": block_high}
+                    )  # fmt: skip
+    date_block_ecl = build_date_block_ecl_table(export_rows)
+    validate_date_block_ecl_table(date_block_ecl)
+    date_block_reloaded = write_checked_csv(date_block_ecl, ECL_DATE_BLOCK_EXPORT_PATH)
+    pd.testing.assert_frame_equal(date_block_reloaded, date_block_ecl, check_dtype=False, rtol=0, atol=0)
+    validate_date_block_ecl_table(date_block_reloaded)
+    print(
+        f"Export written (manual notebook export, NOT for production):\n  {ECL_DATE_BLOCK_EXPORT_PATH.resolve()}  "
+        f"({len(date_block_ecl)} rows = {len(SEGMENTS)} segments x {len(DATE_BLOCK_PD_ESTIMATORS)} credibility estimators x {len(DATE_BLOCK_LGD_VARIANTS)} LGD "
+        f"x {1 + len(DATE_BLOCK_LENGTHS)} intervals); round trip OK"
+    )
+    date_block_view = date_block_ecl_display(date_block_ecl)
+    print("ECL/EAD of S2-S6 (bp) at the point, at the wallet ends and at the date-block ends. The width ratio is the date-block width over the wallet width (empty when the wallet width is 0):")
+    display(date_block_view.style.format("{:.3f}", na_rep="-"))
+
+# %% [markdown]
+# **Reading of the date-block sensitivity (full run).** The point and the wallet ends of the two credibility estimators match the PD of this notebook, state by state, and the wallet ECL/EAD matches the table of Section 8.5. `k=3000` is the common-$k$ estimator and `BS_wallets` the wallets-as-periods one. Figures are ECL/EAD of `S2`-`S6` in basis points. The width ratio is the date-block width over the wallet width.
+#
+# - **Where the LGD is zero, the range is zero.** LGD1 is 0 for baseline B and for both profiles in stress, at the point and at every end, so the width ratio is not defined there. The only positive LGD1 is baseline A: 0.552 bp with the common-$k$ estimator (wallet range 0.316 to 0.858; date-block ranges 0.179 to 1.477, 0.195 to 1.134 and 0.234 to 0.982 for $L = 1, 3, 5$; ratios 2.39, 1.73 and 1.38) and 0.539 bp with the wallets estimator (wallet 0.284 to 0.867; date-block 0.172 to 1.410, 0.189 to 1.127 and 0.224 to 0.964; ratios 2.12, 1.61 and 1.27).
+# - **Every defined ratio is above 1.** The smallest is 1.27 (baseline A, wallets estimator, LGD1, $L = 5$) and the largest is 15.94 (stress A, common-$k$ estimator, LGD2, $L = 5$). On the pre-registered reading, the wallet interval understates the uncertainty that comes from the common component in every cell where the ratio is defined. The ratio of LGD2 stays within 0.17 of the ratio of LGD3 in every cell, so the lines below are LGD3 and the same statement covers LGD2.
+# - **LGD3, baseline.** Profile A: 0.231 bp (common $k$; wallet 0.130 to 0.361) and 0.225 bp (wallets; 0.117 to 0.365). Date-block ranges, common $k$ then wallets: $L = 1$ gives 0.068 to 0.620 and 0.066 to 0.590 (ratios 2.40 and 2.11); $L = 3$ gives 0.077 to 0.474 and 0.075 to 0.472 (1.72 and 1.60); $L = 5$ gives 0.092 to 0.424 and 0.088 to 0.411 (1.44 and 1.30). Profile B: 0.014 bp (wallet 0.008 to 0.021) and 0.012 bp (0.005 to 0.021). Date-block, common $k$ then wallets: $L = 1$ gives 0.004 to 0.048 and 0.004 to 0.042 (ratios 3.36 and 2.39); $L = 3$ gives 0.004 to 0.038 and 0.005 to 0.036 (2.60 and 1.99); $L = 5$ gives 0.005 to 0.033 and 0.005 to 0.031 (2.19 and 1.65).
+# - **LGD3, stress.** Profile A: 19.580 bp (common $k$; wallet 17.908 to 21.292) and 21.535 bp (wallets; 19.604 to 23.438). The date-block range is about fifteen times as wide and moves little with $L$. Common $k$: 2.632 to 54.765, 1.071 to 54.641 and 1.180 to 55.019 (ratios 15.41, 15.83 and 15.91). Wallets: 2.700 to 57.668, 1.089 to 58.407 and 1.232 to 58.234 (14.34, 14.95 and 14.87). Profile B: 0.053 bp (wallet 0.048 to 0.059) and 0.085 bp (0.063 to 0.110). Common $k$: 0.006 to 0.163, 0.003 to 0.157 and 0.002 to 0.152 (ratios 13.61, 13.45 and 13.00). Wallets: 0.006 to 0.215, 0.002 to 0.206 and 0.002 to 0.199 (4.42, 4.32 and 4.18). The wallets estimator already has the wider wallet range in stress B, which is why its ratio is smaller; the date-block range itself is of the same order for both estimators.
+# - **What the grid shows, and what it does not.** In the baseline the ratio falls as $L$ goes from 1 to 5 and stays above 1. In stress A it stays near 15 for all three $L$ and both estimators: with the arrivals concentrated on few days, drawing longer blocks does not narrow the range. The low end of stress A falls to about 1 bp and the high end rises to about 55 bp (common $k$, LGD3), against a wallet range of 17.9 to 21.3 around the point 19.6. This is a range obtained by setting every state to its PD end at once, with the LGD held fixed. It is not a confidence interval of the ECL. Thirty intervals give 10 blocks of 3 and 6 of 5, a replicate cannot produce a day worse than the days already observed, and $L$ is not chosen.
 
 # %% [markdown]
 # ### 8.6 Sensitivity: LGD2 and LGD3 to the GPD shape $\xi$
