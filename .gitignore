@@ -41,3 +41,6 @@ data/sample/*
 CLAUDE.md
 docs/internal/
 .claude/
+
+# Decision log (internal: kept on disk, not published)
+docs/decisions.md
