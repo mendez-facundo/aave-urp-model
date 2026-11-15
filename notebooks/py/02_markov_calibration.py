@@ -121,6 +121,15 @@ pd.set_option("display.max_columns", 50)
 pd.set_option("display.max_colwidth", 80)
 
 # --- Paths and development mode (Section 2 and Section 18) ----------------------------------------
+REPO_ROOT = Path("..").resolve()  # the notebooks run from notebooks/
+
+
+def repo_relative(path: Path) -> str:
+    """Path relative to the repository root, for messages (the outputs carry no machine-specific prefix)."""
+    resolved = Path(path).resolve()
+    return resolved.relative_to(REPO_ROOT).as_posix() if resolved.is_relative_to(REPO_ROOT) else Path(path).as_posix()
+
+
 RAW_DATA_DIR = Path(os.environ.get("MARKOV_RAW_DATA_DIR", "../data/01_raw"))
 SAMPLE_DATA_DIR = Path("../data/sample")
 IS_SAMPLE_RUN = RAW_DATA_DIR.resolve() == SAMPLE_DATA_DIR.resolve()
@@ -342,8 +351,8 @@ def load_positions(scenario_dir: Path, scenario_key: str) -> pd.DataFrame:
     return positions
 
 
-print(f"RAW_DATA_DIR = {RAW_DATA_DIR.resolve()}  (sample run: {IS_SAMPLE_RUN})")
-print(f"INTERIM_DATA_DIR = {INTERIM_DATA_DIR.resolve()}")
+print(f"RAW_DATA_DIR = {repo_relative(RAW_DATA_DIR)}  (sample run: {IS_SAMPLE_RUN})")
+print(f"INTERIM_DATA_DIR = {repo_relative(INTERIM_DATA_DIR)}")
 
 positions_by_scenario: dict[str, pd.DataFrame] = {}
 for scenario_key, scenario_label in SCENARIO_KEYS:
@@ -2722,7 +2731,7 @@ leavers_part = pd.DataFrame(
     {
         "scenario": leavers["scenario"], "user_id": leavers["user_id"], "followed_final_state": leavers["followed_state"],
         "followed_event_date": day_index_to_date(leavers["scenario"], leavers["followed_day"]),
-        "followed_s7_trigger": leavers["trigger"].replace({"": np.nan}).where(leavers["outcome"] == "S7"), "filter_exit_cause": leavers["filter_exit_cause"],
+        "followed_s7_trigger": leavers["trigger"].mask(leavers["trigger"] == "").where(leavers["outcome"] == "S7"), "filter_exit_cause": leavers["filter_exit_cause"],
     }
 )  # fmt: skip
 followed_export_df = pd.concat([stayers_part, leavers_part], ignore_index=True)
@@ -3207,7 +3216,7 @@ fig, axes = plt.subplots(len(SCENARIO_KEYS), len(PROFILE_KEYS), figsize=(12, 7.5
 for row_idx, (scenario_key, scenario_label) in enumerate(SCENARIO_KEYS):
     for col_idx, profile in enumerate(PROFILE_KEYS):
         ax = axes[row_idx, col_idx]
-        block = data_sufficiency.loc[(scenario_label, profile)].reindex(TRANSIENT_STATES)
+        block = data_sufficiency.xs((scenario_label, profile), level=["scenario", "credibility_class"]).reindex(TRANSIENT_STATES)
         for position, available in zip(positions, block["n"]):
             if available > 0:
                 ax.bar(position - bar_width / 2, available, bar_width, color=SERIES_BLUE)
@@ -3247,7 +3256,7 @@ plt.show()
 print("\nReading of the table (A and B segments):")
 for scenario_key, scenario_label in SCENARIO_KEYS:
     for profile in PROFILE_KEYS:
-        block = data_sufficiency.loc[(scenario_label, profile)]
+        block = data_sufficiency.xs((scenario_label, profile), level=["scenario", "credibility_class"])
         observed = block.loc[block["n"] > 0]
         zero_rows = list(observed.index[observed["to_s7"] == 0])
         short_rows = list(observed.index[observed["n_over_required"] < 1.0])
@@ -6219,7 +6228,7 @@ busiest = (
 )  # fmt: skip
 arrival_periods["busiest calibration day (arrivals)"] = busiest["max"]
 arrival_periods["busiest calibration day (date)"] = [
-    (DAY0_DATE[scenario_key] + pd.Timedelta(days=int(index[3]))).strftime(DATE_FORMAT) for index, scenario_key in zip(busiest["idxmax"], busiest.index.get_level_values(1))
+    (DAY0_DATE[scenario_key] + pd.Timedelta(int(index[3]), unit="D")).strftime(DATE_FORMAT) for index, scenario_key in zip(busiest["idxmax"], busiest.index.get_level_values(1))
 ]
 print("First arrivals at S7 and S1 of the chain (all wallets of each segment, labels up to s) by period; the busiest day of the calibration window is the day with most arrivals:")
 display(arrival_periods)
@@ -6876,8 +6885,8 @@ exit_file = cohorts_reloaded.loc[cohorts_reloaded["cohort"] == "day1"].groupby([
 pd.testing.assert_series_equal(exit_memory.sort_index(), exit_file.sort_index(), check_names=False)
 
 print("Exports written (manual notebook export, NOT for production):")
-print(f"  segment params: {SEGMENT_EXPORT_PATH.resolve()}  ({len(segment_params_df)} rows)")
-print(f"  wallet cohorts: {COHORT_EXPORT_PATH.resolve()}  ({len(cohorts_df):,} rows)")
+print(f"  segment params: {repo_relative(SEGMENT_EXPORT_PATH)}  ({len(segment_params_df)} rows)")
+print(f"  wallet cohorts: {repo_relative(COHORT_EXPORT_PATH)}  ({len(cohorts_df):,} rows)")
 print(f"  round trip OK: max |gap| in P^30 and intervals = {max_gap:.2e}; exit_reason counts identical")
 print("\nSegment parameters (first rows):")
 display(segment_params_df.head(14).round(6))
@@ -6952,7 +6961,7 @@ credibility_reloaded = write_csv_exact(credibility_export_df, CREDIBILITY_EXPORT
 pd.testing.assert_frame_equal(credibility_reloaded, credibility_export_df, check_dtype=False, rtol=0, atol=0)
 validate_credibility_table(credibility_reloaded)
 
-print(f"  credibility: {CREDIBILITY_EXPORT_PATH.resolve()}  ({len(credibility_export_df)} rows; k source '{SELECTED_K_SOURCE}'; exact round trip OK)")
+print(f"  credibility: {repo_relative(CREDIBILITY_EXPORT_PATH)}  ({len(credibility_export_df)} rows; k source '{SELECTED_K_SOURCE}'; exact round trip OK)")
 print("Credibility export (first rows):")
 display(credibility_export_df.head(10).round(6))
 
@@ -6982,7 +6991,7 @@ validate_credibility_wallets_table(credibility_wallets_reloaded)
 # the production file is the one written above, unchanged
 pd.testing.assert_frame_equal(pd.read_csv(CREDIBILITY_EXPORT_PATH, float_precision="round_trip"), credibility_export_df, check_dtype=False, rtol=0, atol=0)
 
-print(f"  credibility (wallets as periods, sensitivity): {CREDIBILITY_WALLETS_EXPORT_PATH.resolve()}  ({len(credibility_wallets_export_df)} rows; k source 'bs_wallets'; exact round trip OK)")
+print(f"  credibility (wallets as periods, sensitivity): {repo_relative(CREDIBILITY_WALLETS_EXPORT_PATH)}  ({len(credibility_wallets_export_df)} rows; k source 'bs_wallets'; exact round trip OK)")
 print("Sensitivity export (first rows):")
 display(credibility_wallets_export_df.head(10).round(6))
 
@@ -6996,8 +7005,8 @@ for table, path in ((liquidation_observations_df, LIQUIDATION_OBS_EXPORT_PATH), 
     pd.testing.assert_frame_equal(reloaded, table, check_dtype=False, rtol=0, atol=0)
 assert list(liquidation_observations_df.columns) == LIQUIDATION_OBS_COLUMNS
 assert list(liquidation_daily_risk_df.columns) == ["scenario", "date", "group", "wallets_at_risk", "wallets_liquidated"]
-print(f"  liquidation observations: {LIQUIDATION_OBS_EXPORT_PATH.resolve()}  ({len(liquidation_observations_df):,} rows; exact round trip OK)")
-print(f"  liquidation daily risk: {LIQUIDATION_RISK_EXPORT_PATH.resolve()}  ({len(liquidation_daily_risk_df):,} rows; exact round trip OK)")
+print(f"  liquidation observations: {repo_relative(LIQUIDATION_OBS_EXPORT_PATH)}  ({len(liquidation_observations_df):,} rows; exact round trip OK)")
+print(f"  liquidation daily risk: {repo_relative(LIQUIDATION_RISK_EXPORT_PATH)}  ({len(liquidation_daily_risk_df):,} rows; exact round trip OK)")
 
 # %% [markdown]
 # **7. `markov_partial_liquidations_not_for_prod.csv` (Section 9.5).** One row per scenario, wallet and day with a `liquidationCall` dated in $[t-60, t-1]$ (the collateral groups of file 5 added up). Columns (`PARTIAL_LIQ_COLUMNS`): the key (`scenario`, `date`, `user_id`); the day's calls (`n_calls`, `n_groups`, `seized_usd`, `covered_usd`); the snapshots of $d$ and $d+1$ (`has_before`, `has_after`, `debt_before`, `collateral_before`, `hf_before`, `debt_after`, `collateral_after`, `hf_after`, `lb_w_after`) and `profile_ab_before`; `covered_share` (= `covered_usd` / `debt_before`); `position_after` (`closed`, `open_cd_ge_1_plus_lb`, `open_cd_between_1_and_1_plus_lb`, `open_cd_lt_1`, or `no_snapshot_before` where the wallet has no snapshot on $d$), `still_eligible_after` (open with $HF \le 1$ on $d+1$); `uncovered_flag`, `uncovered_usd` (the rule of Section 9.4 at wallet level) and `uncovered_before` (`collateral_before` $<$ `debt_before`); and the sequence of the wallet's liquidation dates inside the window (`n_liq_dates_wallet`, `liq_date_rank`, `next_liq_date`, `days_to_next_liq`, `followed_by_liq`, `days_to_window_end`). The follow-up fields are right-truncated at $t-1$. It is a description of the observed positions, not an estimate; `validate_partial_liquidation_table` checks it before the write and after the exact round trip, and the written file is compared with the table of file 5.
@@ -7016,7 +7025,7 @@ assert len(observation_keys) == len(partial_liquidations_reloaded), "Wallet-days
 by_wallet_day = liquidation_observations_df.groupby(["scenario", "date", "user_id"], sort=False)[["n_calls", "covered_usd", "seized_usd"]].sum()
 file7_by_wallet_day = partial_liquidations_reloaded.set_index(["scenario", "date", "user_id"])[["n_calls", "covered_usd", "seized_usd"]]
 pd.testing.assert_frame_equal(file7_by_wallet_day.sort_index(), by_wallet_day.sort_index(), check_dtype=False, rtol=1e-12, atol=1e-6)
-print(f"  partial liquidations: {PARTIAL_LIQ_EXPORT_PATH.resolve()}  ({len(partial_liquidations_reloaded):,} rows; exact round trip OK)")
+print(f"  partial liquidations: {repo_relative(PARTIAL_LIQ_EXPORT_PATH)}  ({len(partial_liquidations_reloaded):,} rows; exact round trip OK)")
 
 # %% [markdown]
 # **8. `markov_event_scores_not_for_prod.csv` (Section 17.6).** Long format, one row per scope, event and estimator (`row_type = score`) or pair of estimators (`row_type = paired_difference`). Columns (`EVENT_SCORE_COLUMNS`): `scenario` and `profile` (`all` for the aggregate of the four segments), `event` (`S7`, `S1`), `row_type`, `estimator` (`empirical`, `k=3000`, `BS_wallets`, or "first minus second" for a pair), `n_transitions` (evaluation transitions of 17.2), `n_events` (observed arrivals at the event among them), `expected` (sum of the predicted probabilities; for a pair, the difference), `mean_log_score` and `mean_brier` (mean per transition; for a pair, the difference) and `se_log_score` and `se_brier` (standard errors of those means from the paired wallet bootstrap of 17.6). It is a description of the one-day evaluation of 17.2 for the two events, not an estimate used downstream.
@@ -7076,8 +7085,8 @@ validate_calibration_30d(calibration_30d_df)
 calibration_30d_reloaded = write_csv_exact(calibration_30d_df, CALIBRATION_30D_EXPORT_PATH)
 pd.testing.assert_frame_equal(calibration_30d_reloaded, calibration_30d_df, check_dtype=False, rtol=0, atol=0)
 validate_calibration_30d(calibration_30d_reloaded)
-print(f"  event scores: {EVENT_SCORES_EXPORT_PATH.resolve()}  ({len(event_scores_reloaded)} rows; exact round trip OK)")
-print(f"  calibration at 30 days: {CALIBRATION_30D_EXPORT_PATH.resolve()}  ({len(calibration_30d_reloaded):,} rows; exact round trip OK)")
+print(f"  event scores: {repo_relative(EVENT_SCORES_EXPORT_PATH)}  ({len(event_scores_reloaded)} rows; exact round trip OK)")
+print(f"  calibration at 30 days: {repo_relative(CALIBRATION_30D_EXPORT_PATH)}  ({len(calibration_30d_reloaded):,} rows; exact round trip OK)")
 
 
 def validate_date_block_ci(table: pd.DataFrame) -> None:
@@ -7104,7 +7113,7 @@ validate_date_block_ci(date_block_ci_df)
 date_block_reloaded = write_csv_exact(date_block_ci_df, DATE_BLOCK_EXPORT_PATH)
 pd.testing.assert_frame_equal(date_block_reloaded, date_block_ci_df, check_dtype=False, rtol=0, atol=0)
 validate_date_block_ci(date_block_reloaded)
-print(f"  date-block intervals: {DATE_BLOCK_EXPORT_PATH.resolve()}  ({len(date_block_reloaded)} rows; exact round trip OK)")
+print(f"  date-block intervals: {repo_relative(DATE_BLOCK_EXPORT_PATH)}  ({len(date_block_reloaded)} rows; exact round trip OK)")
 
 # %% [markdown]
 # ## 19. Results summary

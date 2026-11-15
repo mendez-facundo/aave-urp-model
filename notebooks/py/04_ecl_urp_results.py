@@ -82,6 +82,15 @@ pd.set_option("display.max_columns", 60)
 pd.set_option("display.width", 220)
 pd.set_option("display.max_colwidth", 80)
 
+REPO_ROOT = Path("..").resolve()  # the notebooks run from notebooks/
+
+
+def repo_relative(path: Path) -> str:
+    """Path relative to the repository root, for messages (the outputs carry no machine-specific prefix)."""
+    resolved = Path(path).resolve()
+    return resolved.relative_to(REPO_ROOT).as_posix() if resolved.is_relative_to(REPO_ROOT) else Path(path).as_posix()
+
+
 INTERIM_DATA_DIR = Path(os.environ.get("ECL_INTERIM_DATA_DIR", "../data/02_interim"))
 SEGMENT_PARAMS_PATH = INTERIM_DATA_DIR / "markov_segment_params_not_for_prod.csv"
 COHORTS_PATH = INTERIM_DATA_DIR / "markov_wallet_cohorts_not_for_prod.csv"
@@ -1216,7 +1225,7 @@ else:
     baseline_rows = horizon.xs(SCENARIOS[0], level="scenario")
     outside_baseline = baseline_rows.index[(baseline_rows["chain"] == "outside") | (baseline_rows["followed"] == "outside")]
     stress_rows = horizon.xs(SCENARIOS[1], level="scenario")
-    stress_a_s7 = horizon.loc[("S7", SCENARIOS[1], "A")]
+    stress_a_s7 = horizon.xs(("S7", SCENARIOS[1], "A"), level=["event", "scenario", "profile"])
     at_25 = calibration_30d.loc[
         (calibration_30d["cohort_rule"] == "pre_registered") & (calibration_30d["scenario"] == SCENARIOS[1]) & (calibration_30d["profile"] == "A")
         & (calibration_30d["estimator"] == "empirical") & (calibration_30d["event"] == "S7") & (calibration_30d["outcome"] == "chain") & (calibration_30d["tau"] == 25),
@@ -1345,7 +1354,7 @@ else:
     liquidation_dates = pd.to_datetime(partial_liquidations["date"])
     valuation_timestamp = partial_liquidations["scenario"].map(lambda s: pd.Timestamp(VALUATION_DATE[s]))
     assert (liquidation_dates < valuation_timestamp).all(), "A liquidation event of the partial liquidation table is dated t or later."  # events dated at most t - 1: the snapshot of d + 1 is at most t
-    assert (liquidation_dates >= valuation_timestamp - pd.Timedelta(days=60)).all(), "A liquidation event is dated before t - 60."
+    assert (liquidation_dates >= valuation_timestamp - pd.Timedelta(60, unit="D")).all(), "A liquidation event is dated before t - 60."
     partial_summary = summarise_partial_liquidations(partial_liquidations)
     print("Liquidation calls dated before t (at most t - 1), by scenario: covered share, calls and position on d+1, from the snapshots of d and d+1 (daily resolution)")
     display(
@@ -2586,7 +2595,7 @@ else:
     pd.testing.assert_frame_equal(date_block_reloaded, date_block_ecl, check_dtype=False, rtol=0, atol=0)
     validate_date_block_ecl_table(date_block_reloaded)
     print(
-        f"Export written (manual notebook export, NOT for production):\n  {ECL_DATE_BLOCK_EXPORT_PATH.resolve()}  "
+        f"Export written (manual notebook export, NOT for production):\n  {repo_relative(ECL_DATE_BLOCK_EXPORT_PATH)}  "
         f"({len(date_block_ecl)} rows = {len(SEGMENTS)} segments x {len(DATE_BLOCK_PD_ESTIMATORS)} credibility estimators x {len(DATE_BLOCK_LGD_VARIANTS)} LGD "
         f"x {1 + len(DATE_BLOCK_LENGTHS)} intervals); round trip OK"
     )
@@ -3580,7 +3589,7 @@ else:
     pd.testing.assert_frame_equal(gjr_export_reloaded, gjr_export_table, check_dtype=False, rtol=0, atol=0)
     validate_gjr_export_table(gjr_export_reloaded)
     print("Export written (manual notebook export, NOT for production):")
-    print(f"  {ECL_GJR_UNI_EXPORT_PATH.resolve()}  ({len(gjr_export_table)} rows = {len(SEGMENTS)} segments x {len(CREDIBILITY_ESTIMATORS)} credibility estimators x {len(GJR_MODELS)} variance models x {len(GJR_EXPORT_LINES)} lines); round trip OK")
+    print(f"  {repo_relative(ECL_GJR_UNI_EXPORT_PATH)}  ({len(gjr_export_table)} rows = {len(SEGMENTS)} segments x {len(CREDIBILITY_ESTIMATORS)} credibility estimators x {len(GJR_MODELS)} variance models x {len(GJR_EXPORT_LINES)} lines); round trip OK")
 
 # %% [markdown]
 # **Reading of A.11 (full-data run; the wording follows the pre-registered rule above).** Profile A holds no UNI, so its LGD3 and its ECL/EAD do not change at all (asserted, exactly). The change is in profile B, and it comes from the wallets that hold UNI: 18 of the 300 wallets of B in `S2`-`S6` in the baseline (8.4% of its EAD, 4.6% of its collateral) and 34 of 353 in stress (22.8% of its EAD, 15.7% of its collateral).
@@ -3914,7 +3923,7 @@ common_params_reloaded = write_extension_csv(common_params_export, ECL_COMMON_PA
 pd.testing.assert_frame_equal(common_params_reloaded, common_params_export, check_dtype=False, rtol=0, atol=0)
 validate_common_params_export(common_params_reloaded)
 print("Export written (manual notebook export, NOT for production):")
-print(f"  {ECL_COMMON_PARAMS_EXPORT_PATH.resolve()}  ({len(common_params_export)} rows); round trip OK; observed rows equal the main tables of Section 8.1")
+print(f"  {repo_relative(ECL_COMMON_PARAMS_EXPORT_PATH)}  ({len(common_params_export)} rows); round trip OK; observed rows equal the main tables of Section 8.1")
 
 # %% [markdown]
 # **Reading of A.12 (full-data run; figures with the common-$k$ credibility PD, the wallets estimator in brackets).**
@@ -4007,7 +4016,7 @@ for variant in VARIANT_ORDER:
         assert gap <= 1e-9, f"{variant} {segment}: ECL recomputed from wallets differs from the file by {gap:.2e}."
 
 print("Export written (manual notebook export, NOT for production):")
-print(f"  {ECL_EXPORT_PATH.resolve()}  ({len(export_table)} rows = {len(SEGMENTS)} segments x {len(VARIANT_ORDER)} variants x {len(LINE_ORDER)} lines)")
+print(f"  {repo_relative(ECL_EXPORT_PATH)}  ({len(export_table)} rows = {len(SEGMENTS)} segments x {len(VARIANT_ORDER)} variants x {len(LINE_ORDER)} lines)")
 print(f"  round trip OK: file equals the in-memory table exactly; max relative gap of ECL totals vs wallet-level = {max_gap:.2e}")
 display(export_reloaded.loc[export_reloaded["variant"].isin(["V1"]) & export_reloaded["state"].isin(["S2-S6", "S7", "ALL"])].round(8))
 
@@ -4130,7 +4139,7 @@ pd.testing.assert_frame_equal(main_export_reloaded.iloc[: len(base_main_export_t
 assert (main_export_reloaded.iloc[len(base_main_export_table):]["pd_estimator"] == WALLETS_ESTIMATOR).all(), "Rows after the first two estimators must be the wallets rows."
 
 print("Export written (manual notebook export, NOT for production):")
-print(f"  {ECL_MAIN_EXPORT_PATH.resolve()}  ({len(main_export_table)} rows = {len(SEGMENTS)} segments x {len(EXPORT_ESTIMATORS)} PD estimators x {len(MAIN_EXPORT_VARIANTS)} LGD alternatives x {len(LINE_ORDER)} lines)")
+print(f"  {repo_relative(ECL_MAIN_EXPORT_PATH)}  ({len(main_export_table)} rows = {len(SEGMENTS)} segments x {len(EXPORT_ESTIMATORS)} PD estimators x {len(MAIN_EXPORT_VARIANTS)} LGD alternatives x {len(LINE_ORDER)} lines)")
 print(f"  round trip OK: file equals the in-memory table exactly; max relative gap of ECL totals vs wallet-level = {main_max_gap:.2e}; rows of V1 and V1t with the empirical PD equal those of {ECL_EXPORT_PATH.name}")
 for estimator in CREDIBILITY_ESTIMATORS:
     print(f"\nRows of pd_estimator = {estimator} (S2-S6 and ALL):")
@@ -4193,6 +4202,6 @@ tau_export_reloaded = write_csv_exact(tau_export_table, ECL_LGD3_TAU_EXPORT_PATH
 pd.testing.assert_frame_equal(tau_export_reloaded, tau_export_table, check_dtype=False, rtol=0, atol=0)
 validate_tau_export_table(tau_export_reloaded)
 print("Export written (manual notebook export, NOT for production):")
-print(f"  {ECL_LGD3_TAU_EXPORT_PATH.resolve()}  ({len(tau_export_table)} rows = {len(SEGMENTS)} segments x {len(CREDIBILITY_ESTIMATORS)} credibility estimators x {len(TAU_EXPORT_LINES)} lines); round trip OK; LGD3 columns equal the V7t rows of {ECL_MAIN_EXPORT_PATH.name}")
+print(f"  {repo_relative(ECL_LGD3_TAU_EXPORT_PATH)}  ({len(tau_export_table)} rows = {len(SEGMENTS)} segments x {len(CREDIBILITY_ESTIMATORS)} credibility estimators x {len(TAU_EXPORT_LINES)} lines); round trip OK; LGD3 columns equal the V7t rows of {ECL_MAIN_EXPORT_PATH.name}")
 display(tau_export_reloaded.loc[tau_export_reloaded["state"] == "S2-S6"].round(6))
 

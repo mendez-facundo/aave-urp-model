@@ -106,6 +106,15 @@ plt.rcParams.update(
 pd.set_option("display.max_columns", 50)
 pd.set_option("display.width", 200)
 
+REPO_ROOT = Path("..").resolve()  # the notebooks run from notebooks/
+
+
+def repo_relative(path: Path) -> str:
+    """Path relative to the repository root, for messages (the outputs carry no machine-specific prefix)."""
+    resolved = Path(path).resolve()
+    return resolved.relative_to(REPO_ROOT).as_posix() if resolved.is_relative_to(REPO_ROOT) else Path(path).as_posix()
+
+
 RAW_DATA_DIR = Path("../data/01_raw")
 SCENARIO_DIRS: list[str] = ["baseline_mar2024", "stress_aug2024"]
 SCENARIO_KEY: dict[str, str] = {
@@ -239,7 +248,7 @@ close_prices: dict[str, dict[str, pd.Series]] = {}
 for folder_name in SCENARIO_DIRS:
     scenario_key = SCENARIO_KEY[folder_name]
     scenario_dir = RAW_DATA_DIR / folder_name
-    print(f"[{scenario_key}] {scenario_dir.resolve()}")
+    print(f"[{scenario_key}] {repo_relative(scenario_dir)}")
     close_prices[scenario_key] = load_close_prices(scenario_dir, ASSETS)
 
 price_coverage_df = pd.DataFrame(
@@ -4813,7 +4822,7 @@ def export_shock_table(shocks: pd.DataFrame, output_path: Path) -> pd.DataFrame:
     try:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         if output_path.exists():
-            logger.info("Overwriting existing notebook dump %s", output_path.resolve())
+            logger.info("Overwriting existing notebook dump %s", repo_relative(output_path))
         shocks.to_csv(output_path, index=False)
         reloaded = pd.read_csv(output_path, float_precision="round_trip")
     except OSError as exc:
@@ -4831,7 +4840,7 @@ validate_shock_table(evt_shocks_export_df)
 evt_shocks_reloaded_df = export_shock_table(evt_shocks_export_df, EVT_SHOCKS_EXPORT_PATH)
 logger.info(
     "ES %s collateral shocks written to %s (%d rows; manual notebook dump, NOT for production)",
-    CONFIDENCE_LEVEL, EVT_SHOCKS_EXPORT_PATH.resolve(), len(evt_shocks_reloaded_df),
+    CONFIDENCE_LEVEL, repo_relative(EVT_SHOCKS_EXPORT_PATH), len(evt_shocks_reloaded_df),
 )
 
 display(
@@ -5002,7 +5011,7 @@ validate_shock_grid_table(evt_shock_grid_export_df)
 evt_shock_grid_reloaded_df = export_shock_table(evt_shock_grid_export_df, EVT_SHOCK_GRID_EXPORT_PATH)
 logger.info(
     "ES shock grid written to %s (%d rows; manual notebook dump, NOT for production)",
-    EVT_SHOCK_GRID_EXPORT_PATH.resolve(), len(evt_shock_grid_reloaded_df),
+    repo_relative(EVT_SHOCK_GRID_EXPORT_PATH), len(evt_shock_grid_reloaded_df),
 )
 
 evt_breakeven_export_df = build_breakeven_export_table(breakeven_df)
@@ -5010,7 +5019,7 @@ validate_breakeven_table(evt_breakeven_export_df)
 evt_breakeven_reloaded_df = export_shock_table(evt_breakeven_export_df, EVT_BREAKEVEN_EXPORT_PATH)
 logger.info(
     "Break-even shocks written to %s (%d rows; manual notebook dump, NOT for production)",
-    EVT_BREAKEVEN_EXPORT_PATH.resolve(), len(evt_breakeven_reloaded_df),
+    repo_relative(EVT_BREAKEVEN_EXPORT_PATH), len(evt_breakeven_reloaded_df),
 )
 
 display(
@@ -5136,7 +5145,7 @@ validate_tail_node_table(evt_tail_nodes_reloaded_df[~reloaded_is_garch].reset_in
 validate_garch_tail_node_table(evt_tail_nodes_reloaded_df[reloaded_is_garch].reset_index(drop=True), garch_shock_reference)
 logger.info(
     "Tail shock nodes written to %s (%d rows, %d of them garch_evt; manual notebook dump, NOT for production)",
-    TAIL_NODES_EXPORT_PATH.resolve(), len(evt_tail_nodes_reloaded_df), int(reloaded_is_garch.sum()),
+    repo_relative(TAIL_NODES_EXPORT_PATH), len(evt_tail_nodes_reloaded_df), int(reloaded_is_garch.sum()),
 )
 node_means = (
     evt_tail_nodes_reloaded_df[~reloaded_is_garch].groupby(TAIL_GROUP_COLUMNS)["price_shock"].mean().rename("node_mean").reset_index()
@@ -5287,7 +5296,7 @@ evt_garch_params_reloaded_df = export_shock_table(evt_garch_params_export_df, EV
 validate_garch_params_table(evt_garch_params_reloaded_df)
 logger.info(
     "GARCH-EVT parameters written to %s (%d rows; manual notebook dump, NOT for production)",
-    EVT_GARCH_PARAMS_EXPORT_PATH.resolve(), len(evt_garch_params_reloaded_df),
+    repo_relative(EVT_GARCH_PARAMS_EXPORT_PATH), len(evt_garch_params_reloaded_df),
 )
 
 # The conditional ES price shock of the parameter file must be the node mean of the garch_evt rows of the tail-node file.
@@ -5379,7 +5388,7 @@ evt_garch_backtest_reloaded_df = export_shock_table(evt_garch_backtest_export_df
 validate_backtest_table(evt_garch_backtest_reloaded_df)
 logger.info(
     "GARCH-EVT VaR backtest written to %s (%d rows; manual notebook dump, NOT for production)",
-    EVT_GARCH_BACKTEST_EXPORT_PATH.resolve(), len(evt_garch_backtest_reloaded_df),
+    repo_relative(EVT_GARCH_BACKTEST_EXPORT_PATH), len(evt_garch_backtest_reloaded_df),
 )
 
 display(
@@ -5465,7 +5474,7 @@ evt_xi_nodes_reloaded_df = export_shock_table(evt_xi_nodes_export_df, XI_NODES_E
 validate_xi_node_table(evt_xi_nodes_reloaded_df, evt_tail_nodes_reloaded_df)
 logger.info(
     "Shape-sensitivity tail nodes written to %s (%d rows; manual notebook dump, NOT for production)",
-    XI_NODES_EXPORT_PATH.resolve(), len(evt_xi_nodes_reloaded_df),
+    repo_relative(XI_NODES_EXPORT_PATH), len(evt_xi_nodes_reloaded_df),
 )
 display(
     evt_xi_nodes_reloaded_df.groupby(["scenario", "asset", "method", "xi_case"], sort=False)[["xi", "scale", "price_shock"]]
@@ -5548,7 +5557,7 @@ evt_severity_summary_reloaded_df = export_shock_table(evt_severity_summary_expor
 validate_severity_tables(evt_severity_nodes_reloaded_df, evt_severity_summary_reloaded_df)
 logger.info(
     "Conditional severity nodes (%d rows) and summary (%d rows) written to %s and %s (manual notebook dump, NOT for production)",
-    len(evt_severity_nodes_reloaded_df), len(evt_severity_summary_reloaded_df), SEVERITY_NODES_EXPORT_PATH.resolve(), SEVERITY_SUMMARY_EXPORT_PATH.resolve(),
+    len(evt_severity_nodes_reloaded_df), len(evt_severity_summary_reloaded_df), repo_relative(SEVERITY_NODES_EXPORT_PATH), repo_relative(SEVERITY_SUMMARY_EXPORT_PATH),
 )
 display(evt_severity_summary_reloaded_df.set_index(["scenario", "variant"]).style.format("{:.4f}", subset=["u_star", "mass_above_u_star", "mass_lo", "mass_hi", "realised_uncovered_share"], na_rep="-").set_caption(f"Severity summary reloaded from {SEVERITY_SUMMARY_EXPORT_PATH.name}"))
 
@@ -5620,7 +5629,7 @@ evt_es_test_residuals_reloaded_df = export_shock_table(evt_es_test_residuals_exp
 validate_es_test_residuals(evt_es_test_residuals_reloaded_df, backtest_df, es_test_first_days)
 logger.info(
     "ES-test residuals written to %s (%d rows; manual notebook dump, NOT for production)",
-    EVT_ES_TEST_RESIDUALS_EXPORT_PATH.resolve(), len(evt_es_test_residuals_reloaded_df),
+    repo_relative(EVT_ES_TEST_RESIDUALS_EXPORT_PATH), len(evt_es_test_residuals_reloaded_df),
 )
 display(
     evt_es_test_residuals_reloaded_df.groupby(["asset", "model"]).agg(n_violations=("date", "size"), first_date=("date", "min"), last_date=("date", "max"), mean_residual=("residual", "mean"))
@@ -5706,7 +5715,7 @@ evt_gjr_nodes_reloaded_df = export_shock_table(evt_gjr_nodes_export_df, GJR_NODE
 validate_gjr_node_table(evt_gjr_nodes_reloaded_df, gjr_reference, evt_tail_nodes_reloaded_df)
 logger.info(
     "GJR tail nodes of UNI written to %s (%d rows; manual notebook dump, NOT for production)",
-    GJR_NODES_EXPORT_PATH.resolve(), len(evt_gjr_nodes_reloaded_df),
+    repo_relative(GJR_NODES_EXPORT_PATH), len(evt_gjr_nodes_reloaded_df),
 )
 display(
     evt_gjr_nodes_reloaded_df.groupby(["scenario", "asset", "method"])["price_shock"].agg(nodes="size", node_mean="mean", node_max="max")
