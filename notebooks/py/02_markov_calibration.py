@@ -59,6 +59,8 @@
 # - `markov_calibration_30d_not_for_prod.csv` (Section 17.7): expected and observed first arrivals at `S7` and `S1` by day 1-30 for each estimator calibrated on $[t-60, t-30]$, under the chain's and the followed outcome definitions and under both cohort rules (`pre_registered`, `first_arrival_only`), with the Poisson-binomial interval at day 30. Descriptive; it reads nothing after $t$.
 # - `markov_date_block_ci_not_for_prod.csv` (Section 17.8): percentile intervals of the production PD30 from a circular date-block bootstrap ($L \in \{1, 3, 5\}$, $B = 500$), next to the existing wallet-bootstrap interval of each estimator, with the ratio of the two widths. A sensitivity of the intervals; it reads nothing after $t$.
 # - `markov_window_start_sensitivity_not_for_prod.csv` (Section 17.9): by scenario, collateral class, origin state and estimator, the transitions that leave $\mathbf{N}$ if the wallets with a `liquidationCall` dated $t-31$ are treated as `S7` on the first day of the window, the PD30 under production and under that treatment, and the flag of the reading rule against the production wallet interval. A sensitivity; production is unchanged and it reads nothing after $t$.
+# - `markov_pd30_replicates_not_for_prod.csv` (Sections 16, 17.4 and 17.8): the PD30 replicates of the wallet bootstrap (credibility estimators) and of the date-block bootstrap ($L \in \{1, 3, 5\}$) for profiles A and B, origin states S2-S6, in long format, with the check that their percentiles reproduce the bounds already exported. Input of an interval of the ECL computed replicate by replicate; it reads nothing after $t$.
+# - `markov_shifted_window_pd_not_for_prod.csv` (Section 17.10): the PD30 of the three estimators for calibration windows $[s-30, s]$ with $s$ from $t-3$ to $t$ ($s = t$ is production), with the transitions into `S7` of each window and those of its last interval. A sensitivity of the window; production is unchanged and it reads nothing after $t$.
 #
 # **Layout.** Part A, inputs (Sections 1-2; 2.6 is the timeline of the valuation: blocks, last calibration interval, first validation interval and the events that each one absorbs). Part B, panel (3-6; 6.1 builds the auxiliary-class panel and checks that no day after $t$ enters the labels). Part C, states and trajectories (7-9; 9.1 classifies the `S7` outcomes without an entry transition, 9.2 runs the auxiliary-class chains and reports the class sizes, 9.3 splits the arrivals at `S7` into only $HF \le 1$, only `liquidationCall` and both and reconciles the counts, 9.4 describes the liquidation calls before $t$: collateral seized, debt covered and the snapshots around each event, 9.5 describes the partial liquidations: share of the debt covered, position left open on $d+1$, repeated liquidations and where the uncovered debt appears, and 9.6 follows the day-1 cohort outside the profile filter). Part D, estimation of $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$ and the PD (10-11; the end of 11.2 exposes the per-class transitions and per-wallet counts for the credibility part, and 11.3 audits the data sufficiency of every origin state: events, rule of three, interval width, concentration and the sample size a $\pm 50\%$ interval would need). Part E, robustness and calibration window (12-14): sub-window comparison and out-of-sample selection of the window length (12), Health Factor cut points (13), minimum debt (14). Part F, credibility across collateral classes, Bühlmann-Straub (15-17): the daily worsening series and the variance components of every origin state (15), the credibility matrices, the PD, the rule when the variance of the hypothetical means is not positive and the bootstrap that re-estimates $k$ (16), and the out-of-sample validation of the credibility estimators and the evidence on $k$ (17; 17.5 shows the daily and 30-day credibility matrices of the two estimators that are reported, $k = 3000$ and wallets as periods; 17.6 scores the arrivals at `S7` and `S1` at one day, 17.7 compares expected and observed arrivals at 30 days from the origin $t-30$, and 17.8 is the date-block bootstrap of the production PD30 intervals; 17.9 is the sensitivity to the liquidation calls dated $t-31$; all four are descriptive). Part G, export and summary (18-19).
 #
@@ -6867,6 +6869,130 @@ print(f"Largest |PD30_X - PD30_P| in the table: {window_start_sensitivity_df['di
 # - **What it does not say.** The ECL is not recomputed. The wallets removed were liquidated the day before the window opens and several are liquidated again inside it, so production counts as first arrivals some events that are second liquidations of the same position. Whether the window should start by applying the rule is a decision about the definition of the cohort; nothing is changed here.
 
 # %% [markdown]
+# ### 17.10 Sensitivity: calibration windows ending one to three days before t
+#
+# **Question.** How much does the PD30 depend on the last days of the calibration window? In the stress scenario the last interval of the window, $t-1 \to t$, holds the `liquidationCall` events dated 2024-08-04, which are before the valuation instant; the question is what the PD30 would be if the window ended one to three days earlier.
+#
+# **Design (fixed beforehand).** For each end $s \in \{t-3, t-2, t-1, t\}$ the three estimators of the notebook are calibrated on the window $[s-30, s]$ with the labels up to $s$, in their production form (no pseudo-count), through `production_form_matrices(s)` of Section 17.7: the empirical matrix, credibility with the common $k = 3000$ and Bühlmann-Straub with wallets as periods. Nothing is re-implemented: it is the same chain and the same builders, applied to another origin. The case $s = t$ is production and is asserted to reproduce the production PD30 of the three estimators. Every input is dated at or before $s \le t$, so nothing after the valuation instant is read, and production is not changed. It is a sensitivity of the **window**, not of the last days alone: the shifted window drops its last days but adds earlier ones, so a change mixes both effects. For each segment and window the cell also reports the transitions into `S7` inside the window and how many of them have origin day $s-1$ (the last interval), counted from the same transitions that feed the matrices.
+#
+# **Output.** `shifted_window_pd_df`, exported in Section 18 as `markov_shifted_window_pd_not_for_prod.csv`; the cell prints the PD30 by segment, estimator and state against the window end, and the figure draws it for the credibility estimators.
+
+# %%
+SHIFTED_WINDOW_OFFSETS = (3, 2, 1, 0)  # days before t of the last day s of the window; 0 is production
+SHIFTED_WINDOW_ESTIMATORS = ("empirical", "k=3000", "BS_wallets")
+SHIFTED_WINDOW_COLUMNS = [
+    "scenario", "profile", "estimator", "window_end_offset", "window_first_date", "window_last_date", "state", "pd30",
+    "n_s7_arrivals_window", "n_s7_arrivals_last_interval",
+]  # fmt: skip
+
+
+def window_s7_arrivals(origin_day: int) -> np.ndarray:
+    """Transitions into S7 of the window [s - 30, s] by scenario and class, shape (N_SCENARIOS, C, 2): all of them and those with origin day s - 1.
+
+    Same transitions as ``production_form_matrices(origin_day)`` (``class_window_transitions`` and ``encode_class_transitions``) and the
+    same rule as ``estimation_arrays`` (origin day below ``origin_day``); the totals are checked against the counts of that function.
+    """
+    coded = encode_class_transitions(class_window_transitions(origin_day - OOS_WINDOW, origin_day, origin_day))
+    used = coded["day"] < origin_day
+    assert not used.any() or int(coded["day"][used].max()) < origin_day <= T_IDX, "A transition from the origin day or later."
+    arrival = used & (coded["target"] == S7_STATE_IDX)
+    last_interval = arrival & (coded["day"] == origin_day - 1)
+    out = np.zeros((N_SCENARIOS, N_CLASSES, 2), dtype=np.int64)
+    np.add.at(out[..., 0], (coded["scenario"][arrival], coded["cls"][arrival]), 1)
+    np.add.at(out[..., 1], (coded["scenario"][last_interval], coded["cls"][last_interval]), 1)
+    counts_s = estimation_arrays(coded, origin_day)[0]
+    assert np.array_equal(out[..., 0], counts_s[..., S7_STATE_IDX].sum(axis=-1).astype(np.int64)), "The arrivals at S7 differ from the counts of the estimation arrays."
+    return out
+
+
+shifted_window_rows = []
+shifted_window_arrivals = {}
+for _offset in SHIFTED_WINDOW_OFFSETS:
+    _origin = T_IDX - _offset
+    assert _origin <= T_IDX and _origin - OOS_WINDOW >= 0
+    _pd30 = _pd30_of_matrices(production_form_matrices(_origin))
+    _arrivals = window_s7_arrivals(_origin)
+    shifted_window_arrivals[_offset] = _arrivals
+    for _scenario_code, (_scenario_key, _scenario_label) in enumerate(SCENARIO_KEYS):
+        _first_date = (DAY0_DATE[_scenario_key] + pd.Timedelta(_origin - OOS_WINDOW, unit="D")).strftime(DATE_FORMAT)
+        _last_date = (DAY0_DATE[_scenario_key] + pd.Timedelta(_origin, unit="D")).strftime(DATE_FORMAT)
+        for _profile in PROFILE_KEYS:
+            _c = CLASS_INDEX[_profile]
+            if _offset == 0:  # s = t is production: the PD30 of the three estimators and the arrivals of the production transitions
+                assert np.allclose(_pd30["empirical"][_scenario_code, _c], empirical_P30[(_scenario_label, _profile)]["S7"].to_numpy(), rtol=0.0, atol=1e-12)
+                assert np.allclose(_pd30["k=3000"][_scenario_code, _c], cred_P30[("k3000", _scenario_label, _profile)]["S7"].to_numpy(), rtol=0.0, atol=1e-12)
+                assert np.allclose(_pd30["BS_wallets"][_scenario_code, _c], cred_P30[("wallets", _scenario_label, _profile)]["S7"].to_numpy(), rtol=0.0, atol=1e-12)
+                _production = CLASS_TRANSITIONS[(_scenario_label, _profile)]
+                assert int((_production["next_state"] == "S7").sum()) == int(_arrivals[_scenario_code, _c, 0]), f"{_scenario_label} | {_profile}: arrivals at S7 differ from production."
+                assert int(((_production["next_state"] == "S7") & (_production["day"] == T_IDX - 1)).sum()) == int(_arrivals[_scenario_code, _c, 1])
+            for _estimator in SHIFTED_WINDOW_ESTIMATORS:
+                for _state in TRANSIENT_STATES:
+                    shifted_window_rows.append(
+                        {
+                            "scenario": _scenario_label, "profile": _profile, "estimator": _estimator, "window_end_offset": _offset,
+                            "window_first_date": _first_date, "window_last_date": _last_date, "state": _state,
+                            "pd30": float(_pd30[_estimator][_scenario_code, _c, STATE_INDEX[_state]]),
+                            "n_s7_arrivals_window": int(_arrivals[_scenario_code, _c, 0]), "n_s7_arrivals_last_interval": int(_arrivals[_scenario_code, _c, 1]),
+                        }
+                    )  # fmt: skip
+shifted_window_pd_df = pd.DataFrame(shifted_window_rows)[SHIFTED_WINDOW_COLUMNS]
+assert shifted_window_pd_df["pd30"].between(0.0, 1.0 + STOCHASTIC_TOLERANCE).all()
+print("Checks passed: the window ending on t reproduces the production PD30 of the three estimators and the production arrivals at S7; no input is dated after the window end.")
+
+_offset_labels = {offset: "t" if offset == 0 else f"t-{offset}" for offset in SHIFTED_WINDOW_OFFSETS}
+_arrival_view = (
+    shifted_window_pd_df.drop_duplicates(["scenario", "profile", "window_end_offset"])
+    .assign(window_end=lambda frame: frame["window_end_offset"].map(_offset_labels))
+    .loc[:, ["scenario", "profile", "window_end", "window_first_date", "window_last_date", "n_s7_arrivals_window", "n_s7_arrivals_last_interval"]]
+    .reset_index(drop=True)
+)  # fmt: skip
+print("Transitions into S7 inside each window, and those of its last interval (origin day s-1):")
+display(_arrival_view)
+
+_pd_view = shifted_window_pd_df.pivot(index=["scenario", "profile", "estimator", "state"], columns="window_end_offset", values="pd30")
+_pd_view = _pd_view.reindex(
+    pd.MultiIndex.from_product([SCENARIO_LABELS, PROFILE_KEYS, SHIFTED_WINDOW_ESTIMATORS, TRANSIENT_STATES], names=["scenario", "profile", "estimator", "state"])
+)[list(SHIFTED_WINDOW_OFFSETS)].rename(columns=_offset_labels)  # fmt: skip
+_pd_view.columns.name = "window end"
+print("PD30 by origin state for the window [s-30, s], s from t-3 to t (t is production):")
+display(_pd_view.round(6))
+
+# %%
+SHIFTED_WINDOW_STATE_COLORS = dict(zip(TRANSIENT_STATES, ["#2a78d6", "#eb6834", "#2a9d6e", "#8c5bc7", "#c9a227"]))
+SHIFTED_WINDOW_LINESTYLES = {"k=3000": "-", "BS_wallets": "--"}
+_x_positions = np.arange(len(SHIFTED_WINDOW_OFFSETS))
+fig, axes = plt.subplots(len(SCENARIO_KEYS), len(PROFILE_KEYS), figsize=(13, 9), sharex=True)
+for ax, (scenario_key, profile) in zip(axes.ravel(), SEGMENTS):
+    for estimator, linestyle in SHIFTED_WINDOW_LINESTYLES.items():
+        for state in TRANSIENT_STATES:
+            curve = shifted_window_pd_df.loc[
+                (shifted_window_pd_df["scenario"] == SCENARIO_LABEL[scenario_key]) & (shifted_window_pd_df["profile"] == profile)
+                & (shifted_window_pd_df["estimator"] == estimator) & (shifted_window_pd_df["state"] == state)
+            ].set_index("window_end_offset").reindex(list(SHIFTED_WINDOW_OFFSETS))  # fmt: skip
+            ax.plot(_x_positions, curve["pd30"], color=SHIFTED_WINDOW_STATE_COLORS[state], linestyle=linestyle, marker="o", markersize=4)
+    ax.set_yscale("symlog", linthresh=1e-4)
+    ax.set_xticks(_x_positions)
+    ax.set_xticklabels([_offset_labels[offset] for offset in SHIFTED_WINDOW_OFFSETS])
+    ax.set_title(f"{SCENARIO_LABEL[scenario_key]} | {PROFILE_TITLES[profile]}")
+    ax.set_xlabel("End of the calibration window (days before t)")
+    ax.set_ylabel(f"{HORIZON_DAYS}-day PD (symlog)")
+_handles = [plt.Line2D([], [], color=SHIFTED_WINDOW_STATE_COLORS[state], label=f"origin {state}") for state in TRANSIENT_STATES]
+_handles += [plt.Line2D([], [], color="black", linestyle=linestyle, label=estimator) for estimator, linestyle in SHIFTED_WINDOW_LINESTYLES.items()]
+fig.legend(handles=_handles, loc="lower center", ncol=len(_handles), fontsize=9)
+fig.suptitle("PD30 by origin state for calibration windows ending one to three days before t (t = production)", fontsize=14)
+fig.tight_layout(rect=(0.0, 0.04, 1.0, 1.0))
+plt.show()
+
+# %% [markdown]
+# **Reading of 17.10** (full run on the production data, run of 2026-11-15; the numbers change if the data change). Every window ends at or before $t$, so nothing here reads information after the valuation instant.
+#
+# - **Stress A.** The production window holds 171 transitions into `S7`, 118 of them in its last interval (the calls dated 2024-08-04). The window ending at $t-1$ drops that interval but starts one day earlier, with the interval of the calls dated 2024-07-05, the concentrated day of Section 17.7; it holds 134 arrivals (10 in its own last interval). With $k = 3000$ the PD30 falls by 28% to 41% in `S2`-`S5` (`S2`: 0.0109 to 0.0065; `S5`: 0.2085 to 0.1493) and barely moves in `S6` (0.452 to 0.442). The windows ending at $t-2$ and $t-3$ also give a lower PD30 in `S2`-`S5` (`S5`: 0.184 and 0.158) and an `S6` between 0.48 and 0.50. The wallets estimator moves the same way (`S5`: 0.233 to 0.153).
+# - **Stress B** goes the other way: the windows ending before $t$ hold 22 to 24 arrivals against 13, and the PD30 of `S6` with $k = 3000$ rises from 0.428 to between 0.448 and 0.508.
+# - **Baseline.** Every window holds 16 to 19 arrivals for A and at most one for B; the PD30 with $k = 3000$ moves by less than a quarter (`S6` of A between 0.140 and 0.163).
+#
+# The stress PD does not rest on 2024-08-04 alone: any 30-day window that ends near $t$ contains one or two days of mass liquidations, and the homogeneous chain spreads them over the whole month. The level of the stress PD is a property of the window (the limitation of Section 17.7), not a dating problem.
+
+# %% [markdown]
 # # Part G. Export and summary
 #
 # ## 18. Export of segment parameters, wallet cohorts and credibility results (not for production)
@@ -7435,6 +7561,119 @@ window_start_reloaded = write_csv_exact(window_start_sensitivity_df, WINDOW_STAR
 pd.testing.assert_frame_equal(window_start_reloaded, window_start_sensitivity_df, check_dtype=False, rtol=0, atol=0)
 validate_window_start_sensitivity(window_start_reloaded)
 print(f"  window-start sensitivity: {repo_relative(WINDOW_START_EXPORT_PATH)}  ({len(window_start_reloaded)} rows; exact round trip OK)")
+
+# %% [markdown]
+# **12. `markov_pd30_replicates_not_for_prod.csv` (Sections 16, 17.4 and 17.8).** The bootstrap replicates of the PD30 behind the intervals already exported, in long format, so that a later module can carry each replicate through the rest of the chain (an interval of the ECL computed replicate by replicate) instead of combining the bounds of its factors. Columns (`PD30_REPLICATES_COLUMNS`): `scenario`, `profile` (A and B), `estimator` (`k=3000`, `BS_wallets`), `interval` (`wallet`: the wallet bootstrap of Sections 16 and 17.4; `date_block`: the circular date-block bootstrap of Section 17.8), `block_length` (0 for the wallet rows, 1, 3 or 5 for the date-block rows), `replicate` (0 to $B-1$), `state` (origin state S2-S6) and `pd30` (the S7 column of $\mathbf{P}^{30}$ of that replicate). The wallet rows of $k = 3000$ are written only when the production credibility bootstrap is the one that fixes $k = 3000$ (`DATE_BLOCK_K3000_WALLET_INTERVAL`); otherwise they are omitted and the cell says so. **Consistency check, before the write:** for every combination of scenario, profile, estimator, interval, block length and state, the percentiles 2.5 and 97.5 of the replicates reproduce, within $10^{-12}$, the bound already exported (`pd30_cred_lo` and `pd30_cred_hi` of the credibility files, `pd30_block_low` and `pd30_block_high` of the date-block file); no replicate is missing or non-finite. The replicates are those already in memory: no random draw is made here and the other files are not touched. It reads nothing after $t$ (the replicates resample the calibration window $[t-30, t)$).
+
+# %%
+# --- 12. markov_pd30_replicates_not_for_prod.csv (Sections 16, 17.4 and 17.8); written after the eleven files above, which it does not touch -----
+PD30_REPLICATES_EXPORT_PATH = INTERIM_DATA_DIR / "markov_pd30_replicates_not_for_prod.csv"
+PD30_REPLICATES_COLUMNS = ["scenario", "profile", "estimator", "interval", "block_length", "replicate", "state", "pd30"]
+PD30_REPLICATES_ESTIMATORS = ("k=3000", "BS_wallets")
+PD30_REPLICATES_INTERVALS = ("wallet", "date_block")
+PD30_REPLICATES_BOUND_TOLERANCE = 1e-12
+PD30_REPLICATES_STATE_IDX = [STATE_INDEX[state] for state in TRANSIENT_STATES]
+
+
+def exported_pd30_bounds(scenario_label: str, profile: str, estimator: str, interval: str, block_length: int) -> tuple[np.ndarray, np.ndarray]:
+    """Lower and upper bounds of S2-S6 already exported for one group of replicates (credibility views or date-block table)."""
+    if interval == "wallet":
+        view = credibility_view if estimator == "k=3000" else credibility_wallets_view
+        low = [float(view.loc[(scenario_label, profile, state), "pd30_cred_lo"]) for state in TRANSIENT_STATES]
+        high = [float(view.loc[(scenario_label, profile, state), "pd30_cred_hi"]) for state in TRANSIENT_STATES]
+        return np.array(low), np.array(high)
+    rows = date_block_ci_df.loc[
+        (date_block_ci_df["scenario"] == scenario_label) & (date_block_ci_df["profile"] == profile)
+        & (date_block_ci_df["estimator"] == estimator) & (date_block_ci_df["block_length"] == block_length)
+    ].set_index("state").loc[TRANSIENT_STATES]  # fmt: skip
+    return rows["pd30_block_low"].to_numpy(dtype=float), rows["pd30_block_high"].to_numpy(dtype=float)
+
+
+def pd30_replicate_frame(scenario_label: str, profile: str, estimator: str, interval: str, block_length: int, replicates: np.ndarray) -> pd.DataFrame:
+    """Long table of one group of replicates (B, K) restricted to S2-S6, after checking that its percentiles are the exported bounds."""
+    sample = np.asarray(replicates, dtype=float)[:, PD30_REPLICATES_STATE_IDX]
+    assert np.isfinite(sample).all(), f"{scenario_label} | {profile} | {estimator} | {interval} | {block_length}: a non-finite PD30 replicate."
+    low, high = np.percentile(sample, CI_PERCENTILES, axis=0)
+    exported_low, exported_high = exported_pd30_bounds(scenario_label, profile, estimator, interval, block_length)
+    assert np.allclose(low, exported_low, rtol=0.0, atol=PD30_REPLICATES_BOUND_TOLERANCE) and np.allclose(high, exported_high, rtol=0.0, atol=PD30_REPLICATES_BOUND_TOLERANCE), (
+        f"{scenario_label} | {profile} | {estimator} | {interval} | {block_length}: the percentiles of the replicates are not the exported bounds."
+    )
+    n_replicates = sample.shape[0]
+    return pd.DataFrame(
+        {
+            "scenario": scenario_label, "profile": profile, "estimator": estimator, "interval": interval, "block_length": block_length,
+            "replicate": np.repeat(np.arange(n_replicates), len(TRANSIENT_STATES)), "state": np.tile(TRANSIENT_STATES, n_replicates), "pd30": sample.ravel(),
+        }
+    )[PD30_REPLICATES_COLUMNS]  # fmt: skip
+
+
+def validate_pd30_replicates(table: pd.DataFrame, expected_rows: int) -> None:
+    """Schema, key, values in [0, 1] (up to the stochastic tolerance), interval / block-length coherence and the row count of the replicates export."""
+    assert list(table.columns) == PD30_REPLICATES_COLUMNS, "Unexpected columns in the PD30 replicates file."
+    assert not table.duplicated(["scenario", "profile", "estimator", "interval", "block_length", "replicate", "state"]).any(), "Duplicated key in the PD30 replicates file."
+    assert set(table["scenario"]) == set(SCENARIO_LABELS) and set(table["profile"]) == set(PROFILE_KEYS) and set(table["state"]) == set(TRANSIENT_STATES)
+    assert set(table["estimator"]) <= set(PD30_REPLICATES_ESTIMATORS) and set(table["interval"]) <= set(PD30_REPLICATES_INTERVALS)
+    assert (table.loc[table["interval"] == "wallet", "block_length"] == 0).all() and table.loc[table["interval"] == "date_block", "block_length"].isin(DATE_BLOCK_LENGTHS).all()
+    assert table["replicate"].min() == 0 and table["pd30"].notna().all() and table["pd30"].between(0.0, 1.0 + STOCHASTIC_TOLERANCE).all()
+    assert len(table) == expected_rows, "Unexpected number of rows in the PD30 replicates file."
+
+
+pd30_replicate_parts, pd30_replicate_checks = [], 0
+if not DATE_BLOCK_K3000_WALLET_INTERVAL:
+    print(f"The wallet rows of k = 3000 are omitted: the production credibility bootstrap is k_source = '{SELECTED_K_SOURCE}', K_SELECTED = {K_SELECTED}, not the k = 3000 wallet interval.")
+for _scenario_label in SCENARIO_LABELS:
+    for _profile in PROFILE_KEYS:
+        _c = CLASS_INDEX[_profile]
+        for _estimator in PD30_REPLICATES_ESTIMATORS:
+            _groups = []
+            if _estimator == "BS_wallets":
+                _groups.append(("wallet", 0, CRED_WALLETS_BOOT[_scenario_label]["pd30"][:, _c]))
+            elif DATE_BLOCK_K3000_WALLET_INTERVAL:
+                _groups.append(("wallet", 0, CRED_BOOT[_scenario_label]["pd30"][:, _c]))
+            _groups += [("date_block", _length, _pd30_replicates[(_length, _scenario_label)][_estimator][:, _c]) for _length in DATE_BLOCK_LENGTHS]
+            for _interval, _length, _replicates in _groups:
+                pd30_replicate_parts.append(pd30_replicate_frame(_scenario_label, _profile, _estimator, _interval, _length, _replicates))
+                pd30_replicate_checks += len(TRANSIENT_STATES)
+pd30_replicates_df = pd.concat(pd30_replicate_parts, ignore_index=True)
+pd30_replicates_expected_rows = sum(len(part) for part in pd30_replicate_parts)
+
+validate_pd30_replicates(pd30_replicates_df, pd30_replicates_expected_rows)
+pd30_replicates_reloaded = write_csv_exact(pd30_replicates_df, PD30_REPLICATES_EXPORT_PATH)
+pd.testing.assert_frame_equal(pd30_replicates_reloaded, pd30_replicates_df, check_dtype=False, rtol=0, atol=0)
+validate_pd30_replicates(pd30_replicates_reloaded, pd30_replicates_expected_rows)
+print(f"Consistency check passed in {pd30_replicate_checks} cells (scenario, profile, estimator, interval, block length, state): the percentiles {CI_PERCENTILES} of the replicates are the exported bounds (tolerance {PD30_REPLICATES_BOUND_TOLERANCE:g}).")
+print(f"  PD30 replicates: {repo_relative(PD30_REPLICATES_EXPORT_PATH)}  ({len(pd30_replicates_reloaded):,} rows; exact round trip OK)")
+
+# %% [markdown]
+# **13. `markov_shifted_window_pd_not_for_prod.csv` (Section 17.10).** One row per scenario, profile (A, B), estimator (`empirical`, `k=3000`, `BS_wallets`), window end and origin state S2-S6. Columns (`SHIFTED_WINDOW_COLUMNS`): `window_end_offset` (days before $t$ of the last day $s$ of the calibration window $[s-30, s]$: 3, 2, 1 or 0, where 0 is production), `window_first_date` and `window_last_date` (calendar dates of $s-30$ and $s$, `YYYY-MM-DD`), `pd30` (the PD30 of the estimator in its production form, with the labels up to $s$) and, for the segment and window, `n_s7_arrivals_window` (transitions into `S7` with origin day in $[s-30, s-1]$) and `n_s7_arrivals_last_interval` (those with origin day $s-1$); the two counts repeat on the rows of the segment. A sensitivity to the last days of the window; every input is dated at or before $s \le t$.
+
+# %%
+# --- 13. markov_shifted_window_pd_not_for_prod.csv (Section 17.10); written after the file above, which it does not touch -----------------------
+SHIFTED_WINDOW_EXPORT_PATH = INTERIM_DATA_DIR / "markov_shifted_window_pd_not_for_prod.csv"
+
+
+def validate_shifted_window(table: pd.DataFrame) -> None:
+    """Schema, complete grid, dates, PD30 in [0, 1] (up to the stochastic tolerance) and arrival counts of the 17.10 export."""
+    assert list(table.columns) == SHIFTED_WINDOW_COLUMNS, "Unexpected columns in the shifted-window file."
+    keys = ["scenario", "profile", "estimator", "window_end_offset", "state"]
+    assert not table.duplicated(keys).any(), "Duplicated key in the shifted-window file."
+    assert set(table["scenario"]) == set(SCENARIO_LABELS) and set(table["profile"]) == set(PROFILE_KEYS) and set(table["state"]) == set(TRANSIENT_STATES)
+    assert set(table["estimator"]) == set(SHIFTED_WINDOW_ESTIMATORS) and set(table["window_end_offset"]) == set(SHIFTED_WINDOW_OFFSETS)
+    assert len(table) == len(SCENARIO_LABELS) * len(PROFILE_KEYS) * len(SHIFTED_WINDOW_ESTIMATORS) * len(SHIFTED_WINDOW_OFFSETS) * len(TRANSIENT_STATES)
+    assert table["pd30"].notna().all() and table["pd30"].between(0.0, 1.0 + STOCHASTIC_TOLERANCE).all()
+    assert (table["n_s7_arrivals_last_interval"] <= table["n_s7_arrivals_window"]).all() and (table["n_s7_arrivals_last_interval"] >= 0).all()
+    first, last = pd.to_datetime(table["window_first_date"], format=DATE_FORMAT), pd.to_datetime(table["window_last_date"], format=DATE_FORMAT)
+    assert ((last - first) == pd.Timedelta(OOS_WINDOW, unit="D")).all(), "A window is not 30 days long."
+    scenario_valuation = table["scenario"].map({label: VALUATION_DATE[key] for key, label in SCENARIO_KEYS})
+    assert (last == scenario_valuation - pd.to_timedelta(table["window_end_offset"], unit="D")).all(), "A window ends on a date other than t minus its offset."
+    assert (table.groupby(["scenario", "profile", "window_end_offset"])[["n_s7_arrivals_window", "n_s7_arrivals_last_interval"]].nunique() == 1).all().all(), "The counts of a segment and window must repeat on its rows."
+
+
+validate_shifted_window(shifted_window_pd_df)
+shifted_window_reloaded = write_csv_exact(shifted_window_pd_df, SHIFTED_WINDOW_EXPORT_PATH)
+pd.testing.assert_frame_equal(shifted_window_reloaded, shifted_window_pd_df, check_dtype=False, rtol=0, atol=0)
+validate_shifted_window(shifted_window_reloaded)
+print(f"  shifted windows: {repo_relative(SHIFTED_WINDOW_EXPORT_PATH)}  ({len(shifted_window_reloaded)} rows; exact round trip OK)")
 
 # %% [markdown]
 # ## 19. Results summary

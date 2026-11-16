@@ -27,7 +27,7 @@
 # The notebook has two parts.
 #
 # - **Part 1 (Sections 1-5): the PD side.** It loads the exports of notebooks 02 and 03, validates them, describes the valuation cohort (the wallets observed at $t$), shows the daily $\mathbf{P}$ with the depth of every cell, the 30-day $\mathbf{P}^{30}$ and the PD by state with its bootstrap interval (Section 4.1), and the **credibility PD** (Section 4.2): the Buhlmann-Straub estimator across collateral classes of notebook 02 (its Sections 15-17) in its **two estimators, which are reported at the same level**: the common constant $k$ (Section 4.2) and the wallets as the periods of the decomposition (Section 4.2.1). Both are validated here (rows sum to 1, $\mathbf{P}_{cred}^{30}$ reproduces the exported PD) and compared with the empirical one. Section 5 runs the **in-sample backtest** on the day-1 cohort with the three matrices, with the wallets that left the profile filter **followed** to $t$ as the reference comparison. The end of Section 5 adds the **30-day calibration from an origin before $t$** (notebook 02, Section 17.7, `markov_calibration_30d_not_for_prod.csv`): each estimator is fitted on $[t-60, t-30]$ and compared with the arrivals over $(t-30, t]$. It evaluates the method at an earlier date, selects nothing, and is skipped if the file is absent.
-# - **Part 2 (Sections 6-9, the Appendix and Section 10): LGD and ECL for the three retained LGD alternatives.** **LGD3** is the main specification: the LGD averaged over the tail of the conditional one-day loss of a GARCH-EVT model (notebook 03, Section 19), i.e. the ES of the loss given the volatility state of the valuation date. **LGD2** is the same tail average under the unconditional loss distribution (the comparison without conditioning) and **LGD1** the reference: the ES 99% price shock plugged into the LGD formula. A fourth column, **LGD1-cond** (the conditional ES price shock plugged into the LGD formula), exists only to decompose the step from LGD1 to LGD3. The main results (Sections 7-8) cross the **three PD estimators** (empirical, credibility with common $k$, credibility with the wallets as periods) with the three LGDs; neither credibility estimator is presented as the selected one, and every table of the main flow is shown for both. Section 7 also shows the LGD weighted by EAD $\times$ PD next to the EAD-weighted one and, apart from the prospective totals, the wallets that are already in `S7` at $t$ (Section 7.2). The discarded variants and the sensitivities are in the **Appendix** (A.9: per-asset liquidation bonus; A.10: exploratory severity conditional on liquidation; A.11 and A.12: two **extensions** that change no number of the main flow, an asymmetric GJR variance for UNI and a counterfactual with the collateral parameters of profile A applied to profile B, exported apart to `data/02_interim/ecl_gjr_uni_not_for_prod.csv` and `data/02_interim/ecl_common_params_not_for_prod.csv`). Section 10 exports **all 19 variants of the previous flow** (the retained LGD1 and LGD2 and the discarded ones) to `data/02_interim/ecl_variants_not_for_prod.csv` (unchanged), the main results to `data/02_interim/ecl_main_not_for_prod.csv` (the rows of the empirical and of the common-$k$ estimator come first, then those of `credibility_wallets`) and the LGD3-$\tau$ results to `data/02_interim/ecl_lgd3_tau_not_for_prod.csv`. Section 8.5 ends with a **sensitivity of ECL/EAD to the date-block bounds of the PD** (notebook 02, Section 17.8): for both credibility estimators and LGD1, LGD2 and LGD3 it recomputes the `S2`-`S6` loss rate at the wallet bounds and at the date-block bounds for $L = 1, 3, 5$, and writes it apart to `data/02_interim/ecl_date_block_bounds_not_for_prod.csv` (skipped if the file is absent; no table above it and no existing export changes). A sensitivity of LGD2 and LGD3 to the GPD shape $\xi$ (notebook 03 Section 19.9) is in Section 8.6; it is not exported and is skipped if its file is absent.
+# - **Part 2 (Sections 6-9, the Appendix and Section 10): LGD and ECL for the three retained LGD alternatives.** **LGD3** is the main specification: the LGD averaged over the tail of the conditional one-day loss of a GARCH-EVT model (notebook 03, Section 19), i.e. the ES of the loss given the volatility state of the valuation date. **LGD2** is the same tail average under the unconditional loss distribution (the comparison without conditioning) and **LGD1** the reference: the ES 99% price shock plugged into the LGD formula. A fourth column, **LGD1-cond** (the conditional ES price shock plugged into the LGD formula), exists only to decompose the step from LGD1 to LGD3. The main results (Sections 7-8) cross the **three PD estimators** (empirical, credibility with common $k$, credibility with the wallets as periods) with the three LGDs; neither credibility estimator is presented as the selected one, and every table of the main flow is shown for both. Section 7 also shows the LGD weighted by EAD $\times$ PD next to the EAD-weighted one and, apart from the prospective totals, the wallets that are already in `S7` at $t$ (Section 7.2). The discarded variants and the sensitivities are in the **Appendix** (A.9: per-asset liquidation bonus; A.10: exploratory severity conditional on liquidation; A.11 and A.12: two **extensions** that change no number of the main flow, an asymmetric GJR variance for UNI and a counterfactual with the collateral parameters of profile A applied to profile B, exported apart to `data/02_interim/ecl_gjr_uni_not_for_prod.csv` and `data/02_interim/ecl_common_params_not_for_prod.csv`). Section 10 exports **all 19 variants of the previous flow** (the retained LGD1 and LGD2 and the discarded ones) to `data/02_interim/ecl_variants_not_for_prod.csv` (unchanged), the main results to `data/02_interim/ecl_main_not_for_prod.csv` (the rows of the empirical and of the common-$k$ estimator come first, then those of `credibility_wallets`) and the LGD3-$\tau$ results to `data/02_interim/ecl_lgd3_tau_not_for_prod.csv`. Section 8.5 ends with a **sensitivity of ECL/EAD to the date-block bounds of the PD** (notebook 02, Section 17.8): for both credibility estimators and LGD1, LGD2 and LGD3 it recomputes the `S2`-`S6` loss rate at the wallet bounds and at the date-block bounds for $L = 1, 3, 5$, and writes it apart to `data/02_interim/ecl_date_block_bounds_not_for_prod.csv` (skipped if the file is absent; no table above it and no existing export changes). Section 8.5.1 follows it with an **interval of the ECL computed replicate by replicate** from the PD replicates of notebook 02 (`data/02_interim/markov_pd30_replicates_not_for_prod.csv`), written apart to `data/02_interim/ecl_replicate_ci_not_for_prod.csv` (skipped if the file is absent), and Appendix A.13 is a sensitivity to **calibration windows that end one to three days before $t$**, with the portfolio fixed at $t$ (`data/02_interim/markov_shifted_window_pd_not_for_prod.csv`), written apart to `data/02_interim/ecl_shifted_window_not_for_prod.csv` (skipped if the file is absent); neither changes a table or an export of the main flow. A sensitivity of LGD2 and LGD3 to the GPD shape $\xi$ (notebook 03 Section 19.9) is in Section 8.6; it is not exported and is skipped if its file is absent.
 #
 # **Assumptions (all inherited from `docs/decisions.md`; none is re-litigated here).**
 #
@@ -114,6 +114,10 @@ ECL_COMMON_PARAMS_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_common_params_not_for_pr
 CALIBRATION_30D_PATH = INTERIM_DATA_DIR / "markov_calibration_30d_not_for_prod.csv"  # optional, read at the end of Section 5 if it exists
 DATE_BLOCK_CI_PATH = INTERIM_DATA_DIR / "markov_date_block_ci_not_for_prod.csv"  # optional, read at the end of Section 8.5 if it exists
 ECL_DATE_BLOCK_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_date_block_bounds_not_for_prod.csv"  # written at the end of Section 8.5
+REPLICATES_PATH = INTERIM_DATA_DIR / "markov_pd30_replicates_not_for_prod.csv"  # optional, read in Section 8.5.1 if it exists
+ECL_REPLICATE_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_replicate_ci_not_for_prod.csv"  # written at the end of Section 8.5.1
+SHIFTED_WINDOW_PATH = INTERIM_DATA_DIR / "markov_shifted_window_pd_not_for_prod.csv"  # optional, read in Appendix A.13 if it exists
+ECL_SHIFTED_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_shifted_window_not_for_prod.csv"  # written at the end of Appendix A.13
 
 SCENARIOS = ["baseline_mar2024", "stress_aug2024"]
 PROFILES = ["A", "B"]
@@ -2649,6 +2653,232 @@ if date_block_ci is not None:
 # - **What the grid shows, and what it does not.** In the baseline the ratio falls as $L$ goes from 1 to 5 and stays above 1. In stress A it stays near 15 for all three $L$ and both estimators: with the arrivals concentrated on few days, drawing longer blocks does not narrow the range. The low end of stress A falls to about 1 bp and the high end rises to about 55 bp (common $k$, LGD3), against a wallet range of 17.9 to 21.3 around the point 19.6. This is a range obtained by setting every state to its PD end at once, with the LGD held fixed. It is not a confidence interval of the ECL. Thirty intervals give 10 blocks of 3 and 6 of 5, a replicate cannot produce a day worse than the days already observed, and $L$ is not chosen.
 
 # %% [markdown]
+# ### 8.5.1 ECL interval computed replicate by replicate
+#
+# **Why.** The range at the end of Section 8.5 puts **every state at its PD end at the same time**. It is an envelope: it answers how far the ECL/EAD can go if all the PD ends were reached together, so it is a sensitivity to the PD ends and not an interval of the ECL. In a bootstrap replicate the five states are not all in the tail at once, and percentiles are not additive, so the 2.5% and 97.5% percentiles of the ECL are not the ECL at the percentiles of the PD. This subsection computes the interval of the ECL itself.
+#
+# **Method.** For each segment, PD estimator, LGD alternative and type of interval (wallet bootstrap, or date-block bootstrap with $L = 1, 3, 5$):
+#
+# 1. $EL_s = \sum_{w \in \text{segment},\, state(w) = s} EAD_w \cdot LGD_w$ for $s \in \{S2, \dots, S6\}$. It does not depend on the PD.
+# 2. For each replicate $b$ of the PD, $ECL_b = \sum_s PD_{30,b}(s) \cdot EL_s$, and $ECL/EAD_b = 10^4 \cdot ECL_b / \sum_{s} EAD_s$ in basis points (EAD of `S2`-`S6`).
+# 3. The interval is made of the 2.5% and 97.5% percentiles of the replicates $ECL/EAD_b$ (linear interpolation, 500 replicates).
+#
+# The LGD of each wallet stays at its point value, as in the envelope, so the interval measures the uncertainty of the **PD** only. The PD replicates come from notebook 02 (`markov_pd30_replicates_not_for_prod.csv`; `k=3000` is the common-$k$ estimator and `BS_wallets` the wallets-as-periods one) and use nothing after $t$. Before any ECL is computed the cell checks that the percentiles of the PD replicates, state by state, equal the PD ends already used in this notebook: the wallet ends of Sections 4.2 and 4.2.1 and the date-block ends of Section 8.5 (tolerance $10^{-12}$). The point is asserted equal to the main table. Nothing says that the replicate interval lies inside the envelope, because quantiles are not additive; the cell reports, row by row, whether it does. The file is skipped if it is absent, and no table above and no existing export changes.
+
+# %%
+REPLICATE_COLUMNS = ["scenario", "profile", "estimator", "interval", "block_length", "replicate", "state", "pd30"]
+REPLICATE_INTERVALS = (("wallet", 0), ("date_block", 1), ("date_block", 3), ("date_block", 5))
+REPLICATE_CI_PERCENTILES = (2.5, 97.5)
+REPLICATE_CI_COLUMNS = [
+    "scenario", "profile", "pd_estimator", "lgd_variant", "interval", "block_length",
+    "ecl_over_ead_bp_point", "ecl_over_ead_bp_low", "ecl_over_ead_bp_high", "envelope_bp_low", "envelope_bp_high", "n_replicates",
+]  # fmt: skip
+
+
+def validate_pd_replicates(table: pd.DataFrame) -> None:
+    """Columns, keys and value sets of the PD30 replicate file of notebook 02 (Sections 16, 17.4 and 17.8)."""
+    assert list(table.columns) == REPLICATE_COLUMNS, "PD replicates: unexpected columns."
+    keys = ["scenario", "profile", "estimator", "interval", "block_length", "replicate", "state"]
+    assert table[keys + ["pd30"]].notna().all().all() and not table.duplicated(keys).any(), "PD replicates: missing or duplicated key."
+    assert set(table["estimator"]) == set(DATE_BLOCK_PD_MAP), "PD replicates: unexpected estimator."
+    assert set(zip(table["interval"], table["block_length"])) == set(REPLICATE_INTERVALS), "PD replicates: unexpected interval or block length."
+    assert set(table["state"]) == set(TRANSIENT_STATES), "PD replicates: unexpected state."
+    assert set(table["scenario"]) == set(SCENARIOS) and set(table["profile"]) == set(PROFILES), "PD replicates: unexpected scenario or profile."
+    assert table["pd30"].between(0.0, 1.0).all(), "PD replicates: PD outside [0, 1]."
+    counts = table.groupby(["scenario", "profile", "estimator", "interval", "block_length"])["replicate"].nunique()
+    assert counts.nunique() == 1 and len(counts) == len(SEGMENTS) * len(DATE_BLOCK_PD_MAP) * len(REPLICATE_INTERVALS), "PD replicates: groups with a different number of replicates."
+    per_group = table.groupby(["scenario", "profile", "estimator", "interval", "block_length"]).size()
+    assert (per_group == counts * len(TRANSIENT_STATES)).all(), "PD replicates: a replicate lacks a state."
+
+
+def replicate_matrices(table: pd.DataFrame) -> dict[tuple, np.ndarray]:
+    """PD30 replicates of every group as an array (replicates x states S2-S6), keyed by (scenario, profile, estimator, interval, block_length)."""
+    out = {}
+    for key, block in table.groupby(["scenario", "profile", "estimator", "interval", "block_length"], sort=False):
+        wide = block.pivot(index="replicate", columns="state", values="pd30")[list(TRANSIENT_STATES)].sort_index()
+        out[key] = wide.to_numpy(dtype=float)
+    return out
+
+
+def el_ead_by_state(frame: pd.DataFrame, lgd_values: np.ndarray, segment: tuple[str, str]) -> tuple[np.ndarray, np.ndarray]:
+    """EAD x LGD and EAD summed by state S2-S6 over the wallets of one segment (the S7 wallets are reported apart)."""
+    in_segment = ((frame["scenario"] == segment[0]) & (frame["profile"] == segment[1])).to_numpy()
+    ead = frame["total_debt_usd"].to_numpy()
+    states = frame["state"].to_numpy()
+    el = np.array([float((ead * lgd_values)[in_segment & (states == s)].sum()) for s in TRANSIENT_STATES])
+    ead_by_state = np.array([float(ead[in_segment & (states == s)].sum()) for s in TRANSIENT_STATES])
+    assert abs(ead_by_state.sum() - float(ead[in_segment & (states != "S7")].sum())) <= 1e-6, "A wallet outside S7 is in a state other than S2-S6."
+    return el, ead_by_state
+
+
+def validate_replicate_ci_table(table: pd.DataFrame) -> None:
+    """Consistency checks of the replicate-by-replicate ECL export, before writing and after reloading."""
+    assert list(table.columns) == REPLICATE_CI_COLUMNS, "Replicate ECL export: unexpected columns."
+    key = ["scenario", "profile", "pd_estimator", "lgd_variant", "interval", "block_length"]
+    assert table[key].notna().all().all() and not table.duplicated(key).any(), "Replicate ECL export: missing or duplicated key."
+    assert set(table["pd_estimator"]) == set(DATE_BLOCK_PD_ESTIMATORS) and set(table["lgd_variant"]) == set(DATE_BLOCK_LGD_VARIANTS)
+    assert set(zip(table["interval"], table["block_length"])) == set(REPLICATE_INTERVALS)
+    assert len(table) == len(SEGMENTS) * len(DATE_BLOCK_PD_ESTIMATORS) * len(DATE_BLOCK_LGD_VARIANTS) * len(REPLICATE_INTERVALS), "Replicate ECL export: unexpected number of rows."
+    values = table[["ecl_over_ead_bp_point", "ecl_over_ead_bp_low", "ecl_over_ead_bp_high", "envelope_bp_low", "envelope_bp_high"]]
+    assert values.notna().all().all() and (values >= -1e-9).all().all(), "Replicate ECL export: missing or negative value."
+    assert (table["ecl_over_ead_bp_low"] <= table["ecl_over_ead_bp_high"] + 1e-9).all(), "Replicate ECL export: interval ends out of order."
+    assert (table["envelope_bp_low"] <= table["envelope_bp_high"] + 1e-9).all(), "Replicate ECL export: envelope ends out of order."
+    assert (table["n_replicates"] > 0).all()
+    for _, block in table.groupby(["scenario", "profile", "pd_estimator", "lgd_variant"]):
+        assert np.allclose(block["ecl_over_ead_bp_point"], block["ecl_over_ead_bp_point"].iloc[0], rtol=0.0, atol=1e-9), "The point differs across intervals."
+
+
+pd_replicates = pd.read_csv(REPLICATES_PATH, float_precision="round_trip") if REPLICATES_PATH.exists() else None
+replicate_ecl = None
+if pd_replicates is None:
+    print(f"The replicate-by-replicate interval is skipped: {REPLICATES_PATH.name} not found (notebook 02 writes it).")
+elif date_block_ci is None:
+    print(f"The replicate-by-replicate interval is skipped: {DATE_BLOCK_CI_PATH.name} not found (its envelope and its date-block ends are needed).")
+else:
+    validate_pd_replicates(pd_replicates)
+    matrices = replicate_matrices(pd_replicates)
+    low_q, high_q = REPLICATE_CI_PERCENTILES
+
+    # 1. The percentiles of the PD replicates are the PD ends already used in this notebook.
+    worst_gap = 0.0
+    for estimator in DATE_BLOCK_PD_ESTIMATORS:
+        file_estimator = next(name for name, mapped in DATE_BLOCK_PD_MAP.items() if mapped == estimator)
+        for segment in SEGMENTS:
+            cred_table = CREDIBILITY_SEGMENTS[estimator][segment]["table"]
+            for interval, length in REPLICATE_INTERVALS:
+                low_pd, high_pd = np.percentile(matrices[(segment[0], segment[1], file_estimator, interval, length)], [low_q, high_q], axis=0)
+                if interval == "wallet":
+                    expected_low = np.array([float(cred_table.loc[s, "pd30_cred_lo"]) for s in TRANSIENT_STATES])
+                    expected_high = np.array([float(cred_table.loc[s, "pd30_cred_hi"]) for s in TRANSIENT_STATES])
+                    in_frame = valuation.loc[(valuation["scenario"] == segment[0]) & (valuation["profile"] == segment[1]) & (valuation["state"] != "S7")]
+                    low_column, _, high_column = PD_BOUND_COLUMNS[estimator]
+                    for s_index, s in enumerate(TRANSIENT_STATES):
+                        in_state = in_frame.loc[in_frame["state"] == s]
+                        if len(in_state):
+                            assert np.allclose(in_state[low_column], expected_low[s_index], rtol=0.0, atol=1e-12) and np.allclose(in_state[high_column], expected_high[s_index], rtol=0.0, atol=1e-12)
+                else:
+                    ends = date_block_ci.loc[(date_block_ci["estimator"] == file_estimator) & (date_block_ci["scenario"] == segment[0]) & (date_block_ci["profile"] == segment[1]) & (date_block_ci["block_length"] == length)].set_index("state")
+                    expected_low = np.array([float(ends.loc[s, "pd30_block_low"]) for s in TRANSIENT_STATES])
+                    expected_high = np.array([float(ends.loc[s, "pd30_block_high"]) for s in TRANSIENT_STATES])
+                gap = max(float(np.abs(low_pd - expected_low).max()), float(np.abs(high_pd - expected_high).max()))
+                worst_gap = max(worst_gap, gap)
+                assert gap <= 1e-12, f"{file_estimator}/{segment_name(segment)}/{interval} L={length}: the percentiles of the PD replicates differ from the PD ends of this notebook by {gap:.3e}."
+    print(f"The 2.5% and 97.5% percentiles of the PD replicates equal the PD ends already used (wallet ends of Sections 4.2 and 4.2.1, date-block ends of Section 8.5); largest gap {worst_gap:.2e}.")
+
+    # 2. ECL/EAD replicate by replicate.
+    envelope_lookup = date_block_ecl.set_index(["scenario", "profile", "pd_estimator", "lgd_variant", "interval", "block_length"])
+    replicate_rows: list[dict] = []
+    for estimator in DATE_BLOCK_PD_ESTIMATORS:
+        file_estimator = next(name for name, mapped in DATE_BLOCK_PD_MAP.items() if mapped == estimator)
+        for variant in DATE_BLOCK_LGD_VARIANTS:
+            for segment in SEGMENTS:
+                el, ead_by_state = el_ead_by_state(valuation, lgd[variant], segment)
+                ead = float(ead_by_state.sum())
+                assert ead > 0, "ECL/EAD needs a positive EAD."
+                cred_table = CREDIBILITY_SEGMENTS[estimator][segment]["table"]
+                pd_point = np.array([float(cred_table.loc[s, "pd30_cred"]) for s in TRANSIENT_STATES])
+                point_bp = 1e4 * float(pd_point @ el) / ead
+                main_bp = 1e4 * float(main_tables[(estimator, variant)].loc[(segment[0], segment[1], "S2-S6"), "ecl_over_ead"])
+                assert abs(point_bp - main_bp) <= 1e-6, f"{estimator}/{variant}/{segment_name(segment)}: point ECL/EAD differs from the main table by {abs(point_bp - main_bp):.3e} bp."
+                for interval, length in REPLICATE_INTERVALS:
+                    matrix = matrices[(segment[0], segment[1], file_estimator, interval, length)]
+                    ecl_bp = 1e4 * (matrix @ el) / ead
+                    low_bp, high_bp = (float(v) for v in np.percentile(ecl_bp, [low_q, high_q]))
+                    envelope = envelope_lookup.loc[(segment[0], segment[1], estimator, variant, interval, length)]
+                    assert abs(float(envelope["ecl_over_ead_bp_point"]) - point_bp) <= 1e-6, "The envelope table has another point."
+                    replicate_rows.append(
+                        {"scenario": segment[0], "profile": segment[1], "pd_estimator": estimator, "lgd_variant": variant, "interval": interval, "block_length": length,
+                         "ecl_over_ead_bp_point": point_bp, "ecl_over_ead_bp_low": low_bp, "ecl_over_ead_bp_high": high_bp,
+                         "envelope_bp_low": float(envelope["ecl_over_ead_bp_low"]), "envelope_bp_high": float(envelope["ecl_over_ead_bp_high"]),
+                         "n_replicates": int(matrix.shape[0])}
+                    )  # fmt: skip
+    replicate_ecl = pd.DataFrame(replicate_rows)
+    replicate_ecl["pd_estimator"] = pd.Categorical(replicate_ecl["pd_estimator"], categories=list(DATE_BLOCK_PD_ESTIMATORS), ordered=True)
+    replicate_ecl["lgd_variant"] = pd.Categorical(replicate_ecl["lgd_variant"], categories=list(DATE_BLOCK_LGD_VARIANTS), ordered=True)
+    replicate_ecl["interval"] = pd.Categorical(replicate_ecl["interval"], categories=list(DATE_BLOCK_INTERVALS), ordered=True)
+    replicate_ecl = replicate_ecl.sort_values(["scenario", "profile", "pd_estimator", "lgd_variant", "interval", "block_length"], kind="mergesort").reset_index(drop=True)
+    for column in ("pd_estimator", "lgd_variant", "interval"):
+        replicate_ecl[column] = replicate_ecl[column].astype(str)
+    replicate_ecl = replicate_ecl[REPLICATE_CI_COLUMNS]
+    validate_replicate_ci_table(replicate_ecl)
+    tolerance = 1e-9
+    replicate_ecl_inside = (replicate_ecl["ecl_over_ead_bp_low"] >= replicate_ecl["envelope_bp_low"] - tolerance) & (replicate_ecl["ecl_over_ead_bp_high"] <= replicate_ecl["envelope_bp_high"] + tolerance)
+    print(f"Replicate interval inside the envelope of Section 8.5 in {int(replicate_ecl_inside.sum())} of {len(replicate_ecl)} rows (not asserted: quantiles are not additive).")
+    if not replicate_ecl_inside.all():
+        print("Rows where the replicate interval is not inside the envelope:")
+        display(replicate_ecl.loc[~replicate_ecl_inside, ["scenario", "profile", "pd_estimator", "lgd_variant", "interval", "block_length", "ecl_over_ead_bp_low", "ecl_over_ead_bp_high", "envelope_bp_low", "envelope_bp_high"]])
+
+    replicate_view = replicate_ecl.loc[replicate_ecl["lgd_variant"] == "V7t"].copy()
+    replicate_view["inside envelope"] = replicate_ecl_inside.loc[replicate_view.index].map({True: "yes", False: "no"})
+    replicate_view["interval"] = replicate_view["interval"].where(replicate_view["interval"] == "wallet", "L=" + replicate_view["block_length"].astype(str))
+    replicate_view = replicate_view.rename(
+        columns={"ecl_over_ead_bp_point": "point (bp)", "ecl_over_ead_bp_low": "replicate low (bp)", "ecl_over_ead_bp_high": "replicate high (bp)",
+                 "envelope_bp_low": "envelope low (bp)", "envelope_bp_high": "envelope high (bp)"}
+    ).set_index(["scenario", "profile", "pd_estimator", "interval"])[["point (bp)", "replicate low (bp)", "replicate high (bp)", "envelope low (bp)", "envelope high (bp)", "inside envelope"]]  # fmt: skip
+    print("\nECL/EAD of S2-S6 with LGD3 (bp): the point, the interval from the replicates and the envelope of Section 8.5:")
+    display(replicate_view.style.format({column: "{:.3f}" for column in replicate_view.columns if column.endswith("(bp)")}))
+
+# %% [markdown]
+# ECL/EAD of S2-S6 with LGD3: the point (black), the interval from the replicates (solid bars: wallet bootstrap in grey, date-block bootstrap for L = 1, 3, 5 in colour) and the envelope of Section 8.5 (faint thin bar to the right of each solid bar), by segment and PD estimator.
+
+# %%
+if replicate_ecl is not None:
+    REPLICATE_FLOOR_BP = 1e-3  # lower axis limit; an end equal to 0 is drawn at this floor
+    replicate_colors = {0: "#7f8c9a", 1: "#e69f00", 3: "#009e73", 5: "#8e44ad"}
+    replicate_offsets = {0: -0.3, 1: -0.1, 3: 0.1, 5: 0.3}
+    lgd3_replicate = replicate_ecl.loc[replicate_ecl["lgd_variant"] == "V7t"]
+    fig, axes = plt.subplots(2, 2, figsize=(11, 8), sharey=True)
+    for ax, segment in zip(axes.ravel(), SEGMENTS):
+        for position, estimator in enumerate(DATE_BLOCK_PD_ESTIMATORS):
+            segment_rows = lgd3_replicate.loc[(lgd3_replicate["scenario"] == segment[0]) & (lgd3_replicate["profile"] == segment[1]) & (lgd3_replicate["pd_estimator"] == estimator)]
+            for interval, length in REPLICATE_INTERVALS:
+                row = segment_rows.loc[(segment_rows["interval"] == interval) & (segment_rows["block_length"] == length)].iloc[0]
+                x = position + replicate_offsets[length]
+                ax.vlines(x, max(row["ecl_over_ead_bp_low"], REPLICATE_FLOOR_BP), max(row["ecl_over_ead_bp_high"], REPLICATE_FLOOR_BP), color=replicate_colors[length], lw=5, zorder=2)
+                ax.vlines(x + 0.07, max(row["envelope_bp_low"], REPLICATE_FLOOR_BP), max(row["envelope_bp_high"], REPLICATE_FLOOR_BP), color=replicate_colors[length], lw=1.2, alpha=0.4, zorder=1)
+            point = float(segment_rows["ecl_over_ead_bp_point"].iloc[0])
+            ax.hlines(max(point, REPLICATE_FLOOR_BP), position - 0.4, position + 0.4, color="black", lw=1.2, zorder=3)
+            ax.plot([position], [max(point, REPLICATE_FLOOR_BP)], marker="o", color="black", ms=4, zorder=4)
+        ax.set_yscale("log")
+        ax.set_ylim(REPLICATE_FLOOR_BP, 2e2)
+        ax.set_xlim(-0.6, len(DATE_BLOCK_PD_ESTIMATORS) - 0.4)
+        ax.set_xticks(range(len(DATE_BLOCK_PD_ESTIMATORS)))
+        ax.set_xticklabels([ESTIMATOR_LABELS[e] for e in DATE_BLOCK_PD_ESTIMATORS], fontsize=9)
+        ax.set_title(segment_name(segment))
+    for ax in axes[:, 0]:
+        ax.set_ylabel("ECL/EAD of S2-S6 (bp)")
+    legend_handles = [
+        plt.Line2D([0], [0], color="black", marker="o", ms=4, lw=1.2, label="point"),
+        plt.Line2D([0], [0], color=replicate_colors[0], lw=5, label="replicate interval, wallet"),
+        *[plt.Line2D([0], [0], color=replicate_colors[length], lw=5, label=f"replicate interval, date-block L = {length}") for length in DATE_BLOCK_LENGTHS],
+        plt.Line2D([0], [0], color="#7f8c9a", lw=1.2, alpha=0.4, label="envelope of Section 8.5 (thin, to the right of each bar)"),
+    ]
+    fig.legend(handles=legend_handles, loc="lower center", ncol=3, fontsize=8, bbox_to_anchor=(0.5, 0.0))
+    fig.suptitle("ECL/EAD of S2-S6 with LGD3: interval computed replicate by replicate and envelope (log scale; an end equal to 0 is drawn at 0.001 bp)", y=1.0, fontsize=10)
+    fig.tight_layout(rect=(0, 0.09, 1, 0.98))
+    plt.show()
+
+# %%
+if replicate_ecl is not None:
+    replicate_reloaded = write_checked_csv(replicate_ecl, ECL_REPLICATE_EXPORT_PATH)
+    pd.testing.assert_frame_equal(replicate_reloaded, replicate_ecl, check_dtype=False, rtol=0, atol=0)
+    validate_replicate_ci_table(replicate_reloaded)
+    print(
+        f"Export written (manual notebook export, NOT for production):\n  {repo_relative(ECL_REPLICATE_EXPORT_PATH)}  "
+        f"({len(replicate_ecl)} rows = {len(SEGMENTS)} segments x {len(DATE_BLOCK_PD_ESTIMATORS)} credibility estimators x {len(DATE_BLOCK_LGD_VARIANTS)} LGD "
+        f"x {len(REPLICATE_INTERVALS)} intervals); round trip OK"
+    )
+
+# %% [markdown]
+# **Reading of 8.5.1** (full run of 2026-11-15; LGD3, common-$k$ estimator, the wallets estimator in brackets).
+#
+# - **The interval is close to the envelope.** Stress A: 17.97 to 21.21 bp with the wallet bootstrap (envelope 17.91 to 21.29) and 2.62 to 54.41, 1.15 to 54.10 and 1.20 to 55.46 bp with date blocks of $L = 1, 3, 5$ (envelopes 2.63 to 54.77, 1.07 to 54.64 and 1.18 to 55.02) [19.77 to 23.31; 2.67 to 57.18, 1.15 to 57.62 and 1.27 to 58.53]. Baseline A: 0.146 to 0.339 bp with the wallet bootstrap (envelope 0.130 to 0.361) and 0.075 to 0.626 bp with $L = 1$.
+# - **Why.** Inside one replicate the PD of the five states moves together: a draw of days with many arrivals at `S7` raises every row of the matrix at once. The percentiles of the sum are therefore close to the sum of the percentiles.
+# - **Envelope.** The replicate interval is not always inside the envelope (24 of 96 rows; stress A with $L = 5$ ends at 55.46 against 55.02), because quantiles are not additive.
+#
+# The envelope of Section 8.5 was a good approximation. The date-block interval of the ECL is wide because the whole matrix depends on which days enter the window, not because the states were put at their ends together.
+
+# %% [markdown]
 # ### 8.6 Sensitivity: LGD2 and LGD3 to the GPD shape $\xi$
 #
 # Most of LGD2 and LGD3 comes from tail quantiles beyond the 730 observations, so they rest on the extrapolated shape $\hat\xi$, whose Wald interval includes zero in most fits. Notebook 03 (Section 19.9) refits the GPD of the losses (the nodes of LGD2) and of the GARCH residuals (the nodes of LGD3) with the shape fixed at zero and at the bounds of its 95% Wald interval, re-estimating the scale by profile likelihood, and exports the tail nodes of every case (`evt_xi_sensitivity_nodes_not_for_prod.csv`, Section 24.6). Here they replace the nodes of Sections 6.3-6.4 in `lgd_tail_average`, with the same $HF_{entry}$, $LT_w$, $LB_w$, comonotonic coupling and LST rule, and the ECL is aggregated with the PD of each credibility estimator. The `mle` case must reproduce LGD2 and LGD3 of every wallet ($10^{-9}$). It is a **sensitivity, not a variant**: nothing is exported, and the section is skipped if the file is absent. Every asset is at its own bound at the same time, the conservative reading for a portfolio.
@@ -4006,6 +4236,174 @@ plt.show()
 # - **Static (C1 + C2).** Letting the state and the PD follow the rescaled HF reduces what C1 adds (by one fifth to one third in the baseline and by about a half in stress), because the wallets sit in states with a lower PD$_{30}$: with step 2 the ECL/EAD of B is 0.059 bp in the baseline and 4.21 bp in stress (0.053 and 7.02 bp), 21% and 21% of the observed gap (19% and 32%); with step 1, 0.204 and 12.45 bp (0.182 and 20.66 bp). LGD2 gives 28% and 50% (28% and 81%) with step 2; LGD1 cannot be expressed as a share in stress, where the ECL/EAD of A is exactly 0, and B goes from 0 to 12.0 bp (19.9 bp) with step 1 and to 0.84 bp (1.39 bp) with step 2.
 # - **The common LT is a mean, not the LT of every wallet of A.** In `S2`-`S6` the `lt_w` of A goes from 0.770 to 0.830 in the baseline and from 0.750 to 0.830 in stress (median 0.830, EAD-weighted mean 0.820 in both), and **none of its wallets has an LT above 0.90 (0% of its EAD)**; 49.3% (baseline) and 45.7% (stress) of A's EAD sits at the maximum of 0.830, and 54.5% and 53.6% sit above the common LT, and those wallets give 56.6% and 69.6% of A's modelled ECL (LGD3, common-$k$ PD). B with the mean parameters of A is therefore **not "B treated as A"**: A has wallets with an LT of 0.830 next to wallets with 0.770 or 0.750, and part of A's modelled loss can come from the wallets with an LT above the mean.
 # - **What this says about H2.** The parameters of collateral are associated with a large part of the modelled gap: with A's LT, B's loss goes from nearly zero to the order of magnitude of A's, and with both parameters and the mechanical re-staging B moves between about one fifth and four fifths of the observed gap depending on the scenario, the LGD alternative and the estimator (19% to 32% for LGD3). **B still stays below A under LGD3 in both scenarios** (with both parameters and the re-staging, between one fifth and one third of A's ECL/EAD), so the rest of the gap is associated with something else: the composition of the collateral, the initial states and the PD of the chain, which this exercise does not separate. The figures do not say that the LT of B compensates its risk, and C2 is a mechanical exercise: with a higher LT the borrowers would borrow more, so the HF of the counterfactual wallets is not a forecast. They are compatible with the reading that a lower LT, which requires more cover, is one of the reasons for the lower modelled loss of B.
+
+# %% [markdown]
+# ### A.13 Calibration windows ending one to three days before $t$ (portfolio fixed at $t$)
+#
+# **Question.** How much does the ECL depend on the last days of the calibration window? In stress the last interval of the window holds the `liquidationCall` events dated 2024-08-04, one day before the valuation instant, and the PD$_{30}$ of every state depends on how many `S7` arrivals that interval contributes.
+#
+# **Design.** The portfolio is fixed at $t$: the same wallets, the same states, the same EAD and the same LGD of Sections 6.3-6.4. Only the PD$_{30}$ by state changes. Notebook 02 recalibrates the two credibility estimators (`k=3000`, common $k$, and `BS_wallets`, wallets as periods) on the window $[s-30, s]$ for $s = t-3, t-2, t-1$ and $t$ (`markov_shifted_window_pd_not_for_prod.csv`); the offset 0 is the production window and must reproduce the main tables (asserted: ECL/EAD within $10^{-6}$ bp and PD within $10^{-12}$). Every window ends at or before $t$, so nothing after the valuation instant is read. The ECL/EAD of `S2`-`S6` in basis points is reported for LGD2 and LGD3, with the EAD-weighted mean PD$_{30}$ of `S2`-`S6` and the number of `S7` arrivals in the window and in its last interval.
+#
+# **Limits.** It is a **sensitivity, not a variant**: production is unchanged and no table of the main flow moves. A shifted window does not only drop the last days; it also adds earlier ones (the window keeps its length of 30 days), so the difference between two offsets mixes both effects. The portfolio is not re-staged at $s$: the wallets keep the state they have at $t$.
+
+# %%
+SHIFTED_ESTIMATORS = ("empirical", "k=3000", "BS_wallets")
+SHIFTED_OFFSETS = (3, 2, 1, 0)
+SHIFTED_LGD_VARIANTS = ("V1t", "V7t")  # LGD2 and LGD3
+SHIFTED_WINDOW_COLUMNS = [
+    "scenario", "profile", "estimator", "window_end_offset", "window_first_date", "window_last_date", "state",
+    "pd30", "n_s7_arrivals_window", "n_s7_arrivals_last_interval",
+]  # fmt: skip
+SHIFTED_ECL_COLUMNS = [
+    "scenario", "profile", "pd_estimator", "lgd_variant", "window_end_offset", "window_last_date",
+    "pd_mean_ead", "ecl_over_ead_bp", "n_s7_arrivals_window", "n_s7_arrivals_last_interval",
+]  # fmt: skip
+
+
+def validate_shifted_window_pd(table: pd.DataFrame) -> None:
+    """Columns, keys, dates and value sets of the shifted-window PD file of notebook 02."""
+    assert list(table.columns) == SHIFTED_WINDOW_COLUMNS, "Shifted-window PD: unexpected columns."
+    keys = ["scenario", "profile", "estimator", "window_end_offset", "state"]
+    assert table[keys + ["pd30", "window_first_date", "window_last_date"]].notna().all().all() and not table.duplicated(keys).any(), "Shifted-window PD: missing or duplicated key."
+    assert set(table["estimator"]) == set(SHIFTED_ESTIMATORS), "Shifted-window PD: unexpected estimator."
+    assert set(table["window_end_offset"]) == set(SHIFTED_OFFSETS), "Shifted-window PD: unexpected window end."
+    assert set(table["state"]) == set(TRANSIENT_STATES), "Shifted-window PD: unexpected state."
+    assert set(table["scenario"]) == set(SCENARIOS) and set(table["profile"]) == set(PROFILES), "Shifted-window PD: unexpected scenario or profile."
+    assert table["pd30"].between(0.0, 1.0).all(), "Shifted-window PD: PD outside [0, 1]."
+    assert len(table) == len(SEGMENTS) * len(SHIFTED_ESTIMATORS) * len(SHIFTED_OFFSETS) * len(TRANSIENT_STATES), "Shifted-window PD: unexpected number of rows."
+    for column in ("window_first_date", "window_last_date", "n_s7_arrivals_window", "n_s7_arrivals_last_interval"):
+        assert table.groupby(["scenario", "profile", "estimator", "window_end_offset"])[column].nunique().eq(1).all(), f"Shifted-window PD: {column} varies across the states of a window."
+    assert (table["n_s7_arrivals_window"] >= table["n_s7_arrivals_last_interval"]).all() and (table["n_s7_arrivals_last_interval"] >= 0).all(), "Shifted-window PD: inconsistent arrival counts."
+    last = pd.to_datetime(table["window_last_date"])
+    first = pd.to_datetime(table["window_first_date"])
+    valuation_date = pd.to_datetime(table["scenario"].map(VALUATION_DATE))
+    assert ((valuation_date - last).dt.days == table["window_end_offset"]).all(), "Shifted-window PD: a window does not end window_end_offset days before t."
+    assert ((last - first).dt.days == HORIZON_DAYS).all(), "Shifted-window PD: a window is not 30 days long."
+
+
+def validate_shifted_window_ecl(table: pd.DataFrame) -> None:
+    """Consistency checks of the shifted-window ECL export, before writing and after reloading."""
+    assert list(table.columns) == SHIFTED_ECL_COLUMNS, "Shifted-window ECL export: unexpected columns."
+    key = ["scenario", "profile", "pd_estimator", "lgd_variant", "window_end_offset"]
+    assert table[key].notna().all().all() and not table.duplicated(key).any(), "Shifted-window ECL export: missing or duplicated key."
+    assert set(table["pd_estimator"]) == set(DATE_BLOCK_PD_ESTIMATORS) and set(table["lgd_variant"]) == set(SHIFTED_LGD_VARIANTS)
+    assert set(table["window_end_offset"]) == set(SHIFTED_OFFSETS)
+    assert len(table) == len(SEGMENTS) * len(DATE_BLOCK_PD_ESTIMATORS) * len(SHIFTED_LGD_VARIANTS) * len(SHIFTED_OFFSETS), "Shifted-window ECL export: unexpected number of rows."
+    assert table[["pd_mean_ead", "ecl_over_ead_bp"]].notna().all().all() and table["pd_mean_ead"].between(0.0, 1.0).all() and (table["ecl_over_ead_bp"] >= -1e-9).all()
+    assert (table["n_s7_arrivals_window"] >= table["n_s7_arrivals_last_interval"]).all() and (table["n_s7_arrivals_last_interval"] >= 0).all()
+    valuation_date = pd.to_datetime(table["scenario"].map(VALUATION_DATE))
+    assert ((valuation_date - pd.to_datetime(table["window_last_date"])).dt.days == table["window_end_offset"]).all(), "Shifted-window ECL export: a window ends after its offset."
+
+
+shifted_pd = pd.read_csv(SHIFTED_WINDOW_PATH, float_precision="round_trip") if SHIFTED_WINDOW_PATH.exists() else None
+shifted_ecl = None
+if shifted_pd is None:
+    print(f"Appendix A.13 is skipped: {SHIFTED_WINDOW_PATH.name} not found (notebook 02 writes it).")
+else:
+    validate_shifted_window_pd(shifted_pd)
+    shifted_rows: list[dict] = []
+    for estimator in DATE_BLOCK_PD_ESTIMATORS:
+        file_estimator = next(name for name, mapped in DATE_BLOCK_PD_MAP.items() if mapped == estimator)
+        for variant in SHIFTED_LGD_VARIANTS:
+            for segment in SEGMENTS:
+                el, ead_by_state = el_ead_by_state(valuation, lgd[variant], segment)
+                ead = float(ead_by_state.sum())
+                assert ead > 0, "ECL/EAD needs a positive EAD."
+                for offset in SHIFTED_OFFSETS:
+                    window = shifted_pd.loc[
+                        (shifted_pd["scenario"] == segment[0]) & (shifted_pd["profile"] == segment[1]) & (shifted_pd["estimator"] == file_estimator) & (shifted_pd["window_end_offset"] == offset)
+                    ].set_index("state")
+                    pd_state = np.array([float(window.loc[s, "pd30"]) for s in TRANSIENT_STATES])
+                    ecl_bp = 1e4 * float(pd_state @ el) / ead
+                    pd_mean = float(pd_state @ ead_by_state) / ead
+                    if offset == 0:
+                        main_bp = 1e4 * float(main_tables[(estimator, variant)].loc[(segment[0], segment[1], "S2-S6"), "ecl_over_ead"])
+                        assert abs(ecl_bp - main_bp) <= 1e-6, f"{estimator}/{variant}/{segment_name(segment)}: the offset 0 differs from the main table by {abs(ecl_bp - main_bp):.3e} bp."
+                        at_risk = ((valuation["scenario"] == segment[0]) & (valuation["profile"] == segment[1]) & (valuation["state"] != "S7")).to_numpy()
+                        ead_w = valuation["total_debt_usd"].to_numpy()
+                        main_pd_mean = float((ead_w * valuation[PD_ESTIMATORS[estimator]].to_numpy())[at_risk].sum() / ead_w[at_risk].sum())
+                        assert abs(pd_mean - main_pd_mean) <= 1e-12, f"{estimator}/{segment_name(segment)}: the offset 0 PD differs from the main PD by {abs(pd_mean - main_pd_mean):.3e}."
+                    shifted_rows.append(
+                        {"scenario": segment[0], "profile": segment[1], "pd_estimator": estimator, "lgd_variant": variant, "window_end_offset": offset,
+                         "window_last_date": str(window["window_last_date"].iloc[0]), "pd_mean_ead": pd_mean, "ecl_over_ead_bp": ecl_bp,
+                         "n_s7_arrivals_window": int(window["n_s7_arrivals_window"].iloc[0]), "n_s7_arrivals_last_interval": int(window["n_s7_arrivals_last_interval"].iloc[0])}
+                    )  # fmt: skip
+    shifted_ecl = pd.DataFrame(shifted_rows)
+    shifted_ecl["pd_estimator"] = pd.Categorical(shifted_ecl["pd_estimator"], categories=list(DATE_BLOCK_PD_ESTIMATORS), ordered=True)
+    shifted_ecl["lgd_variant"] = pd.Categorical(shifted_ecl["lgd_variant"], categories=list(SHIFTED_LGD_VARIANTS), ordered=True)
+    shifted_ecl = shifted_ecl.assign(_offset_order=-shifted_ecl["window_end_offset"]).sort_values(
+        ["scenario", "profile", "pd_estimator", "lgd_variant", "_offset_order"], kind="mergesort"
+    ).drop(columns="_offset_order").reset_index(drop=True)
+    for column in ("pd_estimator", "lgd_variant"):
+        shifted_ecl[column] = shifted_ecl[column].astype(str)
+    shifted_ecl = shifted_ecl[SHIFTED_ECL_COLUMNS]
+    validate_shifted_window_ecl(shifted_ecl)
+    print("The window ending at t reproduces the ECL/EAD and the mean PD of the main tables for both estimators, LGD2 and LGD3 (asserted).")
+
+    def window_end_label(offset: int) -> str:
+        return "t" if offset == 0 else f"t-{offset}"
+
+    for column, label, number_format in (("ecl_over_ead_bp", "ECL/EAD of S2-S6 (bp)", "{:.3f}"), ("pd_mean_ead", "EAD-weighted mean PD30 of S2-S6", "{:.5f}")):
+        wide = shifted_ecl.pivot(index=["scenario", "profile", "pd_estimator", "lgd_variant"], columns="window_end_offset", values=column)[list(SHIFTED_OFFSETS)]
+        wide.columns = [f"window ends {window_end_label(o)}" for o in wide.columns]
+        print(f"\n{label} by end of the calibration window (the portfolio is the one at t):")
+        display(wide.style.format(number_format))
+    arrivals = shifted_ecl.drop_duplicates(["scenario", "profile", "pd_estimator", "window_end_offset"]).pivot(
+        index=["scenario", "profile", "pd_estimator"], columns="window_end_offset", values=["n_s7_arrivals_window", "n_s7_arrivals_last_interval"]
+    )
+    print("\nS7 arrivals in the window and in its last interval:")
+    display(arrivals)
+
+# %% [markdown]
+# ECL/EAD of S2-S6 with LGD3 when the calibration window ends at $t-3$, $t-2$, $t-1$ and $t$, by segment (solid: common-$k$ credibility; dashed: wallets as periods). Under each tick: the date on which the window ends and the number of `S7` arrivals in the window.
+
+# %%
+if shifted_ecl is not None:
+    fig, axes = plt.subplots(2, 2, figsize=(11, 8.2))
+    shifted_styles = {"credibility": ("-", "#1f77b4", "o"), "credibility_wallets": ("--", "#d95f02", "s")}
+    lgd3_shifted = shifted_ecl.loc[shifted_ecl["lgd_variant"] == "V7t"]
+    for ax, segment in zip(axes.ravel(), SEGMENTS):
+        rows = lgd3_shifted.loc[(lgd3_shifted["scenario"] == segment[0]) & (lgd3_shifted["profile"] == segment[1])]
+        for estimator in DATE_BLOCK_PD_ESTIMATORS:
+            line = rows.loc[rows["pd_estimator"] == estimator].set_index("window_end_offset").loc[list(SHIFTED_OFFSETS)]
+            linestyle, color, marker = shifted_styles[estimator]
+            ax.plot(range(len(SHIFTED_OFFSETS)), np.maximum(line["ecl_over_ead_bp"].to_numpy(), 1e-3), linestyle=linestyle, color=color, marker=marker, label=ESTIMATOR_LABELS[estimator])
+        tick_labels = []
+        for offset in SHIFTED_OFFSETS:
+            counts = [int(rows.loc[(rows["pd_estimator"] == e) & (rows["window_end_offset"] == offset), "n_s7_arrivals_window"].iloc[0]) for e in DATE_BLOCK_PD_ESTIMATORS]
+            date_text = str(rows.loc[rows["window_end_offset"] == offset, "window_last_date"].iloc[0])[5:]
+            tick_labels.append(f"{window_end_label(offset)}\n{date_text}\nS7 arrivals: {counts[0] if counts[0] == counts[1] else f'{counts[0]} / {counts[1]}'}")
+        ax.set_ylim(bottom=0.0)  # linear scale from zero, so the size of the changes reads directly
+        ax.set_xticks(range(len(SHIFTED_OFFSETS)))
+        ax.set_xticklabels(tick_labels, fontsize=8)
+        ax.set_xlabel("end of the calibration window")
+        ax.set_title(segment_name(segment))
+        ax.legend(fontsize=8)
+    for ax in axes[:, 0]:
+        ax.set_ylabel("ECL/EAD of S2-S6 (bp)")
+    fig.suptitle("ECL/EAD of S2-S6 with LGD3 when the calibration window ends before t (portfolio fixed at t; linear scale from 0)", fontsize=10)
+    fig.tight_layout(rect=(0, 0, 1, 0.97))
+    plt.show()
+
+# %%
+if shifted_ecl is not None:
+    shifted_reloaded = write_checked_csv(shifted_ecl, ECL_SHIFTED_EXPORT_PATH)
+    pd.testing.assert_frame_equal(shifted_reloaded, shifted_ecl, check_dtype=False, rtol=0, atol=0)
+    validate_shifted_window_ecl(shifted_reloaded)
+    print(
+        f"Export written (manual notebook export, NOT for production):\n  {repo_relative(ECL_SHIFTED_EXPORT_PATH)}  "
+        f"({len(shifted_ecl)} rows = {len(SEGMENTS)} segments x {len(DATE_BLOCK_PD_ESTIMATORS)} credibility estimators x {len(SHIFTED_LGD_VARIANTS)} LGD "
+        f"x {len(SHIFTED_OFFSETS)} window ends); round trip OK"
+    )
+
+# %% [markdown]
+# **Reading of A.13** (full run of 2026-11-15; ECL/EAD of `S2`-`S6` with LGD3 for windows ending at $t-3$, $t-2$, $t-1$ and $t$, common-$k$ estimator, the wallets estimator in brackets).
+#
+# - **Stress A.** 16.70, 18.75, 15.52 and 19.58 bp [16.82, 19.14, 15.73 and 21.54], with an EAD-weighted mean PD$_{30}$ of 10.2%, 11.4%, 9.4% and 12.0%. Dropping the interval of the calls dated 2024-08-04 (118 of the 171 arrivals at `S7` of the production window) lowers the ECL/EAD by 21% (27% with the wallets estimator), not more, because the window ending at $t-1$ starts with the calls dated 2024-07-05, the other concentrated day.
+# - **Stress B.** 0.054, 0.060, 0.047 and 0.053 bp [0.090, 0.099, 0.077 and 0.085].
+# - **Baseline.** A: 0.180, 0.188, 0.225 and 0.231 bp [0.185, 0.185, 0.236 and 0.225]. B: between 0.011 and 0.014 bp [0.010 and 0.019].
+#
+# Every window keeps stress above baseline and B below A. Across window ends near $t$, the stress ECL moves by about a fifth. Its level depends on the days of mass liquidations that fall inside the window, which is the limitation of the homogeneous chain (notebook 02, Sections 17.7 and 17.10), not on the information of a single day.
 
 # %% [markdown]
 # ## 10. Exports (not for production)
