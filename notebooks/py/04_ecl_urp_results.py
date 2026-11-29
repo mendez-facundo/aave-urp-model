@@ -362,6 +362,186 @@ plt.tight_layout()
 plt.show()
 
 # %% [markdown]
+# ## 2.1 Market risk of the collateral by profile
+#
+# The profiles differ by what they hold as collateral, so their exposure to the market is different even before the Markov chain acts. This subsection shows, for the prospective portfolio ($S2$-$S6$ at $t$), the **weight of every collateral group** and the market-risk figures of notebook 03 for the asset behind each group:
+#
+# - **Weight**: for each wallet the share of its collateral held in the group (ETH core = WETH and the ETH liquid staking tokens, WBTC, UNI, LINK, stablecoins), averaged **weighted by EAD** (the debt at $t$), so a group weighs what it weighs in the debt that is at risk.
+# - $\sigma_{t+1}$: the **one-day conditional volatility** of the GARCH(1,1) forecast for the day after $t$ (daily log-loss units, `sigma_next`), $\sigma_{LR}$ the **long-run** volatility of the same model (`sigma_lr_daily`) and their ratio: above 1 the market is more volatile than its average at the valuation date, below 1 it is calmer.
+# - **ES 99%** of the one-day price shock: the unconditional one (EVT on the two-year window; the base export of notebook 03, `es_price_shock`) and the **conditional** one (GARCH-EVT, `es99_price_shock_cond`, the shock that feeds LGD3).
+#
+# Stablecoins carry no market shock in this model (shock 0, $\sigma = 0$) and the LSTs take the ETH figures. The **profile aggregate** is the weighted average of the figures of the groups with the same weights. It is a **weighted average of the marginal risks**: it ignores the diversification between the assets (the correlation is not used), so it overstates the risk of a basket whose assets do not move together, and it is a summary of the exposure, not an input of the ECL.
+#
+# **Reading.** The ratio $\sigma_{t+1}/\sigma_{LR}$ is the observable that separates the two valuation dates at the asset level: below 1 for ETH (0.85), BTC (0.93) and LINK (0.84) in the baseline, and above 1 in the stress scenario (ETH 1.27, BTC 1.19, UNI 1.11, LINK 1.13). Profile A is almost entirely ETH core, so its aggregate is the ETH row; profile B is almost entirely UNI and LINK in the baseline and LINK in stress, so its aggregate follows those two.
+
+# %%
+RISK_ASSET_OF_GROUP = {"eth_core_usd": "ETH", "wbtc_usd": "BTC", "uni_usd": "UNI", "link_usd": "LINK", "stable_usd": None}
+GROUP_LABELS = {
+    "eth_core_usd": "ETH core (WETH + LSTs)",
+    "wbtc_usd": "WBTC",
+    "uni_usd": "UNI",
+    "link_usd": "LINK",
+    "stable_usd": "Stablecoins",
+}
+MARKET_RISK_COLUMNS = ["weight_ead", "sigma_next", "sigma_lr_daily", "sigma_ratio", "es99_uncond", "es99_cond"]
+RAW_DATA_DIR = Path(os.environ.get("ECL_RAW_DATA_DIR", "../data/01_raw"))  # only the protocol parameters and the positions of t are read here
+PROFILE_MARKET_RISK_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_profile_market_risk_not_for_prod.csv"  # written by Section 2.1
+PROTOCOL_PARAMS_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_protocol_params_at_t_not_for_prod.csv"  # written by Section 2.3
+HF_ONCHAIN_CHECK_PATH = INTERIM_DATA_DIR / "hf_onchain_check_not_for_prod.csv"  # optional, summarised in Section 2.4 if it exists
+
+garch_at_t = pd.read_csv(GARCH_PARAMS_PATH)
+assert {"scenario", "asset", "sigma_next", "sigma_lr_daily", "es99_price_shock_cond"} <= set(garch_at_t.columns), "GARCH export lacks required columns."
+garch_at_t = garch_at_t.set_index(["scenario", "asset"])
+base_es_at_t = base_shocks.loc[np.isclose(base_shocks["confidence_level"], 0.99)].set_index(["scenario", "asset"])["es_price_shock"]
+
+
+def ead_weighted_collateral_shares(frame: pd.DataFrame) -> pd.Series:
+    """EAD-weighted average of each wallet's collateral share by group (sums to 1)."""
+    shares = frame[COLLATERAL_GROUPS].div(frame["total_collateral_usd"], axis=0)
+    return shares.mul(frame["total_debt_usd"], axis=0).sum() / frame["total_debt_usd"].sum()
+
+
+def market_risk_table(scenario: str, weights: pd.Series) -> pd.DataFrame:
+    """Weights and market-risk figures by collateral group, plus the weighted average (the profile aggregate)."""
+    rows = []
+    for group in COLLATERAL_GROUPS:
+        asset = RISK_ASSET_OF_GROUP[group]
+        if asset is None:
+            sigma_next = sigma_lr = es_uncond = es_cond = 0.0
+        else:
+            sigma_next = float(garch_at_t.loc[(scenario, asset), "sigma_next"])
+            sigma_lr = float(garch_at_t.loc[(scenario, asset), "sigma_lr_daily"])
+            es_uncond = float(base_es_at_t.loc[(scenario, asset)])
+            es_cond = float(garch_at_t.loc[(scenario, asset), "es99_price_shock_cond"])
+        rows.append(
+            {
+                "group": group,
+                "weight_ead": float(weights[group]),
+                "sigma_next": sigma_next,
+                "sigma_lr_daily": sigma_lr,
+                "sigma_ratio": sigma_next / sigma_lr if sigma_lr > 0 else np.nan,
+                "es99_uncond": es_uncond,
+                "es99_cond": es_cond,
+            }
+        )
+    table = pd.DataFrame(rows).set_index("group")
+    aggregate = {column: float((table["weight_ead"] * table[column]).sum()) for column in ["sigma_next", "sigma_lr_daily", "es99_uncond", "es99_cond"]}
+    aggregate["weight_ead"] = float(table["weight_ead"].sum())
+    aggregate["sigma_ratio"] = aggregate["sigma_next"] / aggregate["sigma_lr_daily"]
+    table.loc["PROFILE_AGGREGATE"] = aggregate
+    return table[MARKET_RISK_COLUMNS]
+
+
+profile_risk_tables = []
+for segment in SEGMENTS:
+    at_risk = valuation.loc[(valuation["scenario"] == segment[0]) & (valuation["profile"] == segment[1]) & valuation["state"].isin(TRANSIENT_STATES)]
+    weights = ead_weighted_collateral_shares(at_risk)
+    assert np.isclose(weights.sum(), 1.0, atol=1e-9) and (weights >= -1e-12).all(), f"{segment}: collateral weights do not form a distribution."
+    table = market_risk_table(segment[0], weights)
+    assert np.isclose(table.loc["PROFILE_AGGREGATE", "weight_ead"], 1.0, atol=1e-9)
+    table.insert(0, "n_wallets", len(at_risk))
+    profile_risk_tables.append(table.reset_index().assign(scenario=segment[0], profile=segment[1]))
+    print(f"\n{segment[0]} | profile {segment[1]}: collateral at t of the S2-S6 wallets (n = {len(at_risk):,}, weights by EAD)")
+    display(
+        table.drop(columns="n_wallets")
+        .rename(index=GROUP_LABELS)
+        .style.format({"weight_ead": "{:.1%}", "sigma_next": "{:.2%}", "sigma_lr_daily": "{:.2%}", "sigma_ratio": "{:.2f}", "es99_uncond": "{:.1%}", "es99_cond": "{:.1%}"}, na_rep="-")
+    )
+
+profile_market_risk = pd.concat(profile_risk_tables, ignore_index=True)[["scenario", "profile", "group", "n_wallets", *MARKET_RISK_COLUMNS]]
+INTERIM_DATA_DIR.mkdir(parents=True, exist_ok=True)
+profile_market_risk.to_csv(PROFILE_MARKET_RISK_EXPORT_PATH, index=False)
+print(f"\nWritten {repo_relative(PROFILE_MARKET_RISK_EXPORT_PATH)} ({len(profile_market_risk)} rows).")
+
+# %% [markdown]
+# ## 2.2 Health Factor at $t$ by profile
+#
+# The distribution of the Health Factor of the wallets at risk (states $S2$-$S6$) on the valuation date, **by number of wallets** (not weighted by debt): the quantiles show how far the typical wallet of each profile is from the liquidation threshold ($HF = 1$) at $t$. The wallets already in $S7$ at $t$ are not part of it (Section 7.2).
+
+# %%
+HF_QUANTILES = [0.10, 0.25, 0.50, 0.75, 0.90]
+hf_rows = []
+for segment in SEGMENTS:
+    at_risk = valuation.loc[(valuation["scenario"] == segment[0]) & (valuation["profile"] == segment[1]) & valuation["state"].isin(TRANSIENT_STATES)]
+    quantiles = at_risk["health_factor"].quantile(HF_QUANTILES)
+    hf_rows.append({"segment": segment_name(segment), "n": len(at_risk), **{f"q{int(100 * q)}": float(v) for q, v in quantiles.items()}})
+hf_by_profile = pd.DataFrame(hf_rows).set_index("segment")
+assert (hf_by_profile[[f"q{int(100 * q)}" for q in HF_QUANTILES]].to_numpy() > 1.0).all(), "A wallet at risk has HF <= 1 at t."
+assert (np.diff(hf_by_profile[[f"q{int(100 * q)}" for q in HF_QUANTILES]].to_numpy(), axis=1) >= 0).all()
+display(hf_by_profile.style.format({"n": "{:,.0f}", **{f"q{int(100 * q)}": "{:.2f}" for q in HF_QUANTILES}}))
+
+# %% [markdown]
+# ## 2.3 Protocol parameters at $t$
+#
+# Loan-to-value, liquidation threshold and liquidation bonus of the reserves that make up each profile, read on $t$ from `src.utils.protocol_params` (the single source of the reserve parameters; none is a constant of this notebook). **LTV is the limit up to which a wallet can *borrow* against that collateral, whereas LT is the threshold used in the Health Factor** ($HF = \sum_i C_i \, LT_i / D$): a wallet is liquidatable when its debt exceeds the LT-weighted collateral, not the LTV-weighted one, and LB is the bonus the liquidator receives on the collateral seized. Profile A holds the ETH core reserves (WETH and the ETH liquid staking tokens listed at $t$); profile B holds UNI and LINK.
+#
+# **eMode.** The reserve column `emode_id` is the category the reserve belongs to; the category parameters (`emode_*`) replace the reserve ones only for a wallet that has activated that category. The last table counts, from the positions of $t$, the wallets of each profile that have an eMode category on.
+
+# %%
+from src.utils.protocol_params import load_emode_categories, load_reserve_params  # noqa: E402
+
+PROFILE_RESERVES = {
+    "A": ["WETH", "wstETH", "rETH", "cbETH", "weETH", "osETH", "ETHx"],  # the ETH core group of notebook 02 that is listed on t
+    "B": ["UNI", "LINK"],
+}
+PARAM_COLUMNS = ["scenario", "profile", "symbol", "emode_id", "ltv", "liquidation_threshold", "liquidation_bonus", "emode_ltv", "emode_lt", "emode_lb", "usage_as_collateral_enabled"]
+
+param_frames = []
+for scenario in SCENARIOS:
+    reserves_t = load_reserve_params(scenario, VALUATION_DATE[scenario], raw_dir=RAW_DATA_DIR)
+    emodes_t = load_emode_categories(scenario, VALUATION_DATE[scenario], raw_dir=RAW_DATA_DIR)
+    assert set(reserves_t["date"]) == {VALUATION_DATE[scenario]} and set(emodes_t["date"]) == {VALUATION_DATE[scenario]}, f"{scenario}: parameters are not those of t."
+    emodes_t = emodes_t.rename(columns={"ltv": "emode_ltv", "liquidation_threshold": "emode_lt", "liquidation_bonus": "emode_lb"})[["emode_id", "emode_ltv", "emode_lt", "emode_lb"]]
+    merged = reserves_t.merge(emodes_t, on="emode_id", how="left", validate="many_to_one")  # emode_id 0 (no category) has no category row: NaN
+    for profile in PROFILES:
+        rows = merged.loc[merged["symbol"].isin(PROFILE_RESERVES[profile])].copy()
+        assert len(rows) > 0 and rows["usage_as_collateral_enabled"].all(), f"{scenario} | {profile}: a profile reserve is not usable as collateral."
+        assert (rows["ltv"] <= rows["liquidation_threshold"]).all()
+        rows["scenario"], rows["profile"] = scenario, profile
+        param_frames.append(rows[PARAM_COLUMNS])
+protocol_params_at_t = pd.concat(param_frames, ignore_index=True)
+display(
+    protocol_params_at_t.set_index(["scenario", "profile", "symbol"]).style.format(
+        {c: "{:.1%}" for c in ["ltv", "liquidation_threshold", "liquidation_bonus", "emode_ltv", "emode_lt", "emode_lb"]}, na_rep="-"
+    )
+)
+
+emode_rows = []
+for scenario in SCENARIOS:
+    positions_t = pd.read_csv(RAW_DATA_DIR / scenario / "thegraph_daily" / f"positions_{VALUATION_DATE[scenario]}.csv.gz", usecols=["user_id", "emode_category_id"])
+    emode_of_user = positions_t.groupby("user_id")["emode_category_id"].max()
+    for profile in PROFILES:
+        wallets = valuation.loc[(valuation["scenario"] == scenario) & (valuation["profile"] == profile), "user_id"]
+        categories = emode_of_user.reindex(wallets)
+        assert categories.notna().all(), f"{scenario} | {profile}: a valuation wallet is not in the positions of t."
+        emode_rows.append({"scenario": scenario, "profile": profile, "wallets": len(wallets), "with an eMode category on": int((categories > 0).sum())})
+display(pd.DataFrame(emode_rows).set_index(["scenario", "profile"]))
+
+protocol_params_at_t.to_csv(PROTOCOL_PARAMS_EXPORT_PATH, index=False)
+print(f"Written {repo_relative(PROTOCOL_PARAMS_EXPORT_PATH)} ({len(protocol_params_at_t)} rows).")
+
+# %% [markdown]
+# ## 2.4 On-chain check of the Health Factor
+#
+# The Health Factor of the cohort is rebuilt from the daily positions and the reserve parameters. `scripts/verify_hf_onchain.py` compares it, for a sample of wallets of each scenario $\times$ profile, with the value that the Aave pool contract itself returns (`getUserAccountData`) at the block of $t$. If its export exists, the summary below shows, by segment, the number of wallets checked, the median and the maximum of the absolute relative difference of the HF and how many are within 0.1%; the script is not run by the notebook, and if the export is absent a note is printed and the notebook goes on.
+
+# %%
+if HF_ONCHAIN_CHECK_PATH.is_file():
+    hf_check = pd.read_csv(HF_ONCHAIN_CHECK_PATH)
+    assert {"scenario", "profile", "hf_rel_diff"} <= set(hf_check.columns), "The on-chain check export lacks required columns."
+    hf_check["abs_hf_rel_diff"] = hf_check["hf_rel_diff"].abs()
+    hf_check_summary = hf_check.groupby(["scenario", "profile"]).agg(
+        n=("abs_hf_rel_diff", "size"),
+        median_abs_rel_diff=("abs_hf_rel_diff", "median"),
+        max_abs_rel_diff=("abs_hf_rel_diff", "max"),
+        n_within_0_1pct=("abs_hf_rel_diff", lambda s: int((s < 1e-3).sum())),
+    )
+    display(hf_check_summary.style.format({"median_abs_rel_diff": "{:.2e}", "max_abs_rel_diff": "{:.2e}"}))
+    print(f"Source: {repo_relative(HF_ONCHAIN_CHECK_PATH)} ({len(hf_check)} wallets).")
+else:
+    print(f"Note: {repo_relative(HF_ONCHAIN_CHECK_PATH)} does not exist; run scripts/verify_hf_onchain.py to produce it. The summary is skipped.")
+
+# %% [markdown]
 # ## 3. Daily transition matrix $\mathbf{P}$ with the depth of every cell
 #
 # $\mathbf{P}$ is the row-normalised count matrix $\mathbf{N}$ of notebook 02, one per scenario $\times$ profile. Each cell below is shown as `p (N)`: the daily probability and the number of observed transitions behind it. **The reliability of the tail of the matrix is the depth of the cells into `S6` and `S7`**: the PD is dominated by the few transitions that reach those states, so the second table lists, for every origin state, the count that goes to `S6`, the count that goes to `S7`, and the row depth, with a flag when the row is thin (fewer than 30 transitions), when fewer than 5 transitions reach `S7`, or when the row is empty. Rows of `S1` and `S7` are the identity by definition (no transitions are counted there).

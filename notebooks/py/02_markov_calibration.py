@@ -47,7 +47,7 @@
 # 7. **The event.** `S7` is a composite event, *liquidation or eligibility for liquidation*: $HF \le 1$ in the snapshot that ends the interval, or a `liquidationCall` in the interval. The 30-day PD is the probability of the first arrival at `S7`; it is not the probability that the protocol ends with bad debt. Section 9.3 splits the arrivals into only $HF \le 1$, only `liquidationCall` and both, and reconciles the different counts of `S7` that a reader meets.
 # 8. **Credibility estimators.** Two estimators of the credibility matrices are reported side by side at the same level: the Bühlmann-Straub estimator with a common $k$ taken from the out-of-sample grid (the result of Section 17.3 is $k = 3000$) and the one with wallets as periods and a $k$ per row. Neither is selected here: the choice is deferred to evaluations at valuation dates before $t$, and $(t, t+30]$ stays as the final test (Sections 16-17).
 #
-# **Outputs (Section 18, written to `data/02_interim/`, or to `data/sample/02_interim/` in a sample run). Eleven files:**
+# **Outputs (Section 18, written to `data/02_interim/`, or to `data/sample/02_interim/` in a sample run). Sixteen files:**
 #
 # - `markov_segment_params_not_for_prod.csv`: per scenario, profile and origin state, the counts $n_{S1..S7}$, the full row of $\mathbf{P}^{30}$, the 30-day PD with its wallet-bootstrap interval and the row depth. Consumed by notebook 04 (PD side of the ECL).
 # - `markov_wallet_cohorts_not_for_prod.csv`: one row per wallet and cohort. The `valuation` cohort (wallets observed on $t$: state and EAD) feeds notebook 04; the `day1` cohort feeds its in-sample backtest; `s7_trigger`, `hf_at_s7_entry`, `lt_w` and `lb_w` are for the LGD module (the last five columns, `lb_eth_core`, `lb_wbtc`, `lb_uni`, `lb_link` and `lb_stable`, give the collateral-weighted liquidation bonus of each collateral group of the wallet-day, empty where the wallet holds none of it), and the `oot_*` columns for the later out-of-time backtest. Four columns at the end (`followed_final_state`, `followed_event_date`, `followed_s7_trigger`, `filter_exit_cause`, Section 9.6) give the outcome of the day-1 wallets that left the profile filter, followed up to $t$ with the snapshots of all borrowers.
@@ -61,8 +61,10 @@
 # - `markov_window_start_sensitivity_not_for_prod.csv` (Section 17.9): by scenario, collateral class, origin state and estimator, the transitions that leave $\mathbf{N}$ if the wallets with a `liquidationCall` dated $t-31$ are treated as `S7` on the first day of the window, the PD30 under production and under that treatment, and the flag of the reading rule against the production wallet interval. A sensitivity; production is unchanged and it reads nothing after $t$.
 # - `markov_pd30_replicates_not_for_prod.csv` (Sections 16, 17.4 and 17.8): the PD30 replicates of the wallet bootstrap (credibility estimators) and of the date-block bootstrap ($L \in \{1, 3, 5\}$) for profiles A and B, origin states S2-S6, in long format, with the check that their percentiles reproduce the bounds already exported. Input of an interval of the ECL computed replicate by replicate; it reads nothing after $t$.
 # - `markov_shifted_window_pd_not_for_prod.csv` (Section 17.10): the PD30 of the three estimators for calibration windows $[s-30, s]$ with $s$ from $t-3$ to $t$ ($s = t$ is production), with the transitions into `S7` of each window and those of its last interval. A sensitivity of the window; production is unchanged and it reads nothing after $t$.
+# - `markov_benchmark_30d_not_for_prod.csv` (Section 17.11): the frequency of the first arrival at `S7` in 30 days counted on the cohort of $t-60$ (by segment and origin state) against the PD30 of the three estimators at the pseudo-valuation $t-30$: expected and observed arrivals over $(t-30, t]$ and the Brier and log scores per wallet with standard errors, with the paired differences. Descriptive; it reads nothing after $t$.
+# - `markov_pilot_counts_not_for_prod.csv` and `markov_s7_trigger_split_not_for_prod.csv` (Section 20): by scenario and profile, the funnel from the borrowers of the snapshot of $t$ to the A and B panel, the wallets and EAD on $t$, the arrivals at `S7` in $[t-30, t]$ split by trigger, and the liquidations dated in $[t-60, t-1]$ with the debt left uncovered on the next snapshot. Descriptive; they read nothing after $t$.
 #
-# **Layout.** Part A, inputs (Sections 1-2; 2.6 is the timeline of the valuation: blocks, last calibration interval, first validation interval and the events that each one absorbs). Part B, panel (3-6; 6.1 builds the auxiliary-class panel and checks that no day after $t$ enters the labels). Part C, states and trajectories (7-9; 9.1 classifies the `S7` outcomes without an entry transition, 9.2 runs the auxiliary-class chains and reports the class sizes, 9.3 splits the arrivals at `S7` into only $HF \le 1$, only `liquidationCall` and both and reconciles the counts, 9.4 describes the liquidation calls before $t$: collateral seized, debt covered and the snapshots around each event, 9.5 describes the partial liquidations: share of the debt covered, position left open on $d+1$, repeated liquidations and where the uncovered debt appears, and 9.6 follows the day-1 cohort outside the profile filter). Part D, estimation of $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$ and the PD (10-11; the end of 11.2 exposes the per-class transitions and per-wallet counts for the credibility part, and 11.3 audits the data sufficiency of every origin state: events, rule of three, interval width, concentration and the sample size a $\pm 50\%$ interval would need). Part E, robustness and calibration window (12-14): sub-window comparison and out-of-sample selection of the window length (12), Health Factor cut points (13), minimum debt (14). Part F, credibility across collateral classes, Bühlmann-Straub (15-17): the daily worsening series and the variance components of every origin state (15), the credibility matrices, the PD, the rule when the variance of the hypothetical means is not positive and the bootstrap that re-estimates $k$ (16), and the out-of-sample validation of the credibility estimators and the evidence on $k$ (17; 17.5 shows the daily and 30-day credibility matrices of the two estimators that are reported, $k = 3000$ and wallets as periods; 17.6 scores the arrivals at `S7` and `S1` at one day, 17.7 compares expected and observed arrivals at 30 days from the origin $t-30$, and 17.8 is the date-block bootstrap of the production PD30 intervals; 17.9 is the sensitivity to the liquidation calls dated $t-31$; all four are descriptive). Part G, export and summary (18-19).
+# **Layout.** Part A, inputs (Sections 1-2; 2.6 is the timeline of the valuation: blocks, last calibration interval, first validation interval and the events that each one absorbs). Part B, panel (3-6; 6.1 builds the auxiliary-class panel and checks that no day after $t$ enters the labels). Part C, states and trajectories (7-9; 9.1 classifies the `S7` outcomes without an entry transition, 9.2 runs the auxiliary-class chains and reports the class sizes, 9.3 splits the arrivals at `S7` into only $HF \le 1$, only `liquidationCall` and both and reconciles the counts, 9.4 describes the liquidation calls before $t$: collateral seized, debt covered and the snapshots around each event, 9.5 describes the partial liquidations: share of the debt covered, position left open on $d+1$, repeated liquidations and where the uncovered debt appears, and 9.6 follows the day-1 cohort outside the profile filter). Part D, estimation of $\mathbf{N}$, $\mathbf{P}$, $\mathbf{P}^{30}$ and the PD (10-11; the end of 11.2 exposes the per-class transitions and per-wallet counts for the credibility part, and 11.3 audits the data sufficiency of every origin state: events, rule of three, interval width, concentration and the sample size a $\pm 50\%$ interval would need). Part E, robustness and calibration window (12-14): sub-window comparison and out-of-sample selection of the window length (12), Health Factor cut points (13), minimum debt (14). Part F, credibility across collateral classes, Bühlmann-Straub (15-17): the daily worsening series and the variance components of every origin state (15), the credibility matrices, the PD, the rule when the variance of the hypothetical means is not positive and the bootstrap that re-estimates $k$ (16), and the out-of-sample validation of the credibility estimators and the evidence on $k$ (17; 17.5 shows the daily and 30-day credibility matrices of the two estimators that are reported, $k = 3000$ and wallets as periods; 17.6 scores the arrivals at `S7` and `S1` at one day, 17.7 compares expected and observed arrivals at 30 days from the origin $t-30$, and 17.8 is the date-block bootstrap of the production PD30 intervals; 17.9 is the sensitivity to the liquidation calls dated $t-31$; all four are descriptive). Part G, export, summary and pilot counts (18-20; 17.11 compares the PD30 with a simple empirical benchmark, and 20 counts the positions and events of each profile at $t$).
 #
 # **Development.** The raw folder is configurable through `RAW_DATA_DIR` (default `../data/01_raw`; set the environment variable `MARKOV_RAW_DATA_DIR=../data/sample` to develop on the small sample). A run on the sample writes its exports under `data/sample/02_interim/` so that it can never be mistaken for a full run.
 
@@ -6993,6 +6995,222 @@ plt.show()
 # The stress PD does not rest on 2024-08-04 alone: any 30-day window that ends near $t$ contains one or two days of mass liquidations, and the homogeneous chain spreads them over the whole month. The level of the stress PD is a property of the window (the limitation of Section 17.7), not a dating problem.
 
 # %% [markdown]
+# ### 17.11 Simple empirical benchmark
+#
+# **Question.** Does the 30-day PD of the chain forecast the arrivals at `S7` better than a frequency counted directly on the previous 30 days, with no matrix and no credibility? The benchmark answers it at the same pseudo-valuation as Section 17.7 ($s = t-30$) with the same cohort, the same outcome definitions and only information dated up to $s$. It is descriptive and selects nothing: the estimators of the chain stay side by side.
+#
+# **Reference (definition).** Take the wallets that are A or B on the snapshot of $t-60$ (day 0) and are not in `S7` on that day, by segment (scenario $\times$ profile). The labels that decide the wallet's profile are those of $[t-60, t-30]$, the same rule as the chain of 17.7 at $s$: they are dated up to $s$. Follow each wallet over $(t-60, t-30]$ with the rules of Section 8: its current spell either arrives at `S7` (first absorption by $HF \le 1$ or by a `liquidationCall`) or does not. A spell that ends in `S1`, leaves the filter or is still transient on $t-30$ counts as a non-event: the reference is the observed frequency of the first arrival at `S7` in 30 days, the quantity that the PD30 of the chain estimates. For each origin state $i \in \{S2, \dots, S6\}$ on $t-60$,
+#
+# $$
+# \hat{p}_i = \frac{n_{i,S7}}{n_i},
+# $$
+#
+# with $n_i$ the wallets of the segment that start in $i$ and $n_{i,S7}$ those that arrive at `S7`. **An empty state** ($n_i = 0$) takes the Jeffreys value $(n_{i,S7} + 0.5)/(n_i + 1) = 0.5$ (`first_arrival_frequency_by_state`, a pure function with its own test in `tests/test_benchmark_30d.py`); a state with wallets and no event keeps its observed 0.
+#
+# **Application.** Each wallet of the pre-registered cohort of 17.7 (A or B on $s = t-30$ by the labels up to $s$, in the filter, not in `S7`) gets the reference of its segment and its state on $s$. Its outcome is the one of 17.7 over $(s, s+30]$, that is up to the snapshot of $t$, under the chain definition (first absorption of the spell inside the filter) and under the followed definition of 9.6. Nothing dated after $s$ enters the reference, and the outcome stretch ends on $t$: **nothing dated after $t$ is read**.
+#
+# **Comparison.** For the benchmark and for the three estimators of 17.7 (the credibility ones, $k = 3000$ and Bühlmann-Straub with wallets as periods, are the two that are reported; the empirical matrix is shown as a reference), the PD30 of the wallet is $[\mathbf{P}^{30}]_{i_w, S7}$ with $\mathbf{P}$ calibrated on $[t-60, t-30]$ in its production form. The table gives the **expected** arrivals ($\sum_w p_w$) against the **observed** ones, and the **mean Brier score** $(p - y)^2$ (lower is better) and the **mean binary log score** $y \ln p + (1-y)\ln(1-p)$ (higher is better) **per wallet** with their standard errors, $\text{sd}/\sqrt{n}$. A probability of exactly 0 (a state without events in the reference, or an empty row of the empirical matrix) is floored at $10^{-9}$ for the log score only; the number of floored wallets is reported (`n_floored`). The paired difference is (estimator minus benchmark) wallet by wallet, with its own standard error. The wallets of a scenario share the shocks of the period, so the standard errors treat them as independent and are **indicative only** (as the interval of 17.7).
+#
+# **Limits.** One origin and two scenarios; the evaluated stretch $(t-30, t]$ is the production calibration window, so it is not independent of the choices of $W$ and $k$; the reference has few wallets in the thin segments (baseline B), where the Jeffreys value 0.5 for an empty state is far above any plausible PD and does not matter only because no wallet starts there. Nothing here selects an estimator.
+#
+# **Protocol of the final test (written here, not run).** At the valuation $t$, with the information up to $t$: (1) the reference frequency by segment and origin state is counted on the cohort of the snapshot of $t-30$ followed over $(t-30, t]$, with exactly the definition above; (2) it is applied, with no re-fitting, to the valuation cohort (wallets in the filter on $t$ and not in `S7` on $t$, state as observed on $t$); (3) the outcome is the first arrival at `S7` over $(t, t+30]$ under the chain and followed definitions, read from the out-of-time columns of the cohort export of Section 18; (4) the tables of this section are produced with the same functions: expected and observed arrivals and the Brier and log scores per wallet with their standard errors, for the benchmark and for the estimators of production, with the paired differences. The reference, the definitions and the scores are fixed by this section before the outcome stretch is read.
+#
+# **Output.** `benchmark_30d_df`, exported in Section 18 as `markov_benchmark_30d_not_for_prod.csv` in long format (`row_type` is `reference_frequency`, one row per scenario, profile and state, with `n_cohort` = wallets of the state on $t-60$, `n_events` = arrivals and `expected` = the frequency; `score`, one row per scope, outcome and method; or `paired_difference`, estimator minus benchmark). `scenario = profile = all` pools the four segments.
+
+# %%
+BENCHMARK_REFERENCE_FIRST_DAY = CAL30_ORIGIN - OOS_WINDOW  # t - 60: the cohort of the reference
+BENCHMARK_REFERENCE_LAST_DAY = CAL30_ORIGIN  # t - 30: end of the stretch followed by the reference, the pseudo-valuation
+BENCHMARK_METHODS = ["benchmark"] + CAL30_ESTIMATORS
+BENCHMARK_SCORE_FLOOR = 1e-9  # probabilities below this are floored in the log score only
+BENCHMARK_COLUMNS = [
+    "scenario", "profile", "state", "outcome", "row_type", "method", "n_cohort", "n_events", "expected",
+    "mean_log_score", "se_log_score", "mean_brier", "se_brier", "n_floored",
+]  # fmt: skip
+
+
+def first_arrival_frequency_by_state(origin_state, arrived, states: list[str], pseudo_count: float = 0.5) -> dict[str, dict[str, float]]:
+    """Observed frequency of the first arrival at S7 by origin state; an empty state takes the Jeffreys value (n_S7 + c) / (n + 2c).
+
+    ``origin_state`` is the state of each wallet on the origin day and ``arrived`` whether its spell reaches S7 inside the horizon
+    (S1, a filter exit and a still-transient wallet are all ``False``). For a state with wallets the frequency is ``n_S7 / n`` (0 if
+    there is no event); only an empty state is smoothed, with ``pseudo_count`` = 0.5 giving ``(n_S7 + 0.5) / (n + 1)``.
+    Returns, for every state of ``states``, ``n``, ``n_events``, ``frequency`` and ``smoothed`` (1.0 for an empty state).
+    """
+    origin_state = np.asarray(origin_state, dtype=object)
+    arrived = np.asarray(arrived, dtype=bool)
+    if origin_state.shape != arrived.shape:
+        raise ValueError("origin_state and arrived must have the same shape.")
+    unknown = set(origin_state.tolist()) - set(states)
+    if unknown:
+        raise ValueError(f"States outside the reference states: {sorted(unknown)}.")
+    out = {}
+    for state in states:
+        in_state = origin_state == state
+        n, n_events = int(in_state.sum()), int((in_state & arrived).sum())
+        empty = n == 0
+        frequency = (n_events + pseudo_count) / (n + 2.0 * pseudo_count) if empty else n_events / n
+        out[state] = {"n": n, "n_events": n_events, "frequency": float(frequency), "smoothed": float(empty)}
+    return out
+
+
+def reference_probabilities(frequency: dict[str, dict[str, float]], wallet_states) -> np.ndarray:
+    """Reference probability of each wallet: the frequency of its origin state."""
+    return np.array([frequency[state]["frequency"] for state in wallet_states], dtype=np.float64)
+
+
+def binary_scores_per_wallet(p, y, floor: float = 1e-9) -> dict[str, float]:
+    """Expected and observed events, mean binary log score and mean Brier score per wallet, with standard errors sd / sqrt(n).
+
+    The log score y ln p + (1 - y) ln(1 - p) (higher is better) floors p to [floor, 1 - floor]; ``n_floored`` counts the wallets
+    touched. The Brier score (p - y)^2 (lower is better) uses p as it is. ``y`` must be 0 or 1 and ``p`` inside [0, 1].
+    """
+    p, y = np.asarray(p, dtype=np.float64), np.asarray(y, dtype=np.float64)
+    if p.shape != y.shape or p.ndim != 1:
+        raise ValueError("p and y must be one-dimensional arrays of the same length.")
+    if not np.isin(y, (0.0, 1.0)).all() or ((p < 0.0) | (p > 1.0)).any():
+        raise ValueError("y must be 0 or 1 and p inside [0, 1].")
+    n = len(p)
+    clipped = np.clip(p, floor, 1.0 - floor)
+    log_score = y * np.log(clipped) + (1.0 - y) * np.log1p(-clipped)
+    brier = (p - y) ** 2
+    se = (lambda values: float(values.std(ddof=1) / np.sqrt(n))) if n > 1 else (lambda values: float("nan"))
+    return {
+        "n": n, "n_events": float(y.sum()), "expected": float(p.sum()),
+        "mean_log_score": float(log_score.mean()) if n else float("nan"), "se_log_score": se(log_score),
+        "mean_brier": float(brier.mean()) if n else float("nan"), "se_brier": se(brier),
+        "n_floored": int(((p < floor) | (p > 1.0 - floor)).sum()),
+    }  # fmt: skip
+
+
+def paired_score_difference(p_method, p_reference, y, floor: float = 1e-9) -> dict[str, float]:
+    """Mean per-wallet difference (method minus reference) of the log score and of the Brier score, with paired standard errors."""
+    p_method, p_reference, y = (np.asarray(values, dtype=np.float64) for values in (p_method, p_reference, y))
+    if not (p_method.shape == p_reference.shape == y.shape) or y.ndim != 1:
+        raise ValueError("The probabilities and the outcomes must be one-dimensional arrays of the same length.")
+    n = len(y)
+
+    def per_wallet(p: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        clipped = np.clip(p, floor, 1.0 - floor)
+        return y * np.log(clipped) + (1.0 - y) * np.log1p(-clipped), (p - y) ** 2
+
+    log_m, brier_m = per_wallet(p_method)
+    log_r, brier_r = per_wallet(p_reference)
+    diff_log, diff_brier = log_m - log_r, brier_m - brier_r
+    se = (lambda values: float(values.std(ddof=1) / np.sqrt(n))) if n > 1 else (lambda values: float("nan"))
+    return {
+        "n": n, "n_events": float(y.sum()), "expected": float(p_method.sum() - p_reference.sum()),
+        "mean_log_score": float(diff_log.mean()) if n else float("nan"), "se_log_score": se(diff_log),
+        "mean_brier": float(diff_brier.mean()) if n else float("nan"), "se_brier": se(diff_brier),
+        "n_floored": 0,
+    }  # fmt: skip
+
+
+def benchmark_reference_cohort(first_day: int, last_day: int) -> pd.DataFrame:
+    """A and B wallets in the filter on ``first_day`` and not in S7 that day, with the arrival at S7 of their spell in (first_day, last_day].
+
+    Labels, states and arrivals use only the days [first_day, last_day]; ``last_day`` is at most the pseudo-valuation t - 30, so no
+    snapshot or event after it is read. Columns: ``scenario``, ``profile``, ``wid``, ``state`` (on ``first_day``) and ``arrived``.
+    """
+    assert first_day >= 0 and last_day <= CAL30_ORIGIN, "The reference may only use days up to the pseudo-valuation t - 30."
+    window = selection_panel.loc[selection_panel["day"].between(first_day, last_day)]
+    assert window.empty or int(window["day"].max()) <= CAL30_ORIGIN, "A panel day after the pseudo-valuation."
+    pure, _ = drop_hybrid_wallets(window, first_day, last_day)  # labels of [first_day, last_day] only
+    traj = run_chain(pure, first_day, last_day, full_summary=False)["traj"]
+    events = traj["events"].loc[lambda frame: frame["landing"] <= last_day]
+    assert events.empty or int(events["landing"].max()) <= last_day, "An arrival after the end of the reference stretch."
+    first_obs = traj["obs"].loc[traj["obs"]["day"] == first_day].reset_index(drop=True)
+    base = first_obs.loc[first_obs["state"] != "S7", ["scenario", "profile", "wid", "sid", "state"]].reset_index(drop=True)
+    first_after = first_absorption(events, first_day + 1, last_day).reindex(base["sid"])
+    base["arrived"] = first_after["type"].fillna("").astype(str).str.startswith("S7").to_numpy()
+    return base.drop(columns="sid")
+
+
+reference_cohort = benchmark_reference_cohort(BENCHMARK_REFERENCE_FIRST_DAY, BENCHMARK_REFERENCE_LAST_DAY)
+reference_frequency = {}
+benchmark_rows = []
+for scenario_key, profile in SEGMENTS:
+    block = reference_cohort.loc[(reference_cohort["scenario"] == scenario_key) & (reference_cohort["profile"] == profile)]
+    frequency = first_arrival_frequency_by_state(block["state"].to_numpy(), block["arrived"].to_numpy(), TRANSIENT_STATES)
+    reference_frequency[(scenario_key, profile)] = frequency
+    for state in TRANSIENT_STATES:
+        benchmark_rows.append(
+            {
+                "scenario": SCENARIO_LABEL[scenario_key], "profile": profile, "state": state, "outcome": "chain", "row_type": "reference_frequency",
+                "method": "benchmark", "n_cohort": frequency[state]["n"], "n_events": frequency[state]["n_events"], "expected": frequency[state]["frequency"],
+                "mean_log_score": np.nan, "se_log_score": np.nan, "mean_brier": np.nan, "se_brier": np.nan, "n_floored": 0,
+            }
+        )  # fmt: skip
+
+print(f"Reference of the benchmark: cohort of the snapshot of t-{T_IDX - BENCHMARK_REFERENCE_FIRST_DAY}, followed over (t-{T_IDX - BENCHMARK_REFERENCE_FIRST_DAY}, t-{T_IDX - BENCHMARK_REFERENCE_LAST_DAY}] (labels of the same stretch).")
+reference_view = pd.DataFrame([r for r in benchmark_rows if r["row_type"] == "reference_frequency"])
+display(
+    reference_view.pivot(index=["scenario", "profile"], columns="state", values="expected")[TRANSIENT_STATES].round(4)
+    .join(reference_view.pivot(index=["scenario", "profile"], columns="state", values="n_cohort")[TRANSIENT_STATES].add_prefix("n "))
+    .join(reference_view.pivot(index=["scenario", "profile"], columns="state", values="n_events")[TRANSIENT_STATES].add_prefix("events "))
+)  # fmt: skip
+
+# The pre-registered cohort of 17.7 at s = t - 30 and the PD30 of each method for each wallet.
+benchmark_cohort = CAL30["cohort"]
+assert CAL30["counts"]["first_arrival_only"] == 0, "The benchmark uses the pre-registered cohort of 17.7."
+benchmark_wallets = []
+for scenario_key, profile in SEGMENTS:
+    block = benchmark_cohort.loc[(benchmark_cohort["scenario"] == scenario_key) & (benchmark_cohort["profile"] == profile)]
+    wallet_states = block["state"].to_numpy()
+    state_idx = block["state"].map(STATE_INDEX).to_numpy(dtype=np.int64)
+    part = pd.DataFrame({"scenario": scenario_key, "profile": profile, "state": wallet_states})
+    part["p_benchmark"] = reference_probabilities(reference_frequency[(scenario_key, profile)], wallet_states)
+    for estimator in CAL30_ESTIMATORS:
+        daily = CAL30["matrices"][estimator][SCENARIO_CODE[scenario_key], CLASS_CODE[profile]]
+        part[f"p_{estimator}"] = project_horizon(daily, HORIZON_DAYS)[state_idx, S7_STATE_IDX]
+    for outcome in CAL30_OUTCOMES:
+        part[f"y_{outcome}"] = (block[f"{outcome}_event"] == "S7").to_numpy().astype(np.int64)
+    benchmark_wallets.append(part)
+    # The expected arrivals of the chain reproduce the 30-day table of 17.7 (a cross-check of the PD30 used here).
+    for estimator in CAL30_ESTIMATORS:
+        row = calibration_30d_df.loc[
+            (calibration_30d_df["scenario"] == SCENARIO_LABEL[scenario_key]) & (calibration_30d_df["profile"] == profile) & (calibration_30d_df["estimator"] == estimator)
+            & (calibration_30d_df["event"] == "S7") & (calibration_30d_df["outcome"] == "chain") & (calibration_30d_df["cohort_rule"] == "pre_registered") & (calibration_30d_df["tau"] == HORIZON_DAYS)
+        ]  # fmt: skip
+        assert len(row) == 1 and np.isclose(float(part[f"p_{estimator}"].sum()), float(row["expected"].iloc[0]), rtol=1e-9, atol=1e-9), "The PD30 does not reproduce the expected arrivals of 17.7."
+benchmark_wallets_df = pd.concat(benchmark_wallets, ignore_index=True)
+
+for outcome in CAL30_OUTCOMES:
+    scopes = [(SCENARIO_LABEL[scenario_key], profile, (benchmark_wallets_df["scenario"] == scenario_key) & (benchmark_wallets_df["profile"] == profile)) for scenario_key, profile in SEGMENTS]
+    scopes.append(("all", "all", pd.Series(True, index=benchmark_wallets_df.index)))
+    for scenario_label, profile, mask in scopes:
+        block = benchmark_wallets_df.loc[mask]
+        y = block[f"y_{outcome}"].to_numpy()
+        for method in BENCHMARK_METHODS:
+            scores = binary_scores_per_wallet(block[f"p_{method}"].to_numpy(), y, BENCHMARK_SCORE_FLOOR)
+            benchmark_rows.append({"scenario": scenario_label, "profile": profile, "state": "all", "outcome": outcome, "row_type": "score", "method": method,
+                                   "n_cohort": scores["n"], "n_events": scores["n_events"], **{key: scores[key] for key in ("expected", "mean_log_score", "se_log_score", "mean_brier", "se_brier", "n_floored")}})  # fmt: skip
+        for method in CAL30_ESTIMATORS:
+            diff = paired_score_difference(block[f"p_{method}"].to_numpy(), block["p_benchmark"].to_numpy(), y, BENCHMARK_SCORE_FLOOR)
+            benchmark_rows.append({"scenario": scenario_label, "profile": profile, "state": "all", "outcome": outcome, "row_type": "paired_difference", "method": method,
+                                   "n_cohort": diff["n"], "n_events": diff["n_events"], **{key: diff[key] for key in ("expected", "mean_log_score", "se_log_score", "mean_brier", "se_brier", "n_floored")}})  # fmt: skip
+benchmark_30d_df = pd.DataFrame(benchmark_rows)[BENCHMARK_COLUMNS]
+assert not benchmark_30d_df.duplicated(["scenario", "profile", "state", "outcome", "row_type", "method"]).any()
+
+benchmark_view = benchmark_30d_df.loc[benchmark_30d_df["row_type"] == "score"].copy()
+benchmark_view["method"] = pd.Categorical(benchmark_view["method"], BENCHMARK_METHODS, ordered=True)
+for outcome in CAL30_OUTCOMES:
+    print(f"Benchmark against the chain at 30 days, arrivals at S7 over (t-30, t], outcome = {outcome} (log score: higher is better; Brier: lower is better; standard errors indicative):")
+    display(
+        benchmark_view.loc[benchmark_view["outcome"] == outcome]
+        .sort_values(["scenario", "profile", "method"])
+        .set_index(["scenario", "profile", "method"])[["n_cohort", "n_events", "expected", "mean_brier", "se_brier", "mean_log_score", "se_log_score", "n_floored"]]
+        .round(4)
+    )  # fmt: skip
+print("Paired difference, estimator minus benchmark, per wallet (negative Brier and positive log score favour the estimator), outcome = chain:")
+display(
+    benchmark_30d_df.loc[(benchmark_30d_df["row_type"] == "paired_difference") & (benchmark_30d_df["outcome"] == "chain")]
+    .set_index(["scenario", "profile", "method"])[["mean_brier", "se_brier", "mean_log_score", "se_log_score"]].round(4)
+)  # fmt: skip
+
+# %% [markdown]
+# **Reading of 17.11.** The tables above compare, on the same wallets and the same outcomes as 17.7, the PD30 of the chain with a frequency counted on the previous 30 days (`expected` against `n_events`; `mean_brier` and `mean_log_score` per wallet with standard errors; the paired rows give estimator minus benchmark). A difference smaller than about two standard errors is not distinguishable from zero here, and the standard errors ignore the common shocks of the period. The benchmark is a bar for the chain to clear, not a competing model: if a matrix that estimates a whole chain does not forecast the 30-day arrivals better than a frequency, the extra structure has to be justified by the other uses of the matrix (the PD at each state at the valuation, the credibility across classes). The figures of a full run are read in the log of the run; they are not written here because the numbers change with the data.
+
+# %% [markdown]
 # # Part G. Export and summary
 #
 # ## 18. Export of segment parameters, wallet cohorts and credibility results (not for production)
@@ -7676,6 +7894,38 @@ validate_shifted_window(shifted_window_reloaded)
 print(f"  shifted windows: {repo_relative(SHIFTED_WINDOW_EXPORT_PATH)}  ({len(shifted_window_reloaded)} rows; exact round trip OK)")
 
 # %% [markdown]
+# **14. `markov_benchmark_30d_not_for_prod.csv` (Section 17.11).** The empirical benchmark against the PD30 of the chain at the pseudo-valuation $t-30$, in long format (`BENCHMARK_COLUMNS`). `row_type = reference_frequency`: one row per scenario, profile and origin state S2-S6 with `n_cohort` (wallets of the state on $t-60$), `n_events` (first arrivals at `S7` over $(t-60, t-30]$) and `expected` (the frequency; 0.5 for an empty state). `row_type = score`: one row per scope (`all` pools the four segments), outcome (`chain` or `followed`, the definitions of 17.7) and `method` (`benchmark`, `empirical`, `k=3000`, `BS_wallets`) with the expected and observed arrivals over $(t-30, t]$ (`expected`, `n_events`) and the mean binary log score and Brier score per wallet with their standard errors (`n_floored` counts the probabilities floored at $10^{-9}$ in the log score). `row_type = paired_difference`: the estimator minus the benchmark, wallet by wallet. A descriptive export; it reads nothing after $t$.
+
+# %%
+# --- 14. markov_benchmark_30d_not_for_prod.csv (Section 17.11); written after the file above, which it does not touch ------------------------------
+BENCHMARK_EXPORT_PATH = INTERIM_DATA_DIR / "markov_benchmark_30d_not_for_prod.csv"
+
+
+def validate_benchmark_30d(table: pd.DataFrame) -> None:
+    """Schema, key, probabilities and counts of the 17.11 export."""
+    assert list(table.columns) == BENCHMARK_COLUMNS, "Unexpected columns in the benchmark file."
+    assert not table.duplicated(["scenario", "profile", "state", "outcome", "row_type", "method"]).any(), "Duplicated key in the benchmark file."
+    assert set(table["row_type"]) == {"reference_frequency", "score", "paired_difference"}
+    reference = table.loc[table["row_type"] == "reference_frequency"]
+    assert len(reference) == len(SEGMENTS) * len(TRANSIENT_STATES) and reference["expected"].between(0.0, 1.0).all()
+    assert (reference["n_events"] <= reference["n_cohort"]).all() and (reference["n_cohort"] >= 0).all()
+    scores = table.loc[table["row_type"] == "score"]
+    assert set(scores["method"]) == set(BENCHMARK_METHODS) and set(scores["outcome"]) == set(CAL30_OUTCOMES)
+    assert len(scores) == (len(SEGMENTS) + 1) * len(BENCHMARK_METHODS) * len(CAL30_OUTCOMES)
+    assert scores["expected"].between(0.0, scores["n_cohort"].max() + 1.0).all() and (scores["mean_brier"].dropna().between(0.0, 1.0)).all()
+    assert (scores["mean_log_score"].dropna() <= 0.0).all(), "A mean log score above 0."
+    parts = scores.loc[scores["scenario"] != "all"].groupby(["outcome", "method"])[["n_cohort", "n_events"]].sum()
+    pooled = scores.loc[scores["scenario"] == "all"].set_index(["outcome", "method"])[["n_cohort", "n_events"]]
+    assert (parts.sort_index() == pooled.sort_index()).all().all(), "The pooled scope is not the sum of the four segments."
+
+
+validate_benchmark_30d(benchmark_30d_df)
+benchmark_30d_reloaded = write_csv_exact(benchmark_30d_df, BENCHMARK_EXPORT_PATH)
+pd.testing.assert_frame_equal(benchmark_30d_reloaded, benchmark_30d_df, check_dtype=False, rtol=0, atol=0)
+validate_benchmark_30d(benchmark_30d_reloaded)
+print(f"  benchmark at 30 days: {repo_relative(BENCHMARK_EXPORT_PATH)}  ({len(benchmark_30d_reloaded)} rows; exact round trip OK)")
+
+# %% [markdown]
 # ## 19. Results summary
 #
 # What the notebook delivers, section by section (no new numbers: the figures are in the tables above and in the exports).
@@ -7690,3 +7940,167 @@ print(f"  shifted windows: {repo_relative(SHIFTED_WINDOW_EXPORT_PATH)}  ({len(sh
 # - **Exports (Section 18).** `markov_segment_params_not_for_prod.csv`, `markov_wallet_cohorts_not_for_prod.csv` (with the liquidation bonus of each collateral group and the four followed columns of Section 9.6) and `markov_credibility_not_for_prod.csv`, checked by an exact round trip. `markov_credibility_wallets_not_for_prod.csv` holds the second credibility estimator, wallets as periods (Section 17.4), with the same schema and `k_source = "bs_wallets"`; the two are reported at the same level. `markov_liquidation_observations_not_for_prod.csv` and `markov_liquidation_daily_risk_not_for_prod.csv` hold the liquidation calls dated in $[t-60, t-1]$ (Section 9.4), and `markov_partial_liquidations_not_for_prod.csv` the same calls by wallet and day with the position left open on $d+1$ and the later liquidation dates (Section 9.5). `markov_event_scores_not_for_prod.csv` (Section 17.6), `markov_calibration_30d_not_for_prod.csv` (Section 17.7) and `markov_date_block_ci_not_for_prod.csv` (Section 17.8) are descriptive: event-specific scores of the three estimators at one day, expected against observed arrivals at 30 days from the origin $t-30$ under both cohort rules, and the date-block intervals of the production PD30. `markov_window_start_sensitivity_not_for_prod.csv` (Section 17.9) holds the PD30 and the removed transitions under the window-start treatment next to production, with the reading-rule flag. A sample run writes under `data/sample/02_interim/` and its figures are not estimates (the sample is stratified, not representative).
 #
 # Open points: the out-of-time backtest (the final test) uses the `oot_*` columns of the cohort export; the choice between the two credibility estimators is left to temporal evaluations at valuation dates before $t$; the `S7` outcomes without an entry transition (Sections 9.1 and 9.3) should be reported apart in the in-sample backtest.
+
+# %% [markdown]
+# ## 20. Pilot: positions and events by profile
+#
+# What the pilot of each profile has to work with at the valuation date: how many positions are identified and how many events are observed, by scenario and profile, **with information up to $t$ only**. Nothing is estimated and no existing number changes; the section reuses the objects of Sections 4-9 and writes two descriptive exports.
+#
+# **1. Funnel on the snapshot of $t$** (00:00 UTC of the valuation date, all borrowers of the snapshot). Each step keeps a subset of the previous one:
+#
+# 1. *Borrowers with debt*: `total_debt_usd` $> 0$ on $t$.
+# 2. *Debt 100% in USD stablecoins and at least `MIN_DEBT_USD`* (USD 100): the debt rule and the minimum debt of Sections 4-5.
+# 3. *Class by collateral dominance* (`credibility_class` of Section 4): at least 85% of the collateral in one class and the rest only in the allowed groups, with positive collateral and every position priced. The classes are A (ETH and ETH liquid staking tokens), B (UNI + LINK), `WBTC`, `AAVE` and `GOV`; the wallets without a class $\ge$ 85% (including those without collateral) are counted apart. The step-3 counts of the five classes plus the unclassified add up to step 2.
+# 4. *Hybrid wallets excluded* (A and B only): the profile of a wallet is the set of labels it shows in $[t-30, t]$ (Section 6) and a wallet that is A on some days and B on others is dropped. The count is of the wallets that are A (or B) on $t$ and hybrid in the window.
+# 5. *Panel A / B*: pure wallets observed in the filter on $t$ (`pure_panel`, Section 6). Check: step 3 minus step 4 equals step 5.
+#
+# **2. Wallets and EAD on $t$.** The pure A and B wallets observed on $t$ with their `total_debt_usd` (the EAD of the ECL) and their state on $t$ as observed. The wallets already in `S7` on $t$ (by $HF \le 1$ or by a `liquidationCall` dated $t-1$, which lands on the snapshot of $t$) are reported apart from the transient ones, which are the wallets that carry a PD.
+#
+# **3. Arrivals at `S7` in the production calibration window $[t-30, t]$**, split into only $HF \le 1$ (`only_hf`), only `liquidationCall` (`only_liq`) and both, as in Section 9.3 (`kind = transition_in_N`: the transitions counted in $\mathbf{N}$; `first_observation_is_S7`: spells that start in `S7` and have no entry transition). On a full run the `transition_in_N` counts reproduce those of 9.3: baseline A 5 / 14 / 0, baseline B 0 / 0 / 0, stress A 1 / 170 / 0 and stress B 0 / 13 / 0.
+#
+# **4. Liquidations executed and dated in $[t-60, t-1]$** (Sections 9.4 and 9.5; **nothing dated $t$ or later**, and the snapshots used are those of $d$ and $d+1 \le t$): calls, wallet-days, distinct wallets and USD covered (oracle price of the event date); and the wallet-days with debt above USD 1 and collateral below the debt on the next snapshot, with that uncovered USD. "A" and "B" are the wallets with that profile flag on the snapshot of the event day $d$ (the rule of `profile_ab_before`, which does not apply the minimum debt); `all` is every wallet, with no profile filter. On a full run the uncovered USD of `all` reproduce Section 9.5: USD 217 in the baseline and USD 104,501 under stress. The liquidation window is the 60 days of the loaded history, longer than the calibration window, so it is not a count of the events of $\mathbf{N}$.
+#
+# **Assumptions.** The wallet is the unit of every count. The profile of a wallet is that of its labels in $[t-30, t]$ (Section 6) and every flag depends on the day alone (Section 4). An event dated $d$ is attached to the interval $d \to d+1$ (Section 7), so the events dated $t$ are not counted anywhere here.
+#
+# **Output.** `pilot_counts_df`, exported as `markov_pilot_counts_not_for_prod.csv` in long format (`scenario`, `segment` = `all`, `A` or `B`, `block`, `metric`, `value`; the block names carry the reference day or window), and `s7_trigger_split_df`, exported as `markov_s7_trigger_split_not_for_prod.csv` (the composition of Section 9.3 for the profiles A and B).
+
+# %%
+PILOT_COUNT_COLUMNS = ["scenario", "segment", "block", "metric", "value"]
+PILOT_SEGMENTS = ["all"] + PROFILE_KEYS
+PILOT_COUNTS_EXPORT_PATH = INTERIM_DATA_DIR / "markov_pilot_counts_not_for_prod.csv"
+S7_TRIGGER_SPLIT_EXPORT_PATH = INTERIM_DATA_DIR / "markov_s7_trigger_split_not_for_prod.csv"
+S7_TRIGGER_SPLIT_COLUMNS = ["scenario", "profile", "kind", "group", "n", "share", "median_debt_usd"]
+PILOT_EXPECTED_S7_SPLIT = {  # full run, Section 9.3: (only_hf, only_liq, both) of the transitions counted in N
+    ("baseline", "A"): (5, 14, 0), ("baseline", "B"): (0, 0, 0), ("stress", "A"): (1, 170, 0), ("stress", "B"): (0, 13, 0),
+}
+PILOT_EXPECTED_UNCOVERED_USD = {"baseline": 216.6, "stress": 104500.6}  # full run, Section 9.5 (all wallets)
+
+pilot_rows = []
+
+
+def add_pilot(scenario_key: str, segment: str, block: str, metric: str, value: float) -> None:
+    pilot_rows.append({"scenario": SCENARIO_LABEL[scenario_key], "segment": segment, "block": block, "metric": metric, "value": float(value)})
+
+
+# (1) Funnel on the snapshot of t, and (2) wallets and EAD on t.
+for scenario_key, scenario_label in SCENARIO_KEYS:
+    snapshot_t = user_day.loc[(user_day["scenario"] == scenario_key) & (user_day["day"] == T_IDX)]
+    assert snapshot_t["wid"].is_unique and snapshot_t["date"].eq(VALUATION_DATE[scenario_key]).all(), "The funnel must use the snapshot of t only."
+    with_debt = snapshot_t["total_debt_usd"] > 0
+    debt_rule = with_debt & (snapshot_t["total_debt_usd"] >= MIN_DEBT_USD) & (snapshot_t["stable_debt_usd"] >= snapshot_t["total_debt_usd"] * (1.0 - STABLE_DEBT_TOLERANCE))
+    labelled = snapshot_t.loc[debt_rule, "credibility_class"]
+    add_pilot(scenario_key, "all", "funnel_snapshot_t", "1_borrowers_with_debt", with_debt.sum())
+    add_pilot(scenario_key, "all", "funnel_snapshot_t", "2_stable_debt_and_min_debt", debt_rule.sum())
+    for credibility_class in CREDIBILITY_CLASSES:
+        add_pilot(scenario_key, "all", "funnel_snapshot_t", f"3_class_{credibility_class}", (labelled == credibility_class).sum())
+    add_pilot(scenario_key, "all", "funnel_snapshot_t", "3_no_class_ge_85pct", (labelled == "").sum())
+    assert int(debt_rule.sum()) == int((labelled != "").sum()) + int((labelled == "").sum()), "The classes do not add up to step 2."
+
+    t_panel = pure_panel.loc[(pure_panel["scenario"] == scenario_key) & (pure_panel["day"] == T_IDX)]
+    t_states = day_states.loc[(day_states["scenario"] == scenario_key) & (day_states["day"] == T_IDX)]
+    assert len(t_states) == len(t_panel) and t_states["wid"].is_unique, "The states on t do not match the pure panel."
+    for profile in PROFILE_KEYS:
+        class_wids = snapshot_t.loc[debt_rule & (snapshot_t["credibility_class"] == profile), "wid"]
+        hybrid = int((wallet_profile.reindex(class_wids.to_numpy()).to_numpy() == "A,B").sum())
+        panel_t = t_panel.loc[t_panel["profile"] == profile]
+        add_pilot(scenario_key, profile, "funnel_snapshot_t", "3_class_wallets", len(class_wids))
+        add_pilot(scenario_key, profile, "funnel_snapshot_t", "4_hybrid_excluded", hybrid)
+        add_pilot(scenario_key, profile, "funnel_snapshot_t", "5_panel_wallets", panel_t["wid"].nunique())
+        assert len(class_wids) - hybrid == panel_t["wid"].nunique(), f"{scenario_key} | {profile}: class wallets minus hybrids differ from the panel on t."
+
+        state_t = t_states.loc[t_states["profile"] == profile]
+        in_s7 = state_t["state"] == "S7"
+        add_pilot(scenario_key, profile, "wallets_ead_snapshot_t", "wallets", len(state_t))
+        add_pilot(scenario_key, profile, "wallets_ead_snapshot_t", "ead_usd", state_t["total_debt_usd"].sum())
+        add_pilot(scenario_key, profile, "wallets_ead_snapshot_t", "wallets_transient", (~in_s7).sum())
+        add_pilot(scenario_key, profile, "wallets_ead_snapshot_t", "ead_usd_transient", state_t.loc[~in_s7, "total_debt_usd"].sum())
+        add_pilot(scenario_key, profile, "wallets_ead_snapshot_t", "wallets_already_s7", in_s7.sum())
+        add_pilot(scenario_key, profile, "wallets_ead_snapshot_t", "ead_usd_already_s7", state_t.loc[in_s7, "total_debt_usd"].sum())
+        for state in TRANSIENT_STATES:
+            add_pilot(scenario_key, profile, "wallets_ead_snapshot_t", f"wallets_state_{state}", (state_t["state"] == state).sum())
+
+# (3) Arrivals at S7 in [t-30, t], by trigger (Section 9.3).
+pilot_split_rows = []
+for scenario_key, scenario_label in SCENARIO_KEYS:
+    for profile in PROFILE_KEYS:
+        arrivals_class = s7_arrivals_by_class[(scenario_key, profile)]
+        for kind in ("transition_in_N", "first_observation_is_S7"):
+            part = arrivals_class.loc[arrivals_class["kind"] == kind]
+            for group in S7_ARRIVAL_GROUPS:
+                add_pilot(scenario_key, profile, "s7_arrivals_window_t30_t", f"{kind}__{group}", (part["group"] == group).sum())
+            add_pilot(scenario_key, profile, "s7_arrivals_window_t30_t", f"{kind}__total", len(part))
+        composition = s7_composition.loc[(s7_composition["scenario"] == scenario_key) & (s7_composition["class"] == profile)]
+        pilot_split_rows.append(composition.assign(scenario=scenario_label).rename(columns={"class": "profile"}))
+s7_trigger_split_df = pd.concat(pilot_split_rows, ignore_index=True)[S7_TRIGGER_SPLIT_COLUMNS]
+
+# (4) Liquidations executed and dated in [t-60, t-1], and the debt left uncovered on the next snapshot (Sections 9.4 and 9.5).
+for scenario_key, scenario_label in SCENARIO_KEYS:
+    valuation = VALUATION_DATE[scenario_key]
+    wallet_days = partial_liquidations_df.loc[partial_liquidations_df["scenario"] == scenario_label].copy()
+    wallet_days["date"] = pd.to_datetime(wallet_days["date"])
+    assert wallet_days.empty or (wallet_days["date"].max() <= valuation - ONE_DAY and wallet_days["date"].min() >= valuation - pd.Timedelta(HISTORY_DAYS, unit="D")), "A liquidation outside [t-60, t-1]."
+    flags = user_day.loc[(user_day["scenario"] == scenario_key) & (user_day["date"] < valuation), ["user_id", "date", "is_profile_a", "is_profile_b"]]
+    flags = flags.assign(user_id=flags["user_id"].str.lower())
+    wallet_days = wallet_days.merge(flags, on=["user_id", "date"], how="left", validate="one_to_one")
+    wallet_days["is_profile_a"] = wallet_days["is_profile_a"].eq(True)
+    wallet_days["is_profile_b"] = wallet_days["is_profile_b"].eq(True)
+    assert int((wallet_days["is_profile_a"] | wallet_days["is_profile_b"]).sum()) == int(wallet_days["profile_ab_before"].sum()), "The A and B flags differ from profile_ab_before."
+    for segment in PILOT_SEGMENTS:
+        rows = wallet_days if segment == "all" else wallet_days.loc[wallet_days[f"is_profile_{segment.lower()}"]]
+        uncovered = rows.loc[rows["has_before"] & rows["has_after"] & rows["uncovered_flag"]]
+        block = "liquidations_t60_to_t1"
+        add_pilot(scenario_key, segment, block, "liquidation_calls", rows["n_calls"].sum())
+        add_pilot(scenario_key, segment, block, "wallet_days", len(rows))
+        add_pilot(scenario_key, segment, block, "wallets", rows["user_id"].nunique())
+        add_pilot(scenario_key, segment, block, "covered_usd", rows["covered_usd"].sum())
+        add_pilot(scenario_key, segment, block, "wallet_days_with_both_snapshots", (rows["has_before"] & rows["has_after"]).sum())
+        add_pilot(scenario_key, segment, block, "wallet_days_uncovered_next_day", len(uncovered))
+        add_pilot(scenario_key, segment, block, "uncovered_usd", uncovered["uncovered_usd"].sum())
+
+pilot_counts_df = pd.DataFrame(pilot_rows)[PILOT_COUNT_COLUMNS]
+assert not pilot_counts_df.duplicated(["scenario", "segment", "block", "metric"]).any() and np.isfinite(pilot_counts_df["value"]).all()
+
+# Display, one table per block.
+pilot_view = pilot_counts_df.assign(column=lambda frame: frame["scenario"] + " | " + frame["segment"])
+column_order = [f"{SCENARIO_LABEL[scenario_key]} | {segment}" for scenario_key, _ in SCENARIO_KEYS for segment in PILOT_SEGMENTS]
+for block_name, block in pilot_view.groupby("block", sort=False):
+    wide = block.pivot(index="metric", columns="column", values="value").reindex(columns=[column for column in column_order if column in set(block["column"])])
+    wide = wide.reindex(block["metric"].drop_duplicates())
+    print(f"{block_name}:")
+    display(wide.round(1))
+
+# Checks against the earlier sections (the figures of the full run are asserted as printed flags, not as errors).
+for scenario_key, scenario_label in SCENARIO_KEYS:
+    for profile in PROFILE_KEYS:
+        got = tuple(int(pilot_counts_df.loc[(pilot_counts_df["scenario"] == scenario_label) & (pilot_counts_df["segment"] == profile) & (pilot_counts_df["metric"] == f"transition_in_N__{group}"), "value"].iloc[0]) for group in S7_ARRIVAL_GROUPS)
+        direct = tuple(int(s7_composition.loc[(s7_composition["scenario"] == scenario_key) & (s7_composition["class"] == profile) & (s7_composition["kind"] == "transition_in_N") & (s7_composition["group"] == group), "n"].iloc[0]) for group in S7_ARRIVAL_GROUPS)
+        assert got == direct, f"{scenario_key} | {profile}: the pilot split differs from Section 9.3."
+        if not IS_SAMPLE_RUN:
+            print(f"  S7 arrivals (only HF / only liquidationCall / both), {scenario_key} {profile}: {got}  reproduces Section 9.3: {got == PILOT_EXPECTED_S7_SPLIT[(scenario_key, profile)]}")
+    uncovered_usd = float(pilot_counts_df.loc[(pilot_counts_df["scenario"] == scenario_label) & (pilot_counts_df["segment"] == "all") & (pilot_counts_df["metric"] == "uncovered_usd"), "value"].iloc[0])
+    section_95 = float(partial_liquidations_df.loc[(partial_liquidations_df["scenario"] == scenario_label) & partial_liquidations_df["has_before"] & partial_liquidations_df["has_after"] & partial_liquidations_df["uncovered_flag"], "uncovered_usd"].sum())
+    assert np.isclose(uncovered_usd, section_95, rtol=1e-9, atol=1e-6), f"{scenario_label}: the uncovered USD differ from Section 9.5."
+    if not IS_SAMPLE_RUN:
+        print(f"  uncovered USD on the next snapshot, {scenario_key}, all wallets: {uncovered_usd:,.1f}  reproduces Section 9.5: {abs(uncovered_usd - PILOT_EXPECTED_UNCOVERED_USD[scenario_key]) < 1.0}")
+
+
+def validate_pilot_exports(counts: pd.DataFrame, split: pd.DataFrame) -> None:
+    """Schema, keys and consistency of the two pilot exports."""
+    assert list(counts.columns) == PILOT_COUNT_COLUMNS and list(split.columns) == S7_TRIGGER_SPLIT_COLUMNS, "Unexpected columns in a pilot export."
+    assert not counts.duplicated(["scenario", "segment", "block", "metric"]).any() and not split.duplicated(["scenario", "profile", "kind", "group"]).any()
+    assert set(counts["scenario"]) == set(SCENARIO_LABELS) and set(counts["segment"]) == set(PILOT_SEGMENTS) and (counts["value"] >= 0).all()
+    assert set(split["scenario"]) == set(SCENARIO_LABELS) and set(split["profile"]) == set(PROFILE_KEYS) and set(split["group"]) == set(S7_ARRIVAL_GROUPS + ["total"])
+    assert len(split) == len(SCENARIO_LABELS) * len(PROFILE_KEYS) * 2 * (len(S7_ARRIVAL_GROUPS) + 1)
+    total = split.loc[split["group"] == "total"].set_index(["scenario", "profile", "kind"])["n"]
+    parts = split.loc[split["group"] != "total"].groupby(["scenario", "profile", "kind"])["n"].sum()
+    assert (total.sort_index() == parts.sort_index()).all(), "The S7 groups do not add up to the total."
+
+
+validate_pilot_exports(pilot_counts_df, s7_trigger_split_df)
+pilot_counts_reloaded = write_csv_exact(pilot_counts_df, PILOT_COUNTS_EXPORT_PATH)
+s7_trigger_split_reloaded = write_csv_exact(s7_trigger_split_df, S7_TRIGGER_SPLIT_EXPORT_PATH)
+pd.testing.assert_frame_equal(pilot_counts_reloaded, pilot_counts_df, check_dtype=False, rtol=0, atol=0)
+pd.testing.assert_frame_equal(s7_trigger_split_reloaded, s7_trigger_split_df, check_dtype=False, rtol=0, atol=0)
+validate_pilot_exports(pilot_counts_reloaded, s7_trigger_split_reloaded)
+print(f"  pilot counts: {repo_relative(PILOT_COUNTS_EXPORT_PATH)}  ({len(pilot_counts_reloaded)} rows; exact round trip OK)")
+print(f"  S7 trigger split: {repo_relative(S7_TRIGGER_SPLIT_EXPORT_PATH)}  ({len(s7_trigger_split_reloaded)} rows; exact round trip OK)")
