@@ -5,8 +5,8 @@ each day of 2024. For every UTC day ``D`` of a scenario window the extractor
 resolves the block ``B`` (first block with ``timestamp >= D 00:00:00 UTC``, see
 ``src.utils.blocks.daily_blocks``) and asks the Aave v3 Ethereum subgraph for
 its state *at that block* with ``block: {number: B}``. The queries, the schema
-names and the balance formula were validated in the T1.1 spike
-(``docs/spikes/T1.1_graph_spike.md``).
+names and the balance formula were validated in a preliminary spike against
+the subgraph (task T1.1).
 
 Windows (inclusive, 91 days each, ``[t - 60, t + 30]``):
 
