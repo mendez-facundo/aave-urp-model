@@ -9,10 +9,12 @@ For each ``notebooks/<name>.ipynb`` with its pair ``notebooks/py/<name>.py`` it 
       ``INFO | name | ...`` and ``WARNING | name | ...``, are allowed);
   (e) no absolute local path (``X:\\Users\\...`` with one or two backslashes, ``/Users/...``, ``/home/...``) in the cell
       sources or the text outputs;
-  (f) none of the words tutor, supervisor, advisor (whole word, case-insensitive) in the cell sources or the text outputs.
+  (f) none of the words tutor, supervisor, advisor (whole word, case-insensitive) in the cell sources or the text outputs;
+  (g) no citation of the private working files (``docs/decisions.md``, ``docs/internal/``, ``docs/spikes/``), which are
+      not part of the public repository, in the cell sources or the text outputs.
 
 Text outputs are the stream text plus the ``text/plain`` and ``text/html`` data. ``--no-outputs`` skips (b), (c), (d)
-and the output part of (e) and (f), for a notebook whose code was just edited and not yet re-run.
+and the output part of (e), (f) and (g), for a notebook whose code was just edited and not yet re-run.
 
 Usage (from the repository root):
     venv/Scripts/python.exe scripts/check_notebooks.py
@@ -42,6 +44,7 @@ WARNING_LINE = re.compile(r"\w+Warning:")
 LOGGER_LINE = re.compile(r"^\s*(INFO|WARNING|DEBUG|ERROR|CRITICAL)\s*\|")
 ABSOLUTE_PATH = re.compile(r"[A-Za-z]:\\{1,2}Users\\|/Users/|/home/")
 FORBIDDEN_WORDS = re.compile(r"\b(tutor|supervisor|advisor)\b", re.IGNORECASE)
+PRIVATE_FILES = re.compile(r"docs/(decisions\.md|internal/|spikes/)")
 MAX_REPORTED = 8  # problems reported per check and notebook
 
 
@@ -97,11 +100,12 @@ def check_notebook(name: str, check_outputs: bool) -> list[str]:
         for line in lines[:MAX_REPORTED]:
             problems.append(f"({code}) cell {index} [{kind}]: {line}")
 
-    # (e), (f) on the sources
+    # (e), (f), (g) on the sources
     for index, cell in enumerate(cells, start=1):
         source = as_text(cell["source"])
         add("e", index, "source", scan_lines(source, ABSOLUTE_PATH))
         add("f", index, "source", scan_lines(source, FORBIDDEN_WORDS))
+        add("g", index, "source", scan_lines(source, PRIVATE_FILES))
 
     if check_outputs:
         counts: list[tuple[int, Any]] = []
@@ -119,6 +123,7 @@ def check_notebook(name: str, check_outputs: bool) -> list[str]:
                     add("d", index, kind, warnings)
                 add("e", index, kind, scan_lines(text, ABSOLUTE_PATH))
                 add("f", index, kind, scan_lines(text, FORBIDDEN_WORDS))
+                add("g", index, kind, scan_lines(text, PRIVATE_FILES))
         # (b) execution counts 1..n in order
         missing = [index for index, count in counts if count is None]
         if missing:
@@ -133,7 +138,7 @@ def check_notebook(name: str, check_outputs: bool) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--no-outputs", action="store_true", help="skip checks (b), (c), (d) and the output part of (e) and (f)")
+    parser.add_argument("--no-outputs", action="store_true", help="skip checks (b), (c), (d) and the output part of (e), (f) and (g)")
     parser.add_argument("--only", nargs="*", metavar="NAME", help="check only these notebooks (default: the four tracked ones)")
     args = parser.parse_args()
 
