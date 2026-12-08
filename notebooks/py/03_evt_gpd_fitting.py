@@ -184,7 +184,7 @@ print(f"Statistics backend: {STATS_BACKEND}")
 # - close prices are strictly positive (a requirement of the logarithm);
 # - calendar gaps are reported, because a log return across a gap would aggregate more than one day of risk.
 #
-# Intraday data are not used for EVT (see `docs/decisions.md`), and the per-ticker extracts (`binance_prices_*.csv`) are kept on disk but no longer read.
+# Intraday data are not used for EVT (decided on 2026-10-11: they give the ES of an hourly horizon, not a better daily ES), and the per-ticker extracts (`binance_prices_*.csv`) are kept on disk but no longer read.
 
 # %%
 BINANCE_DAILY_FILE: str = "prices/binance_daily.csv"
@@ -1380,7 +1380,7 @@ display(comparison_df.style.format(precision=4).set_caption("Side-by-side tail p
 #
 # The two break-even shocks reported are therefore:
 #
-# - **with bonus**: $s^*_{LB} = 1 - LT\,(1 + LB)$, the smallest shock for which the LGD of `docs/decisions.md`, $\max\{0,\, 1 - \tfrac{HF_{entry}}{LT}\tfrac{1 - s}{1 + LB}\}$, is positive at $HF_{entry} = 1$;
+# - **with bonus**: $s^*_{LB} = 1 - LT\,(1 + LB)$, the smallest shock for which the LGD of the methodology, $\max\{0,\, 1 - \tfrac{HF_{entry}}{LT}\tfrac{1 - s}{1 + LB}\}$, is positive at $HF_{entry} = 1$;
 # - **without bonus** ($LB = 0$): $s^*_{0} = 1 - LT$, the shock at which the collateral is worth less than the debt (the position is under water even if the liquidator received no bonus).
 #
 # Because $LB > 0$, $s^*_{LB} < s^*_0$: the bonus makes the loss start earlier.
@@ -1471,7 +1471,7 @@ display(
 # - **orange**: the shock exceeds only the break-even **with bonus** (the loss is caused by the liquidation bonus);
 # - **no colour**: no loss in the ES scenario.
 #
-# `breakeven_comparison_df` also carries `lgd_hf1`, the LGD of `docs/decisions.md` evaluated at $HF_{entry} = 1$ and the ES price shock (LGD1: the mean tail shock $\mathbb{E}[1 - e^{-X} \mid X > VaR_{0.99}]$ evaluated in the LGD formula). The ES price shock is an average over the tail beyond $VaR_{0.99}$, so a cell without colour does not rule out a loss for the worst days of that tail, and a coloured cell does not mean every day beyond $VaR_{0.99}$ produces a loss. Section 18 averages the LGD over the tail instead of evaluating it at the mean shock. The higher confidence levels and the multi-day horizons are compared with the break-evens in the appendix (Section 22).
+# `breakeven_comparison_df` also carries `lgd_hf1`, the LGD of Section 16 evaluated at $HF_{entry} = 1$ and the ES price shock (LGD1: the mean tail shock $\mathbb{E}[1 - e^{-X} \mid X > VaR_{0.99}]$ evaluated in the LGD formula). The ES price shock is an average over the tail beyond $VaR_{0.99}$, so a cell without colour does not rule out a loss for the worst days of that tail, and a coloured cell does not mean every day beyond $VaR_{0.99}$ produces a loss. Section 18 averages the LGD over the tail instead of evaluating it at the mean shock. The higher confidence levels and the multi-day horizons are compared with the break-evens in the appendix (Section 22).
 
 # %%
 COLOR_NO_BONUS: str = "background-color: #f4a6a6"
@@ -1501,7 +1501,7 @@ def compare_with_breakeven(shocks: pd.DataFrame) -> pd.DataFrame:
 
     Returns:
         One row per shock and Aave symbol of the asset, with the break-even parameters, the flags ``exceeds_no_bonus`` and
-        ``exceeds_with_bonus`` and ``lgd_hf1``, the LGD of ``docs/decisions.md`` at HF_entry = 1 and the ES price shock.
+        ``exceeds_with_bonus`` and ``lgd_hf1``, the LGD of Section 16 at HF_entry = 1 and the ES price shock.
 
     Raises:
         ValueError: If a shock exceeds the break-even without bonus but not the one with bonus.
@@ -1564,7 +1564,7 @@ for scenario_key in SCENARIOS:
 # %% [markdown]
 # ## 18. Tail-averaged LGD (the second Jensen) at $p$ = 0.99, $h$ = 1
 #
-# **The LGD is a stop-loss on the price shock.** For a position liquidated at $HF_{entry}$ with collateral shares $s_k$ (summing to 1) and price shocks $S_k$, the LGD of `docs/decisions.md` can be rewritten with $c = HF_{entry} / (LT\,(1 + LB))$, the portfolio shock $S = \sum_k s_k S_k$ and the break-even $s^* = 1 - 1/c$:
+# **The LGD is a stop-loss on the price shock.** For a position liquidated at $HF_{entry}$ with collateral shares $s_k$ (summing to 1) and price shocks $S_k$, the LGD of Section 16 can be rewritten with $c = HF_{entry} / (LT\,(1 + LB))$, the portfolio shock $S = \sum_k s_k S_k$ and the break-even $s^* = 1 - 1/c$:
 #
 # $$
 # \mathrm{LGD} = \max\Big(0,\ 1 - c\,\textstyle\sum_k s_k (1 - S_k)\Big) = c\,(S - s^*)^+ ,
@@ -2862,9 +2862,18 @@ for (method, scenario_key, asset), row in replicate_count_df.iterrows():
 
 
 # %%
-def percentile_interval(values: pd.Series) -> tuple[float, float]:
-    """95% percentile interval of the replicates."""
-    return float(values.quantile(ci_alpha / 2)), float(values.quantile(1.0 - ci_alpha / 2))
+def percentile_interval(values: pd.Series | np.ndarray, level: float = CI_LEVEL) -> tuple[float, float]:
+    """Percentile interval of the replicates at ``level`` (linear interpolation).
+
+    Non-finite replicates are dropped; ``(nan, nan)`` if none is left. It is the only definition in this notebook:
+    Sections 19.7 and 19.10 both use it.
+    """
+    values = np.asarray(values, dtype=float)
+    values = values[np.isfinite(values)]
+    if values.size == 0:
+        return (np.nan, np.nan)
+    alpha = 1.0 - level
+    return float(np.percentile(values, 100.0 * alpha / 2)), float(np.percentile(values, 100.0 * (1.0 - alpha / 2)))
 
 
 garch_ci_rows: list[dict[str, object]] = []
@@ -3810,12 +3819,6 @@ def severity_grid() -> tuple[np.ndarray, np.ndarray]:
     return -np.expm1(-0.5 * (edges[:-1] + edges[1:])), np.exp(-edges[:-1]) - np.exp(-edges[1:])
 
 
-def percentile_interval(values: np.ndarray) -> tuple[float, float]:
-    values = np.asarray(values, dtype=float)
-    values = values[np.isfinite(values)]
-    return (float(np.percentile(values, 2.5)), float(np.percentile(values, 97.5))) if values.size else (np.nan, np.nan)
-
-
 def u_quantile_summary(u: np.ndarray) -> dict[str, float]:
     return {**{f"q{int(100 * p):02d}": float(np.quantile(u, p)) for p in (0.05, 0.25, 0.5, 0.75, 0.95)}, "max": float(u.max()),
             "share>0.95": float((u > 0.95).mean()), "share>0.99": float((u > 0.99).mean())}  # fmt: skip
@@ -4020,7 +4023,7 @@ plot_liquidation_quantiles()
 # %% [markdown]
 # ### 19.11 Sensitivity: an asymmetric (GJR) variance for UNI
 #
-# The symmetric GARCH(1,1) of Section 19.2 lets a rise and a fall of the same size move the next-day variance by the same amount. For UNI, whose losses show no volatility clustering (Section 19.1) and whose residual tail has a shape at the boundary (Section 19.4), this section asks whether an **asymmetric** variance changes the UNI result. It is a **sensitivity**, specified before it was computed (`docs/decisions.md`, 2026-11-14): LGD3 and every number of Sections 1-19.10 stay as they are, only UNI is refitted, and nothing here is a correction of them.
+# The symmetric GARCH(1,1) of Section 19.2 lets a rise and a fall of the same size move the next-day variance by the same amount. For UNI, whose losses show no volatility clustering (Section 19.1) and whose residual tail has a shape at the boundary (Section 19.4), this section asks whether an **asymmetric** variance changes the UNI result. It is a **sensitivity**, specified before it was computed (on 2026-11-14): LGD3 and every number of Sections 1-19.10 stay as they are, only UNI is refitted, and nothing here is a correction of them.
 #
 # **Model.** The GJR-GARCH(1,1) (Glosten, Jagannathan and Runkle, 1993) with a constant mean, on the same 730 losses of UNI of each scenario (dates $t - 730, \dots, t - 1$), by normal quasi-maximum likelihood with robust standard errors, as in Section 19.2:
 #
