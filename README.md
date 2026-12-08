@@ -73,7 +73,9 @@ Each wallet-day is mapped to one of seven states.
 2. Out-of-time test: the portfolio at `t` against the events observed in `(t, t+30]`. Pending.
 3. Blind application on the full set of indebted wallets at block `t` from an archive RPC (Alchemy), classified by profile with the on-chain data. Pending.
 
-The log of methodological decisions that the notebooks cite as `docs/decisions.md` is an internal working document and is not part of the public repository.
+4. Reconstructed Health Factor against the protocol: `scripts/verify_hf_onchain.py` compares the HF rebuilt from the subgraph with `Pool.getUserAccountData` at the valuation block (308 of 311 wallets within 0.1%).
+
+The methodological decisions are recorded in an internal decision log that is not part of the public repository; the notebooks state each decision they rely on, with its date.
 
 ## Scenarios and profiles
 
@@ -120,13 +122,12 @@ Folders marked `(git-ignored)` are materialised locally and not versioned.
 │   │   │   └── prices/                    # aave_oracle_daily.csv, binance_daily.csv
 │   │   └── stress_aug2024/                # same layout
 │   ├── 02_interim/                        # notebook exports (*_not_for_prod.csv)
-│   │   └── _baseline/                     # copy of the exports used by the regression check
+│   │   ├── _baseline/                     # copy of the exports used by the regression check
+│   │   └── _legacy/                       # superseded outputs and earlier baselines
 │   ├── 03_processed/                      # reserved for the production pipeline
 │   └── sample/                            # small stratified dev sample (see data/sample/README.md)
-├── docs/
-│   └── findings_graph_extraction.md       # diagnosis of the original extraction error (Spanish)
 ├── notebooks/
-│   ├── 01_eda_market_data.ipynb           # EDA of Binance prices
+│   ├── 01_eda_market_data.ipynb           # EDA of prices and liquidations, market regime indicators
 │   ├── 02_markov_calibration.ipynb        # Markov calibration (PD)
 │   ├── 03_evt_gpd_fitting.ipynb           # EVT, GARCH-EVT and backtests (LGD inputs)
 │   ├── 04_ecl_urp_results.ipynb           # integrated ECL tables, in-sample backtest, sensitivities
@@ -136,7 +137,8 @@ Folders marked `(git-ignored)` are materialised locally and not versioned.
 │   ├── make_dev_sample.py                 # builds data/sample/
 │   ├── raw_data_common.py                 # helpers shared by the two scripts above
 │   ├── compare_exports.py                 # regression check of the exports against data/02_interim/_baseline/
-│   └── check_notebooks.py                 # pairs in sync, executed in order, no error outputs, no warnings, no absolute paths
+│   ├── check_notebooks.py                 # pairs in sync, executed in order, no error outputs, no warnings, no absolute paths
+│   └── verify_hf_onchain.py               # reconstructed Health Factor against Pool.getUserAccountData
 ├── src/
 │   ├── extraction/                        # data agents (see Data pipeline)
 │   ├── processing/                        # empty placeholders, by design (see Status)
@@ -157,7 +159,7 @@ Folders marked `(git-ignored)` are materialised locally and not versioned.
 
 ### Prerequisites
 
-- **Python 3.11+**.
+- **Python 3.14** (developed and tested with 3.14.2 on Windows; `requirements.txt` pins the full environment, and the Windows-only packages carry a platform marker).
 - A **The Graph** API key (`GRAPH_API_KEY`).
 - An **archive-capable Ethereum JSON-RPC endpoint**, for example Alchemy (`ALCHEMY_RPC_URL`). Historical `eth_call` fails on a non-archive node.
 
@@ -233,7 +235,7 @@ python scripts/check_notebooks.py
 
 ### Development on the sample
 
-`python scripts/make_dev_sample.py` builds a small stratified sample in `data/sample/` from the raw data. To run notebook 02 on it, set `MARKOV_RAW_DATA_DIR=../data/sample`. Its exports are written under `data/sample/02_interim/`, so they cannot be confused with a full run. No figure from a sample run is an estimate.
+`python scripts/make_dev_sample.py` builds a small stratified sample in `data/sample/` from the raw data. To run notebook 02 on it, set `MARKOV_RAW_DATA_DIR=../data/sample`. Its exports are written under `data/sample/02_interim/`, so they cannot be confused with a full run. The other notebooks read the same kind of variables: `ECL_RAW_DATA_DIR` (notebooks 01 and 04, raw data), `ECL_INTERIM_DATA_DIR` (notebooks 01 and 04, exports) and `EVT_INTERIM_DATA_DIR` (notebook 03, exports); set them to `../data/sample` and `../data/sample/02_interim`. No figure from a sample run is an estimate.
 
 ### Tests
 
@@ -247,10 +249,12 @@ for f in tests/test_*.py; do python "$f" || break; done
 
 **Done**
 
-- Data pipeline re-extracted with block time-travel, Aave oracle prices and on-chain events (replaces the invalid first panel, see below).
-- Notebook 02: the Markov chain, the out-of-sample selection of the calibration window, Buhlmann-Straub credibility for the sparse profile and the diagnostics.
+- Data pipeline re-extracted with block time-travel, Aave oracle prices and on-chain events. It replaces the first panel, which was invalid: queries without block time-travel returned 2026 balances instead of the 2024 state.
+- Notebook 01: market regime indicators before each valuation date (liquidations and conditional volatility).
+- Notebook 02: the Markov chain, the out-of-sample selection of the calibration window, Buhlmann-Straub credibility for the sparse profile and the diagnostics, an empirical frequency benchmark fixed in advance and the counts per profile.
 - Notebook 03: EVT/GPD fits, GARCH-EVT, and the backtests of the VaR and the ES.
-- Notebook 04: integrated ECL tables per scenario and profile with both credibility estimators and LGD1 to LGD3, the in-sample backtest and the sensitivities.
+- Notebook 04: integrated ECL tables per scenario and profile with both credibility estimators and LGD1 to LGD3, the market risk of each profile, the in-sample backtest and the sensitivities.
+- The reconstructed Health Factor checked against the protocol (`scripts/verify_hf_onchain.py`).
 
 **Pending**
 
@@ -263,5 +267,4 @@ for f in tests/test_*.py; do python "$f" || break; done
 
 ## Documentation
 
-- [`docs/findings_graph_extraction.md`](docs/findings_graph_extraction.md): diagnosis of the original extraction error. Queries without block time-travel returned 2026 balances instead of the 2024 state, which invalidated the first panel (Spanish).
 - [`data/sample/README.md`](data/sample/README.md): how the development sample is built.
