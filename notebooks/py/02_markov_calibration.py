@@ -4616,7 +4616,7 @@ print(
 # | Stress B | $Z$ high where B has data, moderate in S6; the S6 PD moves towards the collective and its interval narrows | the S6 row has few transitions |
 # | Baseline B | $Z < 1$ in S2-S5 and $Z = 0$ in S6; the PD stops being 0 | B has transitions without events in S2-S5 (that is what gives it $Z > 0$) and none in S6 |
 #
-# The scenarios are never mixed (each has its own collective), so the credibility does not erase the difference between baseline and stress; between classes it only softens the differences that the data do not support. If B really differs from the other classes, the VHM detects it, $k$ falls and $Z$ rises. In stress B the estimator may moderate the PD of the compromised states, which can change the comparison of B with A (hypothesis H2): that conclusion has to come from the final estimator and from the full run. For a row of B with no S7 event, `rule3_upper` ($3/n$) next to `p_cred_S7` shows whether the value taken from the collective is compatible with what B did not observe.
+# The scenarios are never mixed (each has its own collective), so the credibility does not erase the difference between baseline and stress; between classes it only softens the differences that the data do not support. If B really differs from the other classes, the VHM detects it, $k$ falls and $Z$ rises. In stress B the estimator may moderate the PD of the compromised states, which can change the comparison of B with A (the part of hypothesis H1 on the profiles: a higher 30-day frequency, in the same origin state, for the profile with more market risk): that conclusion has to come from the final estimator and from the full run. For a row of B with no S7 event, `rule3_upper` ($3/n$) next to `p_cred_S7` shows whether the value taken from the collective is compatible with what B did not observe.
 #
 # **What the development sample shows (a functional check, not an estimate).** The sample has about 30 wallets per auxiliary class and a few hundred transitions per row, and it is stratified, not representative: its numbers say nothing about the real frequencies and will change on the full data. With that caveat:
 #
@@ -5111,7 +5111,7 @@ print(f"Section 17 (diagnostics, {len(SELECTION_ORIGINS)} chain rebuilds of all 
 # 2. **Bühlmann-Straub with wallets as periods ($k_{BS,w}$).** The period of the variance decomposition is the wallet: $X_{cw}$ is the share of the transitions from $i$ of wallet $w$ of class $c$, inside the window, that worsen, and its weight is their number. It is re-estimated in every origin window, row by row, and enters the out-of-sample comparison as one more estimator. Days as periods share market shocks, which inflate the EPV and push $k$ up; wallets as periods remove the time dimension, at the cost of the serial dependence of the transitions of one wallet (Section 17.1).
 # 3. **Best $k$ by segment** on the extended grid, with one sentence on the heterogeneity across segments.
 # 4. **Fit at $t$ with wallets as periods** (`CRED_WALLETS_POINT`, `CRED_WALLETS_BOOT`): row-specific $k$, $Z$-weighted collective, and a wallet bootstrap that re-estimates $k$ in every replicate with the same definition (the same wallet weights as the production bootstrap of Section 16, so the two are paired). `credibility_estimate` is reused as it is: its second and third arguments only need a period axis, which here is the wallet. The table is exported at the end of Section 18.
-# 5. **Reading**, with the consequence for the comparison of B with A (H2).
+# 5. **Reading**, with the consequence for the comparison of B with A (the part of hypothesis H1 on the profiles).
 #
 # The extension compares estimators by the same pooled and per-segment log score as 17.2 (paired SE from the wallet bootstrap of 17.2); the Brier score is not repeated. Per-segment best-$k$ choices are made on the evaluation data themselves, so they describe where each segment's optimum lies and are not out-of-sample choices.
 
@@ -5526,7 +5526,7 @@ print("Case of every row at t (the common-k column applies to any fixed k; `VHM 
 display(credibility_cases)
 
 # %%
-# PD30 of A and B by state: production versus wallets as periods, and the comparison of B with A (H2)
+# PD30 of A and B by state: production versus wallets as periods, and the comparison of B with A (H1, profile part)
 profile_rows = []
 for scenario_label in SCENARIO_LABELS:
     for profile in PROFILE_KEYS:
@@ -5543,28 +5543,28 @@ wallets_profile_table = pd.DataFrame(profile_rows).set_index(["scenario", "class
 print(f"PD30 of the profiles by origin state: empirical, production (k source '{SELECTED_K_SOURCE}') and credibility with wallets as periods (k_source 'bs_wallets'):")
 display(wallets_profile_table.round(5))
 
-H2_ESTIMATORS = (("production", CRED_BOOT, credibility_view), ("wallets", CRED_WALLETS_BOOT, credibility_wallets_view))
-h2_rows = []
+PROFILE_GAP_ESTIMATORS = (("production", CRED_BOOT, credibility_view), ("wallets", CRED_WALLETS_BOOT, credibility_wallets_view))
+profile_gap_rows = []
 for scenario_label in SCENARIO_LABELS:
     for r_idx, (state, i) in enumerate(zip(TRANSIENT_STATES, TRANSIENT_IDX)):
         record = {"scenario": scenario_label, "state": state}
         emp_a, emp_b = credibility_view.loc[(scenario_label, "A", state), "pd30_emp"], credibility_view.loc[(scenario_label, "B", state), "pd30_emp"]
         record["emp_B_minus_A"] = emp_b - emp_a  # NaN where B has no transitions from the state
-        for tag, boot_by_scenario, view in H2_ESTIMATORS:
+        for tag, boot_by_scenario, view in PROFILE_GAP_ESTIMATORS:
             pd_a, pd_b = view.loc[(scenario_label, "A", state), "pd30_cred"], view.loc[(scenario_label, "B", state), "pd30_cred"]
             replicate_difference = boot_by_scenario[scenario_label]["pd30"][:, B_IDX, i] - boot_by_scenario[scenario_label]["pd30"][:, A_IDX, i]
             low, high = np.percentile(replicate_difference, CI_PERCENTILES)
             record.update(
                 {f"{tag}_A": pd_a, f"{tag}_B": pd_b, f"{tag}_B_minus_A": pd_b - pd_a, f"{tag}_lo": low, f"{tag}_hi": high, f"{tag}_share_B_gt_A": float((replicate_difference > 0.0).mean())}
             )
-        h2_rows.append(record)
-h2_table = pd.DataFrame(h2_rows).set_index(["scenario", "state"])
-print("Comparison of B with A (H2: B riskier than A), by scenario and origin state. PD30 of A and B, B minus A, the 95% bootstrap interval of the difference")
+        profile_gap_rows.append(record)
+profile_gap_table = pd.DataFrame(profile_gap_rows).set_index(["scenario", "state"])
+print("Comparison of B with A (H1, profile part: PD30 of B against A in the same origin state), by scenario and origin state. PD30 of A and B, B minus A, the 95% bootstrap interval of the difference")
 print("and the share of replicates with PD30(B) > PD30(A); 'production' is the estimator of 17.3, 'wallets' the one of this subsection:")
-display(h2_table.round(5))
-for tag, _, _ in H2_ESTIMATORS:
+display(profile_gap_table.round(5))
+for tag, _, _ in PROFILE_GAP_ESTIMATORS:
     for scenario_label in SCENARIO_LABELS:
-        block = h2_table.loc[scenario_label]
+        block = profile_gap_table.loc[scenario_label]
         above = [state for state in TRANSIENT_STATES if block.loc[state, f"{tag}_lo"] > 0.0]
         below = [state for state in TRANSIENT_STATES if block.loc[state, f"{tag}_hi"] < 0.0]
         print(
@@ -5585,7 +5585,7 @@ print(f"\nSection 17.4 (extended grid, wallets as periods in the out-of-sample c
 # - **Pooling versus class differences.** On the extended grid the pooled log score peaks at $k = 3000$ and then falls: $-0.27505$ at 3,000, $-0.27516$ at 10,000, $-0.27531$ at 30,000 and $-0.27555$ for the pooled row, which is worse than not pooling at all ($k = 0$: $-0.27527$; the pooled row gives up 0.00028, 2 SE). The optimum of 17.3 is therefore not an artefact of the boundary of the pre-registered grid: the data support borrowing strength across classes, but not full pooling. The curve is flat (0.0002 of log score between $k = 0$ and $k = 3000$).
 # - **Heterogeneity across segments.** The best common $k$ is 30,000 in baseline A, 3,000 in baseline B, 10,000 in stress A and 30 in stress B: three segments want almost full pooling, and stress B, the only one hurt by a large $k$ ($k = 3000$ gives up 0.0026, 3.1 SE, against its own best), wants little. The pooled optimum is that of A, which holds 91% of the evaluation transitions, so a single common $k$ is a compromise that is paid for by stress B.
 # - **Wallets as periods.** $k_{BS,w}$ scores $-0.27509$ pooled: $+0.00018$ over $k = 0$ (SE 0.00003) and 0.00004 below the best grid $k$ (SE 0.00004), against $-0.27546$ for the days-as-periods $k_{BS}$, which is below $k = 0$. In every segment it is above the empirical row: $+0.0002$ in baseline A (7 SE), $+0.0006$ in baseline B (1.1 SE), $+0.0001$ in stress A (6 SE) and $+0.0005$ in stress B (1.5 SE), where days as periods lose 0.0094 and $k = 3000$ loses 0.0022. For reference only, the criterion of 17.3 applied to it is just met ($+0.000004$ above the threshold); for the days-as-periods estimator it fails by 0.00035. At $t$ the VHM is positive in 9 of the 10 rows (only baseline S6 is not; with days, 5 of 10 are not) and $k$ is row-specific, from 11 to 7,449: large in baseline S2-S4 (1,370 to 7,449, where the classes differ little relative to the noise) and small in stress S4-S6 (11 to 257).
-# - **Consequence for H2 (B riskier than A).** In the baseline B is below A in every state with every estimator (B has no S7 event; its credibility PD comes from the collective), so H2 is not supported there whichever $k$ is used. In stress the empirical PD30 of B is above that of A in the five states. With the production $k = 3000$ it is above only in S2 ($+0.0017$, interval $[-0.0002, 0.0035]$) and below in S3-S6, with intervals that exclude 0 in S4-S6 ($-0.016$, $-0.036$, $-0.024$). With wallets as periods B stays above A in the five states ($+0.012$, $+0.020$, $+0.026$, $+0.028$, $+0.231$; the interval excludes 0 in S2 and S6, and 80% to 100% of the replicates have PD30(B) > PD30(A)). The difference is the credibility factor of stress B ($Z_B$ = 0.61, 0.52, 0.41, 0.17, 0.01 in S2-S6 with $k = 3000$; 0.80, 0.80, 0.89, 0.79, 0.75 with wallets), and it agrees with the out-of-sample evidence that stress B is the segment where a large common $k$ hurts. The conclusion on H2 in stress therefore depends on the estimator and cannot be presented as robust to it: the production result and this sensitivity should be reported together.
+# - **Consequence for H1, the part on the profiles (PD30 of B, the profile with the more volatile collateral, above that of A in the same origin state).** In the baseline B is below A in every state with every estimator (B has no S7 event; its credibility PD comes from the collective), so that part of H1 is not supported there whichever $k$ is used. In stress the empirical PD30 of B is above that of A in the five states. With the production $k = 3000$ it is above only in S2 ($+0.0017$, interval $[-0.0002, 0.0035]$) and below in S3-S6, with intervals that exclude 0 in S4-S6 ($-0.016$, $-0.036$, $-0.024$). With wallets as periods B stays above A in the five states ($+0.012$, $+0.020$, $+0.026$, $+0.028$, $+0.231$; the interval excludes 0 in S2 and S6, and 80% to 100% of the replicates have PD30(B) > PD30(A)). The difference is the credibility factor of stress B ($Z_B$ = 0.61, 0.52, 0.41, 0.17, 0.01 in S2-S6 with $k = 3000$; 0.80, 0.80, 0.89, 0.79, 0.75 with wallets), and it agrees with the out-of-sample evidence that stress B is the segment where a large common $k$ hurts. The conclusion on that part of H1 in stress therefore depends on the estimator and cannot be presented as robust to it: the production result and this sensitivity should be reported together.
 # - **Limits.** One window per scenario; the variance of the wallet periods ignores the serial dependence of the transitions of a wallet; the per-segment best $k$ are chosen on the evaluation data themselves; and the score is that of one-day transitions, not of the 30-day PD. The estimator with wallets as periods is exported apart (`markov_credibility_wallets_not_for_prod.csv`, `k_source = "bs_wallets"`).
 
 # %% [markdown]

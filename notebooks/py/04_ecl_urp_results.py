@@ -26,7 +26,7 @@
 #
 # The notebook has two parts.
 #
-# - **Part 1 (Sections 1-5): the PD side.** It loads the exports of notebooks 02 and 03, validates them, describes the valuation cohort (the wallets observed at $t$), shows the daily $\mathbf{P}$ with the depth of every cell, the 30-day $\mathbf{P}^{30}$ and the PD by state with its bootstrap interval (Section 4.1), and the **credibility PD** (Section 4.2): the Buhlmann-Straub estimator across collateral classes of notebook 02 (its Sections 15-17) in its **two estimators, which are reported at the same level**: the common constant $k$ (Section 4.2) and the wallets as the periods of the decomposition (Section 4.2.1). Both are validated here (rows sum to 1, $\mathbf{P}_{cred}^{30}$ reproduces the exported PD) and compared with the empirical one. Section 5 runs the **in-sample backtest** on the day-1 cohort with the three matrices, with the wallets that left the profile filter **followed** to $t$ as the reference comparison. The end of Section 5 adds the **30-day calibration from an origin before $t$** (notebook 02, Section 17.7, `markov_calibration_30d_not_for_prod.csv`): each estimator is fitted on $[t-60, t-30]$ and compared with the arrivals over $(t-30, t]$. It evaluates the method at an earlier date, selects nothing, and is skipped if the file is absent.
+# - **Part 1 (Sections 1-5): the PD side.** It loads the exports of notebooks 02 and 03, validates them, describes the valuation cohort (the wallets observed at $t$) and the market risk of its collateral by profile, for `S2`-`S6` and by Health Factor band (Section 2.1, written to `data/02_interim/ecl_profile_market_risk_not_for_prod.csv` and `data/02_interim/ecl_profile_market_risk_by_state_not_for_prod.csv`), shows the daily $\mathbf{P}$ with the depth of every cell, the 30-day $\mathbf{P}^{30}$ and the PD by state with its bootstrap interval (Section 4.1), and the **credibility PD** (Section 4.2): the Buhlmann-Straub estimator across collateral classes of notebook 02 (its Sections 15-17) in its **two estimators, which are reported at the same level**: the common constant $k$ (Section 4.2) and the wallets as the periods of the decomposition (Section 4.2.1). Both are validated here (rows sum to 1, $\mathbf{P}_{cred}^{30}$ reproduces the exported PD) and compared with the empirical one. Section 5 runs the **in-sample backtest** on the day-1 cohort with the three matrices, with the wallets that left the profile filter **followed** to $t$ as the reference comparison. The end of Section 5 adds the **30-day calibration from an origin before $t$** (notebook 02, Section 17.7, `markov_calibration_30d_not_for_prod.csv`): each estimator is fitted on $[t-60, t-30]$ and compared with the arrivals over $(t-30, t]$. It evaluates the method at an earlier date, selects nothing, and is skipped if the file is absent.
 # - **Part 2 (Sections 6-9, the Appendix and Section 10): LGD and ECL for the three retained LGD alternatives.** **LGD3** is the main specification: the LGD averaged over the tail of the conditional one-day loss of a GARCH-EVT model (notebook 03, Section 19), i.e. the ES of the loss given the volatility state of the valuation date. **LGD2** is the same tail average under the unconditional loss distribution (the comparison without conditioning) and **LGD1** the reference: the ES 99% price shock plugged into the LGD formula. A fourth column, **LGD1-cond** (the conditional ES price shock plugged into the LGD formula), exists only to decompose the step from LGD1 to LGD3. The main results (Sections 7-8) cross the **three PD estimators** (empirical, credibility with common $k$, credibility with the wallets as periods) with the three LGDs; neither credibility estimator is presented as the selected one, and every table of the main flow is shown for both. Section 7 also shows the LGD weighted by EAD $\times$ PD next to the EAD-weighted one and, apart from the prospective totals, the wallets that are already in `S7` at $t$ (Section 7.2). The discarded variants and the sensitivities are in the **Appendix** (A.9: per-asset liquidation bonus; A.10: exploratory severity conditional on liquidation; A.11 and A.12: two **extensions** that change no number of the main flow, an asymmetric GJR variance for UNI and a counterfactual with the collateral parameters of profile A applied to profile B, exported apart to `data/02_interim/ecl_gjr_uni_not_for_prod.csv` and `data/02_interim/ecl_common_params_not_for_prod.csv`). Section 10 exports **all 19 variants of the previous flow** (the retained LGD1 and LGD2 and the discarded ones) to `data/02_interim/ecl_variants_not_for_prod.csv` (unchanged), the main results to `data/02_interim/ecl_main_not_for_prod.csv` (the rows of the empirical and of the common-$k$ estimator come first, then those of `credibility_wallets`) and the LGD3-$\tau$ results to `data/02_interim/ecl_lgd3_tau_not_for_prod.csv`. Section 8.5 ends with a **sensitivity of ECL/EAD to the date-block bounds of the PD** (notebook 02, Section 17.8): for both credibility estimators and LGD1, LGD2 and LGD3 it recomputes the `S2`-`S6` loss rate at the wallet bounds and at the date-block bounds for $L = 1, 3, 5$, and writes it apart to `data/02_interim/ecl_date_block_bounds_not_for_prod.csv` (skipped if the file is absent; no table above it and no existing export changes). Section 8.5.1 follows it with an **interval of the ECL computed replicate by replicate** from the PD replicates of notebook 02 (`data/02_interim/markov_pd30_replicates_not_for_prod.csv`), written apart to `data/02_interim/ecl_replicate_ci_not_for_prod.csv` (skipped if the file is absent), and Appendix A.13 is a sensitivity to **calibration windows that end one to three days before $t$**, with the portfolio fixed at $t$ (`data/02_interim/markov_shifted_window_pd_not_for_prod.csv`), written apart to `data/02_interim/ecl_shifted_window_not_for_prod.csv` (skipped if the file is absent); neither changes a table or an export of the main flow. A sensitivity of LGD2 and LGD3 to the GPD shape $\xi$ (notebook 03 Section 19.9) is in Section 8.6; it is not exported and is skipped if its file is absent.
 #
 # **Assumptions (all inherited from the fixed methodological decisions of the project; none is re-litigated here).**
@@ -372,7 +372,9 @@ plt.show()
 #
 # Stablecoins carry no market shock in this model (shock 0, $\sigma = 0$) and the LSTs take the ETH figures. The **profile aggregate** is the weighted average of the figures of the groups with the same weights. It is a **weighted average of the marginal risks**: it ignores the diversification between the assets (the correlation is not used), so it overstates the risk of a basket whose assets do not move together, and it is a summary of the exposure, not an input of the ECL.
 #
-# **Reading.** The ratio $\sigma_{t+1}/\sigma_{LR}$ is the observable that separates the two valuation dates at the asset level: below 1 for ETH (0.85), BTC (0.93) and LINK (0.84) in the baseline, and above 1 in the stress scenario (ETH 1.27, BTC 1.19, UNI 1.11, LINK 1.13). Profile A is almost entirely ETH core, so its aggregate is the ETH row; profile B is almost entirely UNI and LINK in the baseline and LINK in stress, so its aggregate follows those two.
+# **By Health Factor band.** The hypotheses of Section 9 compare positions in the same initial Health Factor band, so the same figures are also computed for the wallets of each origin state `S2`-`S6` at $t$ (EAD weights inside the band; a band without wallets, `S6` of B in the baseline, is left out) and written apart to `data/02_interim/ecl_profile_market_risk_by_state_not_for_prod.csv`. The aggregate is linear in the EAD-weighted shares, so the EAD-weighted mean of the bands reproduces the `S2`-`S6` aggregate exactly (checked).
+#
+# **Reading.** The ratio $\sigma_{t+1}/\sigma_{LR}$ is the observable that separates the two valuation dates at the asset level: below 1 for ETH (0.85), BTC (0.93) and LINK (0.84) in the baseline, and above 1 in the stress scenario (ETH 1.27, BTC 1.19, UNI 1.11, LINK 1.13). Profile A is almost entirely ETH core, so its aggregate is the ETH row; profile B is almost entirely UNI and LINK in the baseline and LINK in stress, so its aggregate follows those two. **By band** (last table), B is the profile with more market risk by the conditional volatility on both dates and in every band: $\sigma_{t+1}$ is 3.71%-4.11% for B against 2.99%-3.00% for A on 2024-03-15, and 4.58%-4.90% against 3.96%-3.97% on 2024-08-05. The tail shock does not rank the profiles the same way on both dates. On 2024-03-15 the conditional ES 99% of B is above that of A in every band (10.98%-11.85% against 10.43%-10.44%); on 2024-08-05 it is below it in every band (13.07%-13.47% against 13.87%-13.91%), mainly because the volatility of ETH moved from below to well above its long-run level (ratio 0.85 to 1.27), more than that of UNI (1.00 to 1.11) and LINK (0.84 to 1.13). The unconditional ES 99% of B is above that of A on both dates. The composition of B changes with the band (UNI is 30% of the collateral of `S3` on 2024-03-15 and 57% of that of `S5` on 2024-08-05, LINK almost all the rest), so its figures move from band to band; those of A do not.
 
 # %%
 RISK_ASSET_OF_GROUP = {"eth_core_usd": "ETH", "wbtc_usd": "BTC", "uni_usd": "UNI", "link_usd": "LINK", "stable_usd": None}
@@ -386,6 +388,7 @@ GROUP_LABELS = {
 MARKET_RISK_COLUMNS = ["weight_ead", "sigma_next", "sigma_lr_daily", "sigma_ratio", "es99_uncond", "es99_cond"]
 RAW_DATA_DIR = Path(os.environ.get("ECL_RAW_DATA_DIR", "../data/01_raw"))  # only the protocol parameters and the positions of t are read here
 PROFILE_MARKET_RISK_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_profile_market_risk_not_for_prod.csv"  # written by Section 2.1
+PROFILE_MARKET_RISK_BY_STATE_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_profile_market_risk_by_state_not_for_prod.csv"  # written by Section 2.1
 PROTOCOL_PARAMS_EXPORT_PATH = INTERIM_DATA_DIR / "ecl_protocol_params_at_t_not_for_prod.csv"  # written by Section 2.3
 HF_ONCHAIN_CHECK_PATH = INTERIM_DATA_DIR / "hf_onchain_check_not_for_prod.csv"  # optional, summarised in Section 2.4 if it exists
 
@@ -452,6 +455,45 @@ profile_market_risk = pd.concat(profile_risk_tables, ignore_index=True)[["scenar
 INTERIM_DATA_DIR.mkdir(parents=True, exist_ok=True)
 profile_market_risk.to_csv(PROFILE_MARKET_RISK_EXPORT_PATH, index=False)
 print(f"\nWritten {repo_relative(PROFILE_MARKET_RISK_EXPORT_PATH)} ({len(profile_market_risk)} rows).")
+
+# the same figures by HF band (origin state), so that the profiles are compared at the same Health Factor
+BAND_AGGREGATE_COLUMNS = ["sigma_next", "sigma_lr_daily", "es99_uncond", "es99_cond"]
+band_rows = []
+for segment in SEGMENTS:
+    for band in TRANSIENT_STATES:
+        in_band = valuation.loc[(valuation["scenario"] == segment[0]) & (valuation["profile"] == segment[1]) & (valuation["state"] == band)]
+        if in_band.empty:
+            continue  # e.g. baseline B has no wallet in S6
+        band_weights = ead_weighted_collateral_shares(in_band)
+        band_table = market_risk_table(segment[0], band_weights)
+        aggregate = band_table.loc["PROFILE_AGGREGATE"]
+        band_rows.append(
+            {
+                "scenario": segment[0], "profile": segment[1], "state": band, "n_wallets": len(in_band), "ead_usd": float(in_band["total_debt_usd"].sum()),
+                **{f"weight_{group.removesuffix('_usd')}": float(band_table.loc[group, "weight_ead"]) for group in COLLATERAL_GROUPS},
+                **{column: float(aggregate[column]) for column in ["sigma_next", "sigma_lr_daily", "sigma_ratio", "es99_uncond", "es99_cond"]},
+            }
+        )  # fmt: skip
+profile_market_risk_by_state = pd.DataFrame(band_rows)
+for segment in SEGMENTS:  # the aggregates are linear in the EAD-weighted shares, so the EAD-weighted average of the bands is the S2-S6 aggregate
+    seg_bands = profile_market_risk_by_state.loc[(profile_market_risk_by_state["scenario"] == segment[0]) & (profile_market_risk_by_state["profile"] == segment[1])]
+    seg_total = profile_market_risk.loc[(profile_market_risk["scenario"] == segment[0]) & (profile_market_risk["profile"] == segment[1]) & (profile_market_risk["group"] == "PROFILE_AGGREGATE")].iloc[0]
+    assert int(seg_bands["n_wallets"].sum()) == int(seg_total["n_wallets"]), f"{segment}: wallets by band do not add up to S2-S6."
+    for column in BAND_AGGREGATE_COLUMNS:
+        band_average = float((seg_bands["ead_usd"] * seg_bands[column]).sum() / seg_bands["ead_usd"].sum())
+        assert abs(band_average - float(seg_total[column])) < 1e-12, f"{segment}: EAD-weighted average of {column} over the bands differs from the S2-S6 aggregate."
+profile_market_risk_by_state.to_csv(PROFILE_MARKET_RISK_BY_STATE_EXPORT_PATH, index=False)
+print(f"Written {repo_relative(PROFILE_MARKET_RISK_BY_STATE_EXPORT_PATH)} ({len(profile_market_risk_by_state)} rows).")
+
+by_state_view = profile_market_risk_by_state.pivot(index=["scenario", "state"], columns="profile", values=["sigma_next", "es99_cond", "es99_uncond"])
+by_state_view = by_state_view.reindex(pd.MultiIndex.from_product([SCENARIOS, TRANSIENT_STATES], names=["scenario", "state"]))
+by_state_view.columns = [f"{'sigma_{t+1}' if metric == 'sigma_next' else 'cond. ES99' if metric == 'es99_cond' else 'uncond. ES99'} {profile}" for metric, profile in by_state_view.columns]
+print("\nMarket risk of the collateral by HF band (origin state) and profile (EAD-weighted collateral of the wallets in each band):")
+display(
+    by_state_view.style.format(
+        {column: ("{:.2%}" if column.startswith("sigma") else "{:.1%}") for column in by_state_view.columns}, na_rep="-"
+    )
+)
 
 # %% [markdown]
 # ## 2.2 Health Factor at $t$ by profile
@@ -2539,7 +2581,7 @@ print("\nRatio of the ECL/EAD with the wallets-as-periods PD to the one with the
 display(ratio_wallets_to_common.style.format("{:.2f}", na_rep="-"))
 
 # %% [markdown]
-# **Reading of 8.5 (structure; the numbers come from the full run).** The two estimators change only the transient rows of the chain, so the ordering of the three LGD alternatives and every statement about the LGD (Sections 6 and 9) hold under either estimator; what the tables above show is how much the **PD** moves the loss rate and whether a conclusion that rests on the PD is the same under both. The ratio is largest where the wallets estimator gives a much larger credibility factor $Z$ to a thin row than the common $k$ does (stress B), and close to 1 where both give the data a large weight (A, where the rows that carry the `S7` hazard have a large $n$). The hypotheses H1 and H2 of Section 9 are evaluated under both estimators in that section.
+# **Reading of 8.5 (structure; the numbers come from the full run).** The two estimators change only the transient rows of the chain, so the ordering of the three LGD alternatives and every statement about the LGD (Sections 6 and 9) hold under either estimator; what the tables above show is how much the **PD** moves the loss rate and whether a conclusion that rests on the PD is the same under both. The ratio is largest where the wallets estimator gives a much larger credibility factor $Z$ to a thin row than the common $k$ does (stress B), and close to 1 where both give the data a large weight (A, where the rows that carry the `S7` hazard have a large $n$). In Section 9, hypothesis H1 (frequency) and the stress measure are compared under both estimators; hypothesis H2 (severity) rests on the LGD and does not depend on the PD estimator.
 
 # %% [markdown]
 # #### Sensitivity: ECL/EAD with the date-block bounds of the PD
@@ -3114,15 +3156,17 @@ else:
 # %% [markdown]
 # ## 9. Economic-sense checklist
 #
-# Questions on the main results, for the PD estimator {empirical, credibility with common $k$, credibility with wallets as periods} $\times$ LGD {LGD1, LGD2, LGD3}, answered before any premium is built on the numbers. Where the answer is "no", the reason is stated. The two hypotheses are
+# Questions on the main results, for the PD estimator {empirical, credibility with common $k$, credibility with wallets as periods} $\times$ LGD {LGD1, LGD2, LGD3}, answered before any premium is built on the numbers. Where the answer is "no", the reason is stated. The two hypotheses of the work are tested **in the same initial Health Factor band**: the band is the origin state (`S2`-`S6`) of a wallet at the valuation instant, 00:00 UTC of 2024-03-15 (baseline, "Mar" in the tables) and of 2024-08-05 (stress, "Aug"), so that neither a comparison between the dates nor one between the profiles mixes wallets that start at different distances from the liquidation threshold.
 #
-# - **H1: stress raises the PD and the modelled loss** (same profile): the PD by state and the ECL/EAD of `S2-S6` should be higher in the stress scenario **with LGD2 and LGD3**. It is not expected to hold with LGD1: the unconditional ES 99% of ETH in the stress window is below the break-even shock with bonus (Section 6.4), so LGD1 is a threshold that can be zero in stress and positive in the baseline;
-# - **H2: a higher market risk of the collateral does not necessarily imply a higher modelled residual loss under the observed collateral parameters.** Profile B holds the more volatile collateral (UNI, LINK), but its liquidation threshold is lower, which requires more cover before a liquidation loses money; the loss given the event can therefore be lower for B than for A even if its price risk is higher. The checklist compares the ECL/EAD of B with that of A and reads the result as a statement about the modelled loss under these parameters and this severity, not as a ranking of collateral risk.
+# - **H1 (frequency).** In the same initial HF band, the probability of reaching the event `S7` within 30 days is higher in August than in March 2024, and higher in the profile with more market risk. It is tested on the PD30 by origin state of the chain, with the three PD estimators.
+# - **H2 (severity).** The loss under the tail shock is higher in August and in the profile with more market risk, attenuated by that profile's lower liquidation threshold (LT). It is tested on the EAD-weighted LGD of the wallets of each band, with LGD3 as the main specification, LGD2 as the unconditional comparison and LGD1 as the reference. The LGD is evaluated at the liquidation trigger, so it differs across bands only through the collateral and the parameters of the wallets in them, and it does not depend on the PD estimator. How much the lower LT attenuates the loss is measured in Appendix A.12, which gives profile B the LT of profile A.
+# - **Market risk** is measured by the conditional volatility $\sigma_{t+1}$ and by the ES 99% of the one-day price shock of the collateral (conditional, GARCH-EVT; the unconditional one as comparison), averaged over the collateral of the wallets of each band with EAD weights (Section 2.1). Profile B (UNI and LINK) holds the more volatile collateral; item 0 checks, band by band, whether it is also the one with the larger tail shock.
 #
-# The last table of items 1-2 compares every verdict with the one of the empirical PD with LGD1 and lists the combinations in which it **changes**: that is how the effect of the credibility estimators and of the conditional severity is read. The discarded variants are covered in Appendix A.8.
+# The stress measure EAD $\times$ PD $\times$ LGD of `S2-S6` combines both sides. It is compared between the dates and between the profiles after item 2, for information and not as the test of a hypothesis; its last table compares every verdict with the one of the empirical PD with LGD1 and lists the combinations in which it **changes**: that is how the effect of the credibility estimators and of the conditional severity on the stress measure is read. The discarded variants are covered in Appendix A.8.
 #
-# 1. **H1: stress above baseline?**
-# 2. **H2: profile B above profile A?** In the baseline the empirical matrix of B has no `S7` transition and an empty `S6` row, so its empirical PD is exactly 0 in every state: a **rare-event problem of the sample**, not evidence that B is safer. The two credibility PDs (Sections 4.2 and 4.2.1) are the answer to that problem, and the comparison with the empirical PD below shows what they change.
+# 0. **Which profile has more market risk, band by band?**
+# 1. **H1: is the PD30 of a band higher in August, and higher for the profile with more market risk?** In the baseline the empirical matrix of B has no `S7` transition and an empty `S6` row, so its empirical PD is exactly 0 in every state: a **rare-event problem of the sample**, not evidence that B is safer. The two credibility PDs (Sections 4.2 and 4.2.1) are the answer to that problem, and the comparison with the empirical PD below shows what they change. For the credibility estimators the table also says whether the 95% intervals of the two dates are disjoint; the interval of the difference between B and A is in notebook 02, Section 17.4.
+# 2. **H2: is the LGD of a band higher in August, and higher for the profile with more market risk?** It is followed by the stress measure of `S2-S6`.
 # 3. **Magnitudes against the observed liquidations.** The expected number of arrivals at `S7` in the next 30 days implied by $\sum_i n_i \mathrm{PD}_i$ over the valuation cohort, for the three estimators, is compared with the realised incidence in the calibration window (day-1 cohort, events inside the filter, and the followed count that adds the leavers: the reference of Section 5) and with the wallets that are already in `S7` at $t$. The out-of-time outcomes are *not* used.
 # 4. **Which alternatives produce a non-zero LGD, and why?** Linked to the break-even table of Section 6.1 and to the conditional shocks of Section 6.4.
 
@@ -3135,9 +3179,18 @@ def segment_value(variant: str, line: str, metric: str, segment: tuple[str, str]
     return float(main_tables[(estimator, variant)].loc[(segment[0], segment[1], line), metric])
 
 
-def verdict(condition: bool) -> str:
-    """Text verdict used in the checklist."""
+def verdict(condition: bool | None) -> str:
+    """Text verdict used in the checklist ("-" when the comparison does not exist)."""
+    if condition is None:
+        return "-"
     return "YES" if condition else "NO"
+
+
+def greater(left: float, right: float) -> bool | None:
+    """left > right, or None when either value is missing (an empty HF band)."""
+    if np.isnan(left) or np.isnan(right):
+        return None
+    return bool(left > right)
 
 
 def pd_by_state(segment: tuple[str, str], estimator: str) -> pd.Series:
@@ -3152,44 +3205,101 @@ def bp_s2s6(estimator: str, variant: str, segment: tuple[str, str]) -> float:
     return 1e4 * segment_value(variant, "S2-S6", "ecl_over_ead", segment, estimator)
 
 
-print("1. H1: stress riskier than baseline?")
-h1_pd_rows, h1_ecl_rows = [], []
-for profile in PROFILES:
-    for estimator in PD_ESTIMATORS:
-        base_pd, stress_pd = pd_by_state((BASELINE_SCENARIO, profile), estimator), pd_by_state((STRESS_SCENARIO, profile), estimator)
-        h1_pd_rows.append({"profile": profile, "PD estimator": estimator, "states with PD30 higher in stress (of 5)": int((stress_pd > base_pd).sum()), "H1 on the PD (all 5)": verdict(bool((stress_pd > base_pd).all()))})
-        for variant in MAIN_VARIANTS:
-            base_bp, stress_bp = bp_s2s6(estimator, variant, (BASELINE_SCENARIO, profile)), bp_s2s6(estimator, variant, (STRESS_SCENARIO, profile))
-            h1_ecl_rows.append({"profile": profile, "PD estimator": estimator, "LGD": VARIANT_LABELS[variant], "baseline ECL/EAD (bp)": base_bp, "stress ECL/EAD (bp)": stress_bp, "stress > baseline?": verdict(stress_bp > base_bp)})  # fmt: skip
-display(pd.DataFrame(h1_pd_rows).set_index(["profile", "PD estimator"]))
-display(pd.DataFrame(h1_ecl_rows).set_index(["profile", "PD estimator", "LGD"]).style.format({"baseline ECL/EAD (bp)": "{:.3f}", "stress ECL/EAD (bp)": "{:.3f}"}))
+COLUMN_SEGMENTS = {"Mar A": (BASELINE_SCENARIO, "A"), "Mar B": (BASELINE_SCENARIO, "B"), "Aug A": (STRESS_SCENARIO, "A"), "Aug B": (STRESS_SCENARIO, "B")}
 
-print("\n2. H2: profile B riskier than profile A?")
-h2_pd_rows, h2_ecl_rows = [], []
+
+def band_verdicts(values: dict[str, float]) -> dict[str, str]:
+    """The four H1/H2 comparisons of one HF band, from the values of the four segments."""
+    return {
+        "Aug > Mar (A)": verdict(greater(values["Aug A"], values["Mar A"])), "Aug > Mar (B)": verdict(greater(values["Aug B"], values["Mar B"])),
+        "B > A (Mar)": verdict(greater(values["Mar B"], values["Mar A"])), "B > A (Aug)": verdict(greater(values["Aug B"], values["Aug A"])),
+    }  # fmt: skip
+
+
+print("0. Which profile has more market risk, by HF band?")
+risk_by_state = profile_market_risk_by_state.set_index(["scenario", "profile", "state"])
+
+
+def risk_value(scenario: str, profile: str, state: str, column: str) -> float:
+    """One market-risk figure of a profile in an HF band (Section 2.1), NaN for a band without wallets."""
+    return float(risk_by_state.loc[(scenario, profile, state), column]) if (scenario, profile, state) in risk_by_state.index else np.nan
+
+
+risk_rows = []
 for scenario in SCENARIOS:
-    b_empty = [s for s in TRANSIENT_STATES if bool(markov[(scenario, "B")]["row_empty"][s])]
-    for estimator in PD_ESTIMATORS:
-        a_pd, b_pd = pd_by_state((scenario, "A"), estimator), pd_by_state((scenario, "B"), estimator)
-        h2_pd_rows.append({"scenario": scenario, "PD estimator": estimator, "states with PD30(B) > PD30(A) (of 5)": int((b_pd > a_pd).sum()), "states with PD30(B) = 0": int((b_pd == 0).sum()), "empty rows of B": ", ".join(b_empty) or "-"})  # fmt: skip
-        for variant in MAIN_VARIANTS:
-            a_bp, b_bp = bp_s2s6(estimator, variant, (scenario, "A")), bp_s2s6(estimator, variant, (scenario, "B"))
-            h2_ecl_rows.append({"scenario": scenario, "PD estimator": estimator, "LGD": VARIANT_LABELS[variant], "A ECL/EAD (bp)": a_bp, "B ECL/EAD (bp)": b_bp, "B > A?": verdict(b_bp > a_bp)})  # fmt: skip
-display(pd.DataFrame(h2_pd_rows).set_index(["scenario", "PD estimator"]))
-display(pd.DataFrame(h2_ecl_rows).set_index(["scenario", "PD estimator", "LGD"]).style.format({"A ECL/EAD (bp)": "{:.3f}", "B ECL/EAD (bp)": "{:.3f}"}))
+    for state in TRANSIENT_STATES:
+        record = {"scenario": scenario, "state": state}
+        for label, column in (("sigma_{t+1}", "sigma_next"), ("cond. ES99", "es99_cond"), ("uncond. ES99", "es99_uncond")):
+            for profile in PROFILES:
+                record[f"{label} {profile}"] = risk_value(scenario, profile, state, column)
+        for label, column in (("sigma", "sigma_next"), ("cond. ES", "es99_cond"), ("uncond. ES", "es99_uncond")):
+            record[f"B > A: {label}"] = verdict(greater(risk_value(scenario, "B", state, column), risk_value(scenario, "A", state, column)))
+        risk_rows.append(record)
+display(
+    pd.DataFrame(risk_rows).set_index(["scenario", "state"]).style.format(
+        {**{f"sigma_{{t+1}} {profile}": "{:.2%}" for profile in PROFILES}, **{f"{label} {profile}": "{:.1%}" for label in ("cond. ES99", "uncond. ES99") for profile in PROFILES}}, na_rep="-"
+    )
+)
+
+print("\n1. H1 (frequency): PD30 by HF band (%), the same origin state compared across dates and profiles")
+h1_rows = []
+for estimator in PD_ESTIMATORS:
+    pd_values = {label: pd_by_state(segment, estimator) for label, segment in COLUMN_SEGMENTS.items()}
+    for state in TRANSIENT_STATES:
+        values = {label: 100 * float(series[state]) for label, series in pd_values.items()}
+        record = {"PD estimator": estimator, "state": state, **values, **band_verdicts(values)}
+        for profile in PROFILES:
+            if estimator == "empirical":
+                record[f"Aug > Mar, 95% CIs disjoint ({profile})"] = "-"
+            else:
+                mar_table = CREDIBILITY_SEGMENTS[estimator][(BASELINE_SCENARIO, profile)]["table"]
+                aug_table = CREDIBILITY_SEGMENTS[estimator][(STRESS_SCENARIO, profile)]["table"]
+                record[f"Aug > Mar, 95% CIs disjoint ({profile})"] = verdict(greater(float(aug_table.loc[state, "pd30_cred_lo"]), float(mar_table.loc[state, "pd30_cred_hi"])))
+        h1_rows.append(record)
+display(pd.DataFrame(h1_rows).set_index(["PD estimator", "state"]).style.format({label: "{:.3f}" for label in COLUMN_SEGMENTS}, na_rep="-"))
+b_empty_rows = {scenario: [s for s in TRANSIENT_STATES if bool(markov[(scenario, "B")]["row_empty"][s])] for scenario in SCENARIOS}
 print(
     "   (baseline B: zero S7 transitions in "
-    f"{int(markov[('baseline_mar2024', 'B')]['N'].loc[TRANSIENT_STATES].to_numpy().sum()):,} observed transitions; the empirical PD = 0 reflects the sample size, not safety.)"
+    f"{int(markov[('baseline_mar2024', 'B')]['N'].loc[TRANSIENT_STATES].to_numpy().sum()):,} observed transitions; the empirical PD = 0 reflects the sample size, not safety. "
+    + "; ".join(f"empty rows of B, {scenario.split('_')[0]}: {', '.join(rows) or '-'}" for scenario, rows in b_empty_rows.items())
+    + ")"
 )
+
+print("\n2. H2 (severity): EAD-weighted LGD by HF band (%), under the tail shock")
+for variant in MAIN_VARIANTS:  # the LGD does not depend on the PD, so every estimator gives the same column
+    for estimator in PD_ESTIMATORS:
+        pd.testing.assert_series_equal(main_tables[(estimator, variant)]["lgd_mean"], main_tables[("empirical", variant)]["lgd_mean"], check_exact=True)
+h2_rows = []
+for variant in MAIN_VARIANTS:
+    for state in TRANSIENT_STATES:
+        values = {label: 100 * segment_value(variant, state, "lgd_mean", segment) for label, segment in COLUMN_SEGMENTS.items()}
+        h2_rows.append({"LGD": VARIANT_LABELS[variant], "state": state, **values, **band_verdicts(values)})
+display(pd.DataFrame(h2_rows).set_index(["LGD", "state"]).style.format({label: "{:.3f}" for label in COLUMN_SEGMENTS}, na_rep="-"))
+
+print("\nStress measure EAD x PD x LGD of S2-S6 (not a hypothesis): August above March, and B above A")
+episode_ecl_rows, profile_ecl_rows = [], []
+for profile in PROFILES:
+    for estimator in PD_ESTIMATORS:
+        for variant in MAIN_VARIANTS:
+            base_bp, stress_bp = bp_s2s6(estimator, variant, (BASELINE_SCENARIO, profile)), bp_s2s6(estimator, variant, (STRESS_SCENARIO, profile))
+            episode_ecl_rows.append({"profile": profile, "PD estimator": estimator, "LGD": VARIANT_LABELS[variant], "baseline ECL/EAD (bp)": base_bp, "stress ECL/EAD (bp)": stress_bp, "stress > baseline?": verdict(stress_bp > base_bp)})  # fmt: skip
+for scenario in SCENARIOS:
+    for estimator in PD_ESTIMATORS:
+        for variant in MAIN_VARIANTS:
+            a_bp, b_bp = bp_s2s6(estimator, variant, (scenario, "A")), bp_s2s6(estimator, variant, (scenario, "B"))
+            profile_ecl_rows.append({"scenario": scenario, "PD estimator": estimator, "LGD": VARIANT_LABELS[variant], "A ECL/EAD (bp)": a_bp, "B ECL/EAD (bp)": b_bp, "B > A?": verdict(b_bp > a_bp)})  # fmt: skip
+display(pd.DataFrame(episode_ecl_rows).set_index(["profile", "PD estimator", "LGD"]).style.format({"baseline ECL/EAD (bp)": "{:.3f}", "stress ECL/EAD (bp)": "{:.3f}"}))
+display(pd.DataFrame(profile_ecl_rows).set_index(["scenario", "PD estimator", "LGD"]).style.format({"A ECL/EAD (bp)": "{:.3f}", "B ECL/EAD (bp)": "{:.3f}"}))
 
 # which verdicts change with the credibility PD and with LGD3 (reference: empirical PD, LGD1)
 verdicts = {}
 for profile in PROFILES:
-    verdicts[f"H1 stress > baseline, profile {profile}"] = {
+    verdicts[f"stress measure Aug > Mar, profile {profile}"] = {
         (estimator, VARIANT_LABELS[variant]): verdict(bp_s2s6(estimator, variant, (STRESS_SCENARIO, profile)) > bp_s2s6(estimator, variant, (BASELINE_SCENARIO, profile)))
         for estimator in PD_ESTIMATORS for variant in MAIN_VARIANTS
     }  # fmt: skip
 for scenario in SCENARIOS:
-    verdicts[f"H2 B > A, {scenario.split('_')[0]}"] = {
+    verdicts[f"stress measure B > A, {'Mar' if scenario == BASELINE_SCENARIO else 'Aug'}"] = {
         (estimator, VARIANT_LABELS[variant]): verdict(bp_s2s6(estimator, variant, (scenario, "B")) > bp_s2s6(estimator, variant, (scenario, "A")))
         for estimator in PD_ESTIMATORS for variant in MAIN_VARIANTS
     }  # fmt: skip
@@ -3199,7 +3309,7 @@ verdict_matrix["changes vs (empirical, LGD1)"] = [
     ", ".join(f"({estimator}, {label})" for (estimator, label) in verdict_matrix.columns[:-1] if row[(estimator, label)] != row[reference_column]) or "-"
     for _, row in verdict_matrix.iterrows()
 ]
-print("\nVerdicts of H1 and H2 on the ECL/EAD of S2-S6 for every PD estimator x LGD, and the combinations that differ from (empirical, LGD1):")
+print("\nVerdicts of the stress measure (ECL/EAD of S2-S6) for every PD estimator x LGD, and the combinations that differ from (empirical, LGD1):")
 display(verdict_matrix)
 
 print("\n3. Magnitudes against the observed liquidations (no out-of-time data):")
@@ -3254,11 +3364,12 @@ single_asset_table["conditional ES99 > break-even?"] = single_asset_table["ES99 
 print(single_asset_table.loc[:, ["scenario", "asset", "break-even (bonus)", "ES99 shock (uncond.)", "ES99 shock (cond.)", "ES99 > break-even?", "conditional ES99 > break-even?", "LGD1", "LGD1-cond", "LGD2", "LGD3"]].to_string(index=False, float_format=lambda x: f"{x:.4f}"))
 
 # %% [markdown]
-# **Reading of the checklist.** The printed tables are the facts of the run that was executed. **A run on `data/sample/` only checks the code, and none of its figures is an estimate.** This text therefore rests on (i) the structure of the model, (ii) the single-asset figures of Section 6.4, which depend only on the exports of notebook 03 and on the Aave parameters (the values of those exports when this text was written; refresh them if notebook 03 is re-run), and (iii) the empirical PD of the previous full run, which the credibility exports do not change. The portfolio figures have to be read from the full run, for each estimator.
+# **Reading of the checklist** (full run of 2026-12-08; every figure quoted here is in the printed tables and in the exports `ecl_main_not_for_prod.csv`, `ecl_profile_market_risk_by_state_not_for_prod.csv`, `markov_credibility_not_for_prod.csv`, `markov_credibility_wallets_not_for_prod.csv` and `ecl_common_params_not_for_prod.csv`). **A run on `data/sample/` only checks the code, and none of its figures is an estimate.** The single-asset figures come from Section 6.4, which depends only on the exports of notebook 03 and on the Aave parameters.
 #
-# 1. **H1 (stress raises the PD and the modelled loss): it holds for the PD and for LGD2 and LGD3, not for LGD1.** With the empirical PD the previous full run had PD30 higher in stress in every state for both profiles. Credibility shrinks the rows towards a collective that is itself riskier in stress, so the ordering of the PD should not change under either estimator (the counts per profile are printed in item 1). On the ECL the PD estimator matters little for profile A and the LGD matters a lot. **LGD1 cannot answer H1 for ETH collateral**: the unconditional ES 99% of ETH is 14.1% in the baseline window and 12.0% in the stress window, above and below the WETH break-even with bonus (12.85%), so the single-asset LGD1 is positive in the baseline and zero in stress (an open point of the methodology: the two 730-day windows overlap and only the baseline one contains the 2022 sell-off). **LGD2** restores the sign by averaging over the tail. **LGD3 restores it for a stated reason**: the volatility of the valuation date is below its long-run level in the baseline ($\sigma_{t+1}/\sigma_{LR}$ = 0.85 for ETH) and above it in stress (1.27), so the conditional ES 99% of ETH is 10.4% in the baseline and 13.9% in stress (above the break-even), and the single-asset LGD3 of WETH goes from 0.33% to 1.91%. The same conditioning lowers the baseline: for every asset the baseline LGD3 is below LGD2 (the March 2024 valuation date was calmer than the window average), while in stress LGD3 is above LGD2 for ETH and BTC and below it for UNI and LINK (Section 6.4). So the scenario ordering of the severity, which the unconditional model gets wrong or leaves to the shape of the tail, comes from the volatility state of the valuation date. The size of the effect is the ratio of the ECL/EAD of stress A to that of baseline A under LGD3, which is read from the table of Section 8.1 for each estimator (about 85 times with the common-$k$ estimator and about 95 times with the wallets estimator in the full run, 19.58 / 0.231 bp and 21.54 / 0.225 bp): a ratio of 30-day loss rates, not of premiums.
-# 2. **H2 (B above A): it can hold for the PD, it does not hold for the modelled loss.** With the empirical PD the baseline matrix of B has no `S7` transition and an empty `S6` row, so its PD is 0 in every state and H2 cannot hold by construction. Credibility makes the PD of B positive in every state (counts in item 2), but in the baseline it stays below that of A under both estimators: A is the class that carries the `S7` hazard and the collective that B borrows from is dominated by A and WBTC. That is a statement about the data (B has too few events to show a higher risk), not a proof that B is safer. In stress PD30(B) > PD30(A) in the five states with the empirical PD (previous full run) and with the wallets estimator, which gives stress B a much larger credibility factor (notebook 02, Section 17.4); with the common-$k$ estimator the verdict on the PD is the one printed in item 2. On the ECL, B is not above A for a reason that does not depend on the sample: B holds UNI and LINK, and under the observed Aave parameters those collaterals need more cover (their break-even shocks with bonus are 15.3% for UNI in the baseline and 18.6% in stress, because Aave lowered its LT from 0.77 to 0.74, and 27.2% for LINK) than their ES 99% reaches, so LGD1 and LGD1-cond are zero and the single-asset LGD2 and LGD3 of UNI and LINK are 0.0%-1.2% in the baseline and 0.0%-0.24% in stress, against 1.2%-1.9% (LGD2 and LGD3) for WETH in stress. A higher market risk of the collateral of B shows in the PD, not in the modelled loss given the event, which is what H2 states. The case to watch is the baseline under LGD3: the single-asset LGD3 of UNI (0.43%) is above that of WETH (0.33%), so H2 in the baseline depends on the PD ratio and has to be read from the full run, for each estimator.
-# 3. **What credibility changes, and what it does not.** (a) It removes the placeholder PD = 0 of the baseline B: the ECL of B in the baseline stops being exactly zero for LGD2 and LGD3 (it stays zero for LGD1, because there the LGD is zero, not the PD). (b) Where the weight $Z$ of the empirical row is large (the rows of A that carry the `S7` hazard), it moves the PD only slightly, so the ECL of A changes little; the two estimators differ most in the thin rows (stress B). (c) It changes the verdict of H1 for profile B on the ECL: with the empirical PD the baseline ECL of B is zero, so stress exceeds it trivially; with credibility the baseline ECL is positive and, because the LGD of UNI falls in stress (LT cut and conditional ES), the stress ECL of B can be below it. (d) It does not repair the time-inhomogeneity of stress: the in-sample backtest of Section 5 (its reference, the followed comparison) shows that, in stress, the chain over-predicts the liquidations of its own calibration window with all three matrices, because credibility shrinks across collateral classes and not across days. The stress PD, with either estimator, therefore reflects a hazard concentrated at the end of the window and is read as such, not as a bound.
+# 0. **Market risk: B holds the more volatile collateral on both dates; its tail shock is the larger one only on 2024-03-15.** In every band $\sigma_{t+1}$ of B is above that of A (3.71%-4.11% against 2.99%-3.00% on 2024-03-15; 4.58%-4.90% against 3.96%-3.97% on 2024-08-05), and so is the unconditional ES 99%. The conditional ES 99% of B is above that of A in every band on 2024-03-15 (10.98%-11.85% against 10.43%-10.44%) and below it in every band on 2024-08-05 (13.07%-13.47% against 13.87%-13.91%), because the volatility of ETH moved further above its long-run level than that of UNI and LINK (Section 2.1). Below, "the profile with more market risk" is B, by the conditional volatility; on 2024-08-05 it is not the profile with the larger conditional tail shock, and the readings say so where it matters.
+# 1. **H1 (frequency): the part on the dates holds in every band; the part on the profiles does not hold on 2024-03-15 and depends on the PD estimator on 2024-08-05.** With the three estimators the PD30 of August is above that of March in the five bands of both profiles (for B with the empirical PD trivially, because its March PD is 0), and with both credibility estimators the 95% intervals of the two dates are disjoint in every band: with the common $k$, from 0.30% to 1.09% in `S2` of A and from 15.8% [9.3%, 23.8%] to 42.8% [39.3%, 46.3%] in `S6` of B. Credibility shrinks each row towards the collective of its own date, and the August collective is itself riskier, so this part does not depend on the estimator. The part on the profiles compares B, the profile with more market risk (item 0), with A. On 2024-03-15 B is below A in every band under every estimator: with the empirical PD by construction, and with credibility because B, with no `S7` event, takes its hazard from a collective dominated by A and WBTC (common $k$: 0.12% against 0.30% in `S2`, 15.8% against 16.1% in `S6`). That is a statement about the data (B has too few events to show a higher risk), not a proof that B is safer. On 2024-08-05 the verdict depends on the estimator: B is above A in the five bands with the empirical PD and with the wallets estimator (2.38% against 1.22% in `S2`, 71.6% against 48.5% in `S6`), and only in `S2` with the common $k$ (1.26% against 1.09%; below A in `S3`-`S6`), whose small credibility factor for the thin rows of B pulls them towards the collective. Notebook 02, Section 17.4, gives the bootstrap interval of the difference: with the common $k$ it excludes 0 from below in `S4`-`S6`; with the wallets estimator it excludes 0 from above in `S2` and `S6`. **H1 is supported for the dates, robustly, and not for the profiles**: the higher volatility of B does not show as a higher frequency in March, and in August it shows only under the estimators that give the thin rows of B their own weight.
+# 2. **H2 (severity): the part on the dates holds for A under LGD3 only; the part on the profiles does not hold, because the lower LT of B more than offsets its higher market risk.** For A the LGD3 of August is above that of March in the five bands (0.21%-0.33% against 1.53%-1.69%). The reason is the conditioning on the volatility of the valuation date: it is below its long-run level on 2024-03-15 ($\sigma_{t+1}/\sigma_{LR}$ = 0.85 for ETH) and above it on 2024-08-05 (1.27), so the conditional ES 99% of ETH goes from 10.4% to 13.9%, from below to above the WETH break-even with bonus (12.85%), and the single-asset LGD3 of WETH goes from 0.33% to 1.91%. Without the conditioning the order reverses: the LGD2 of A is lower in August in every band (1.81%-2.31% against 0.97%-1.05%) and its LGD1 is positive in March and zero in August, because the unconditional ES 99% of ETH is 14.1% in the March window and 12.0% in the August one, above and below the break-even (an open point of the methodology: the two 730-day windows overlap and only the March one contains the 2022 sell-off). The same conditioning lowers March: for every asset the LGD3 of March is below its LGD2 (the valuation date was calmer than the window average), while in August LGD3 is above LGD2 for ETH and BTC and below it for UNI and LINK (Section 6.4). So H2 for the dates rests on what LGD3 adds, the volatility state of the valuation date. For B the LGD is small on both dates (LGD3 at most 0.13% and LGD2 at most 0.42%, both in `S3` of March, where UNI is 30% of the collateral) and the direction of LGD3 changes with the band (higher in August in `S2`, `S4` and `S5`, lower in `S3`), so the part on the dates does not hold for B. UNI and LINK need more cover than their tail reaches: their break-even shocks with bonus are 15.3% for UNI on 2024-03-15 and 18.6% on 2024-08-05 (Aave lowered its LT from 0.77 to 0.74) and 27.2% for LINK, against a conditional ES 99% of 13.8% and 13.7% for UNI and 11.0% and 13.1% for LINK, so LGD1 and LGD1-cond are zero and the single-asset LGD2 and LGD3 of UNI and LINK are 0.0%-1.2% in March and 0.0%-0.24% in August, against 1.2%-1.9% (LGD2 and LGD3) for WETH in August. **The part on the profiles does not hold**: the LGD of B is below that of A in every band, on both dates and under the three LGDs. H2 expects the lower LT of B to attenuate its higher market risk; the data show more than an attenuation. With the mean LT of A (Appendix A.12, step 1 of C1, the LB of B kept) the LGD3 of `S2`-`S6` of B goes from 0.04% to 0.65% on 2024-03-15 and from 0.005% to 2.05% on 2024-08-05, above that of A (0.26% and 1.59%), and it is above A in 6 of the 9 bands with wallets of B (in `S4` it equals A to the second decimal on both dates). The higher market risk of B therefore reaches the modelled loss once the LT is the same, and the lower LT of B removes it and reverses the order. On 2024-08-05 the conditional ES of B is the lower one (item 0), yet B with the LT of A loses more than A, because B keeps its higher liquidation bonus: with the LB of A as well (step 2) its LGD3 falls to 0.83%, below that of A.
+# 3. **What credibility changes, and what it does not.** (a) It removes the placeholder PD = 0 of the baseline B: the ECL of B in the baseline stops being exactly zero for LGD2 and LGD3 (it stays zero for LGD1, because there the LGD is zero, not the PD). (b) Where the weight $Z$ of the empirical row is large (the rows of A that carry the `S7` hazard), it moves the PD only slightly, so the ECL of A changes little; the two estimators differ most in the thin rows (stress B). (c) It changes the comparison of the stress measure of B between the dates: with the empirical PD the March ECL of B is zero, so August exceeds it trivially; with credibility the March value is positive and, because the LGD of UNI falls in August (LT cut and conditional ES), the August stress measure of B can be below it. (d) It does not repair the time-inhomogeneity of stress: the in-sample backtest of Section 5 (its reference, the followed comparison) shows that, in stress, the chain over-predicts the liquidations of its own calibration window with all three matrices, because credibility shrinks across collateral classes and not across days. The stress PD, with either estimator, therefore reflects a hazard concentrated at the end of the window and is read as such, not as a bound.
 # 4. **Magnitudes and non-zero LGD.** The expected number of arrivals at `S7` with a credibility PD is a row-by-row convex combination of the empirical and the collective hazard: the change is largest for the thin rows (baseline B: from 0 to a positive expected count) and negligible where $Z$ is large. In stress the 30-day expected incidence is several times the in-window incidence of the day-1 cohort (the table counts the events inside the filter; the followed count of Section 5, the reference, adds the leavers and is printed below it), as in Section 5. LGD1 is a threshold: positive only where the ES 99% exceeds the break-even with bonus (WETH-type collateral in the baseline); LGD1-cond only for WETH in stress. LGD2 gives a positive LGD to every wallet (the GPD tail has no upper bound); LGD3 to every wallet except those whose collateral is essentially LINK in the baseline, where no node of the conditional tail reaches the break-even, and UNI in stress is almost zero. Most of the tail average of LGD2 and LGD3 comes from quantiles beyond the 730 observations (notebook 03, Sections 18 and 19.6), so both rest on the extrapolated shape of the GPD.
 # 5. **LGD3-$\tau$ (Section 8.4).** The direction follows the volatility term structure: where $\sigma_{t+1} < \sigma_{LR}$ (baseline: ETH, BTC, LINK) the expected volatility on the day of the event is higher than the one-day-ahead one, so LGD3-$\tau$ is above LGD3; where $\sigma_{t+1} > \sigma_{LR}$ (stress, all four assets) it is below. Part of the baseline-stress gap of LGD3 is therefore the use of the next-day volatility for an event that the chain places, on average, well inside the horizon (the mean day by state is printed: early for `S6`, late for `S2`); LGD3-$\tau$ narrows that gap. It remains an approximation (the forecast volatility of a day is not the volatility conditional on the liquidation happening that day) and its size has to be read from the full run, for each estimator.
 
@@ -4047,7 +4158,7 @@ else:
 # %% [markdown]
 # ### A.12 Extension: counterfactual with common collateral parameters (the LT and LB of Profile A applied to Profile B)
 #
-# **Question.** How much of the gap in modelled loss between profile A and profile B is associated with the collateral parameters (hypothesis H2 of Section 9)? Profile B holds the more volatile collateral but, under the observed parameters, a lower liquidation threshold ($LT_w$ about 0.69 against 0.82 for A), which requires more collateral cover before a liquidation loses money; a lower LT requires more cover and is not a premium charged. The exercise gives each wallet of B the parameters of A and recomputes the loss. **One direction only** (those of A on B).
+# **Question.** How much of the gap in modelled loss between profile A and profile B is associated with the collateral parameters (the attenuation by the lower LT stated in hypothesis H2, Section 9)? Profile B holds the more volatile collateral but, under the observed parameters, a lower liquidation threshold ($LT_w$ about 0.69 against 0.82 for A), which requires more collateral cover before a liquidation loses money; a lower LT requires more cover and is not a premium charged. The exercise gives each wallet of B the parameters of A and recomputes the loss. **One direction only** (those of A on B).
 #
 # **Definition (as pre-registered on 2026-11-14).** The parameters of A are, by scenario, the **EAD-weighted means of `lt_w` and `lb_w` of the A wallets in `S2`-`S6` at $t$**: $LT_A$ and $LB_A$. **Step 1** replaces only the LT of every B wallet by $LT_A$; **step 2** replaces the LT and the LB by $LT_A$ and $LB_A$.
 #
@@ -4415,7 +4526,7 @@ plt.show()
 # - **Severity only (C1).** The LT is the parameter that matters: with $LT_A$ alone (step 1) the LGD3 of B goes from 0.036% to 0.65% in the baseline and from 0.005% to 2.05% in stress, and its ECL/EAD of `S2`-`S6` from 0.014 to 0.255 bp and from 0.053 to 25.96 bp (0.012 to 0.227 and 0.085 to 40.48 bp), **above that of A** (0.231 and 19.58 bp; 0.225 and 21.54 bp) in stress and about equal in the baseline. The LB of A is lower than that of B, which raises the recovery and offsets part of it: with both parameters (step 2) the ECL/EAD of B is 0.081 bp in the baseline and 9.07 bp in stress (0.072 and 14.43 bp), that is 31% and 46% of the gap between A and B observed (28% and 67% with the wallets estimator). The response to the LT is that of a stop-loss on the shock, so it is not proportional: it depends on where the tail of each asset lies with respect to the break-even.
 # - **Static (C1 + C2).** Letting the state and the PD follow the rescaled HF reduces what C1 adds (by one fifth to one third in the baseline and by about a half in stress), because the wallets sit in states with a lower PD$_{30}$: with step 2 the ECL/EAD of B is 0.059 bp in the baseline and 4.21 bp in stress (0.053 and 7.02 bp), 21% and 21% of the observed gap (19% and 32%); with step 1, 0.204 and 12.45 bp (0.182 and 20.66 bp). LGD2 gives 28% and 50% (28% and 81%) with step 2; LGD1 cannot be expressed as a share in stress, where the ECL/EAD of A is exactly 0, and B goes from 0 to 12.0 bp (19.9 bp) with step 1 and to 0.84 bp (1.39 bp) with step 2.
 # - **The common LT is a mean, not the LT of every wallet of A.** In `S2`-`S6` the `lt_w` of A goes from 0.770 to 0.830 in the baseline and from 0.750 to 0.830 in stress (median 0.830, EAD-weighted mean 0.820 in both), and **none of its wallets has an LT above 0.90 (0% of its EAD)**; 49.3% (baseline) and 45.7% (stress) of A's EAD sits at the maximum of 0.830, and 54.5% and 53.6% sit above the common LT, and those wallets give 56.6% and 69.6% of A's modelled ECL (LGD3, common-$k$ PD). B with the mean parameters of A is therefore **not "B treated as A"**: A has wallets with an LT of 0.830 next to wallets with 0.770 or 0.750, and part of A's modelled loss can come from the wallets with an LT above the mean.
-# - **What this says about H2.** The parameters of collateral are associated with a large part of the modelled gap: with A's LT, B's loss goes from nearly zero to the order of magnitude of A's, and with both parameters and the mechanical re-staging B moves between about one fifth and four fifths of the observed gap depending on the scenario, the LGD alternative and the estimator (19% to 32% for LGD3). **B still stays below A under LGD3 in both scenarios** (with both parameters and the re-staging, between one fifth and one third of A's ECL/EAD), so the rest of the gap is associated with something else: the composition of the collateral, the initial states and the PD of the chain, which this exercise does not separate. The figures do not say that the LT of B compensates its risk, and C2 is a mechanical exercise: with a higher LT the borrowers would borrow more, so the HF of the counterfactual wallets is not a forecast. They are compatible with the reading that a lower LT, which requires more cover, is one of the reasons for the lower modelled loss of B.
+# - **What this says about the LT attenuation of H2.** The parameters of collateral are associated with a large part of the modelled gap: with A's LT, B's loss goes from nearly zero to the order of magnitude of A's, and with both parameters and the mechanical re-staging B moves between about one fifth and four fifths of the observed gap depending on the scenario, the LGD alternative and the estimator (19% to 32% for LGD3). **B still stays below A under LGD3 in both scenarios** (with both parameters and the re-staging, between one fifth and one third of A's ECL/EAD), so the rest of the gap is associated with something else: the composition of the collateral, the initial states and the PD of the chain, which this exercise does not separate. The figures do not say that the LT of B compensates its risk, and C2 is a mechanical exercise: with a higher LT the borrowers would borrow more, so the HF of the counterfactual wallets is not a forecast. They are compatible with the reading that a lower LT, which requires more cover, is one of the reasons for the lower modelled loss of B. On the severity alone, which is what H2 is about, the effect is stronger than an attenuation: with the LT of A (step 1 of C1) the LGD3 of B is above that of A in `S2`-`S6` on both dates and in 6 of the 9 bands with wallets of B (Section 9, item 2 of the reading).
 
 # %% [markdown]
 # ### A.13 Calibration windows ending one to three days before $t$ (portfolio fixed at $t$)
