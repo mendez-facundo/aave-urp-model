@@ -1,37 +1,46 @@
-# User Risk Premium Model
+# Liquidation Risk in DeFi Collateralised Lending
 
-**Stochastic Expected Credit Loss engine to calibrate the Aave v4 User Risk Premium, built on discrete-time Markov chains (PD) and extreme value theory (LGD).**
+**An actuarial frequency-severity analysis of two episodes of Aave v3: a discrete-time Markov chain for the probability that a position reaches liquidation within 30 days, and GARCH-EVT for the loss the protocol would bear under an extreme fall of the collateral.**
 
 Actuarial thesis, Universidad de Buenos Aires (UBA).
 
 ## Overview
 
-Aave v4 moves to a Hub & Spoke architecture in which a **User Risk Premium (URP)** prices each borrower's risk and funds the Liquidity Hub's reserves against bad debt. Today the risk parameters behind that pricing come from static, high-latency DAO governance votes: they penalise safe collateral in calm markets and undercapitalise the protocol under stress.
+Credit in decentralised finance (DeFi) works like an automated pawn loan: a smart contract lends against crypto-assets posted as collateral, with no credit assessment. The lender's risk is market risk: the collateral may fall faster than the liquidation recovers the debt. In Aave, the loan-to-value (LTV) of each asset caps how much can be borrowed, and the liquidation threshold (LT) sets when a position can be liquidated. Solvency is summarised by the Health Factor (HF): the collateral weighted by its LT, divided by the debt, at oracle prices (Frangella and Herskind, 2022). A position is **eligible** for liquidation when its HF falls below 1; a **liquidation** is executed when a third party repays up to 50% of the debt and receives collateral plus a bonus (LB); only the debt that remains **unrecovered** after all the collateral is liquidated is a loss for the protocol (Chiu and Danisman, 2026).
 
-This repository implements an Expected Credit Loss (ECL) engine that replaces the static heuristic with a continuous, risk-based actuarial measure:
+The problem has the structure of property insurance: the liquidity providers lose only if the collateral is not enough, and the risk splits into the frequency of reaching the event and the severity of the loss given the event. The thesis asks:
 
-```text
-ECL = EAD x PD x LGD   ->   User Risk Premium
-```
+- What is the probability that a position with stablecoin debt reaches eligibility or a liquidation within the 30 days after a valuation date?
+- What share of its debt would remain unrecovered if that coincided with an extreme fall of the collateral?
+- How do both differ between collateral profiles and between market episodes?
 
 | Component | Estimated with | Question it answers |
 | --------- | -------------- | ------------------- |
-| **EAD** | Debt of each wallet, valued at the Aave oracle price | How much is exposed? |
-| **PD** | Discrete-time Markov chain over daily Health Factor states | How likely is a first arrival at a liquidation event within 30 days? |
-| **LGD** | Extreme value theory on collateral log-losses (POT/GPD, GARCH-EVT, Expected Shortfall) | How severe is the loss under a conservative tail scenario if the event happens? |
+| **EAD** | Debt of each position at the valuation date, at the Aave oracle price | How much is exposed? |
+| **PD** | Discrete-time Markov chain over daily Health Factor states, with Buhlmann-Straub credibility | How likely is a first arrival at the liquidation event within 30 days? |
+| **LGD** | The protocol's loss formula under a one-day tail shock of the collateral (GARCH-EVT; unconditional POT/GPD as comparison) | What share of the debt would remain unrecovered under an extreme fall of the collateral? |
 
-The exercise follows the actuarial logic of frequency (PD) and severity (LGD). It is not an IFRS 9 implementation nor an accounting validation: there are no stages and no SICR, and nothing here is a provision or a statement about bad debt.
+Because it combines a broad event (eligibility or liquidation) with an extreme tail shock, **EAD x PD x LGD is a stress measure, not an expected loss**. PD stands for the probability of reaching the liquidation event, not of default. Nothing here is an IFRS 9 implementation, a provision or a statement about bad debt. The notebooks and their exports keep the historical prefix `ecl_` for this product.
 
-The output `ECL/EAD` is a **30-day loss rate**. The URP is a later application of it: the 30-day rate is not annualised into a premium in the current notebooks. The premium is treated here as the output that the methodology would produce on v3 data: Aave v3 on Ethereum is the observable analogue of the v4 Hub.
+**Specific objectives**
 
-Results are stated as testable hypotheses, not as conclusions:
+1. Rebuild and verify the daily panel of positions.
+2. Estimate the probability with a Markov chain and credibility.
+3. Estimate the severity with a GARCH-EVT model and integrate it into the stress measure.
+4. Validate the frequency out of sample.
 
-- **H1.** Stress raises the PD and the modelled loss.
-- **H2.** A riskier collateral does not necessarily imply a larger modelled residual loss under the observed collateral parameters.
+**Hypotheses**, stated before the results and tested, not assumed:
+
+- **H1 (frequency).** At the same initial HF band, the probability of reaching the event is higher in August than in March 2024, and higher in the profile with more market risk.
+- **H2 (severity).** The loss under the tail shock is higher in August and in the profile with more market risk, attenuated by that profile's lower LT.
+
+Market risk is measured with the conditional volatility and the 99% Expected Shortfall (ES) of the collateral, comparing positions of the same initial HF band.
+
+**Scope.** The work measures the market risk of the collateral in a DeFi credit product. Its application to a risk-based charge, such as the User Risk Premium that Chaos Labs (2025), a risk provider of the protocol, describes for the design of Aave v4, is left as an extension; the repository name (`aave-urp-model`) comes from that application.
 
 ## Methodology
 
-### Probability of default: Markov chain on Health Factor states
+### Frequency: Markov chain on Health Factor states
 
 Each wallet-day is mapped to one of seven states.
 
@@ -48,14 +57,14 @@ Each wallet-day is mapped to one of seven states.
 - S1 and S7 are absorbing by convention. The PD is the probability of the **first arrival** at S7 within 30 days (the S7 column of **P^30**). It is not the probability of bad debt. **Right-censoring** applies only to wallets whose outcome is not observed: the window ends, or the wallet leaves the profile filter while it still has debt.
 - Timing: snapshots are taken at 00:00 UTC and an event dated `d` belongs to the transition `d -> d+1`. The events of the valuation day itself are out of the calibration. Transitions are never counted across unobserved days (no forward-fill).
 - Calibration window `[t-30, t]`. Its length is selected out of sample among W in {5, 7, 10, 14, 21, 30} days by the one-day-ahead log score with a one-standard-error rule (W* = 30). The raw window is `[t-60, t+30]`; the interval `(t, t+30]` is reserved as the final out-of-time test and is not used for any selection.
-- Sparse profile B: Buhlmann-Straub credibility across five collateral classes (A, B and the auxiliary WBTC, AAVE and GOV classes). Two estimators are reported side by side and neither is selected: a common `k` taken from an out-of-sample grid (`k = 3000`), and wallets as periods (a `k` per row).
+- Credibility: Buhlmann-Straub (Tse, 2009) on every profile, needed because profile B has few events, across five collateral classes (A, B and the auxiliary WBTC, AAVE and GOV classes). Two estimators are reported side by side and neither is selected: a common `k` taken from an out-of-sample grid (`k = 3000`), and wallets as periods (a `k` per row).
 - Uncertainty: wallet-level bootstrap intervals, and a date-block bootstrap (blocks of 1, 3 and 5 days) as a sensitivity. In stress the date-block interval is roughly ten times wider.
 - Diagnostics: event-specific scores for S7 and S1, a 30-day calibration from the origin `t-30`, the follow-up of the day-1 cohort outside the profile filter, and a description of the partial liquidations before `t`. Sensitivities to the HF cut-offs and to the minimum-debt filter.
 
-### Loss given default: EVT on collateral returns
+### Severity: GARCH-EVT on collateral returns
 
-- Daily log-losses of each collateral asset are modelled with **Peaks-Over-Threshold**: a Generalized Pareto Distribution fitted on a 730-day window that ends at the candle of `t-1`, with threshold diagnostics, Q-Q plots and a bootstrap confidence interval.
-- The price shock is the tail-averaged price decline `E[1 - exp(-X) | X > VaR]` at 99% on log-losses `X` (Jensen). Shocks are **comonotonic** across assets (all collateral falls at once, each asset with its own shock). LSTs take the ETH shock and stablecoin parity is kept.
+- **Main model:** a GARCH(1,1) with a Generalized Pareto tail on the standardised residuals (McNeil and Frey, 2000), because volatility clusters. **Comparison:** unconditional **Peaks-Over-Threshold**, a Generalized Pareto Distribution fitted on the daily log-losses (McNeil, Frey and Embrechts, 2015). Both use the daily log-losses of each collateral asset over a 730-day window that ends at the candle of `t-1`, with threshold diagnostics, Q-Q plots and bootstrap confidence intervals.
+- The price shock is the tail-averaged price decline `E[1 - exp(-X) | X > VaR]` at 99% on log-losses `X` (Jensen). Shocks are **comonotonic** across assets (Dhaene et al., 2002): all collateral falls at once, each asset with its own shock. LSTs take the ETH shock and stablecoin parity is kept.
 - The LGD uses the real liquidation threshold (LT) and liquidation bonus (LB) of each reserve:
 
   ```text
@@ -69,29 +78,31 @@ Each wallet-day is mapped to one of seven states.
 
 ### Validation
 
-1. In-sample backtest on the day-1 cohort: expected liquidations (sum of `n_i * PD_i`) against observed entries to S7. In stress the model overpredicts liquidations by about a factor of two: the homogeneous chain turns clustered events into a constant daily rate.
-2. Out-of-time test: the portfolio at `t` against the events observed in `(t, t+30]`. Pending.
-3. Blind application on the full set of indebted wallets at block `t` from an archive RPC (Alchemy), classified by profile with the on-chain data. Pending.
-
-4. Reconstructed Health Factor against the protocol: `scripts/verify_hf_onchain.py` compares the HF rebuilt from the subgraph with `Pool.getUserAccountData` at the valuation block (308 of 311 wallets within 0.1%).
+1. Panel: the reconstructed Health Factor against the protocol. `scripts/verify_hf_onchain.py` compares the HF rebuilt from the subgraph with `Pool.getUserAccountData` at the valuation block (308 of 311 wallets within 0.1%).
+2. Frequency, with information before each valuation date: the PD against the observed incidence and against the empirical frequency of a first arrival at S7 within 30 days, counted per HF band on an earlier cohort (Brier score and log score). In the in-sample backtest on the day-1 cohort (expected liquidations, the sum of `n_i * PD_i`, against observed entries to S7), the model overpredicts liquidations in stress by about a factor of two: the homogeneous chain turns clustered events into a constant daily rate.
+3. Severity: backtests of the one-day VaR and of the ES of the GARCH-EVT model.
+4. Final test, run once when the specification is closed: the portfolio at `t` against the events observed in `(t, t+30]`. Pending.
+5. Blind application on the full set of indebted wallets at block `t` from an archive RPC (Alchemy), classified by profile with the on-chain data. Pending.
 
 The methodological decisions are recorded in an internal decision log that is not part of the public repository; the notebooks state each decision they rely on, with its date.
 
 ## Scenarios and profiles
 
-Each scenario is a valuation date `t`. Daily data use the first block at or after 00:00 UTC of each date.
+Each scenario is a market episode with a valuation instant `t` at 00:00 UTC. Daily data use the first block at or after 00:00 UTC of each date. The episodes were chosen with indicators known before `t`. The model is estimated only with information before `t`, and the 30 days after it are the final test. The conclusions compare two episodes, not market regimes.
 
-| Scenario | Folder | Valuation date `t` | Block at `t` | Role |
-| -------- | ------ | ------------------ | ------------ | ---- |
-| **Baseline** | `baseline_mar2024` | 2024-03-15 | `19,436,645` | Benign collateral and funding regime |
-| **Stress** | `stress_aug2024` | 2024-08-05 | `20,458,638` | Stressed collateral regime for the downturn LGD |
+| Scenario | Folder | Valuation date `t` | Block at `t` | Liquidations in the 60 days before `t` | ETH conditional volatility at `t` (x its long-run level) |
+| -------- | ------ | ------------------ | ------------ | -------------------------------------: | -------------------------------------------------------: |
+| **Baseline** | `baseline_mar2024` | 2024-03-15 | `19,436,645` | 208 | 0.85 |
+| **Stress** | `stress_aug2024` | 2024-08-05 | `20,458,638` | 1,106 | 1.27 |
 
-Wallets are segmented into two profiles, both with **stablecoin debt only**:
+Positions are segmented into two profiles, both with **stablecoin debt only**, so that the risk is that of the collateral. Profile B is more volatile, and the protocol sets it a lower LT.
 
-| Profile | Collateral composition |
-| ------- | ---------------------- |
-| **A** | At least 85% ETH or liquid staking tokens (LSTs) |
-| **B** | At least 85% UNI + LINK |
+| Profile | Collateral composition | Positions at `t` (March / August) | Arrivals at S7 in the calibration window (March / August) |
+| ------- | ---------------------- | --------------------------------: | --------------------------------------------------------: |
+| **A** | At least 85% ETH or liquid staking tokens (LSTs) | 2,677 / 3,857 | 19 / 171 |
+| **B** | At least 85% UNI + LINK | 300 / 353 | 0 / 13 |
+
+Positions at `t` exclude those already in S7.
 
 ## Data pipeline
 
@@ -130,7 +141,7 @@ Folders marked `(git-ignored)` are materialised locally and not versioned.
 │   ├── 01_eda_market_data.ipynb           # EDA of prices and liquidations, market regime indicators
 │   ├── 02_markov_calibration.ipynb        # Markov calibration (PD)
 │   ├── 03_evt_gpd_fitting.ipynb           # EVT, GARCH-EVT and backtests (LGD inputs)
-│   ├── 04_ecl_urp_results.ipynb           # integrated ECL tables, in-sample backtest, sensitivities
+│   ├── 04_ecl_urp_results.ipynb           # stress measure EAD x PD x LGD by profile and episode, in-sample backtest, sensitivities
 │   └── py/                                # jupytext py:percent pairs of the notebooks
 ├── scripts/
 │   ├── check_raw_data.py                  # structural checks of the raw data
@@ -253,17 +264,27 @@ for f in tests/test_*.py; do python "$f" || break; done
 - Notebook 01: market regime indicators before each valuation date (liquidations and conditional volatility).
 - Notebook 02: the Markov chain, the out-of-sample selection of the calibration window, Buhlmann-Straub credibility for the sparse profile and the diagnostics, an empirical frequency benchmark fixed in advance and the counts per profile.
 - Notebook 03: EVT/GPD fits, GARCH-EVT, and the backtests of the VaR and the ES.
-- Notebook 04: integrated ECL tables per scenario and profile with both credibility estimators and LGD1 to LGD3, the market risk of each profile, the in-sample backtest and the sensitivities.
+- Notebook 04: the stress measure EAD x PD x LGD per episode and profile, with both credibility estimators and LGD1 to LGD3, the market risk of each profile, the in-sample backtest and the sensitivities.
 - The reconstructed Health Factor checked against the protocol (`scripts/verify_hf_onchain.py`).
 
 **Pending**
 
 - More valuation dates before `t`, to choose between the two credibility estimators.
-- Out-of-time test on `(t, t+30]`.
+- Final test on `(t, t+30]`, run once when the specification is closed.
 - An alternative to the homogeneous chain in stress, if required.
 - Blind application on Alchemy data (rewrite of the RPC snapshot with Multicall3).
 - Production pipeline in `src/processing/`, built once the methodology is final (the module files are intentionally empty until then).
-- The URP application.
+- Extension: the application to a risk-based charge such as the Aave v4 User Risk Premium.
+
+## References
+
+- Chaos Labs (2025). *Aave v4: New Features and Risk Parameter Analysis*. Aave Governance Forum.
+- Chiu, J. and Danisman, F. (2026). *DeFi Lending: Returns, Leverage, and Liquidation Risk*. Staff Analytical Paper 2026-13, Bank of Canada.
+- Dhaene, J., Denuit, M., Goovaerts, M. J., Kaas, R. and Vyncke, D. (2002). The concept of comonotonicity in actuarial science and finance: theory. *Insurance: Mathematics and Economics*.
+- Frangella, E. and Herskind, L. (2022). *Aave V3 Technical Paper*. Aave.
+- McNeil, A. J. and Frey, R. (2000). Estimation of tail-related risk measures for heteroscedastic financial time series: an extreme value approach. *Journal of Empirical Finance*.
+- McNeil, A. J., Frey, R. and Embrechts, P. (2015). *Quantitative Risk Management: Concepts, Techniques and Tools* (revised edition). Princeton University Press.
+- Tse, Y.-K. (2009). *Nonlife Actuarial Models: Theory, Methods and Evaluation*. Cambridge University Press.
 
 ## Documentation
 
